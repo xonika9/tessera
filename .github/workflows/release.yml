@@ -1,27 +1,96 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_run:
+    workflows: [Validate]
+    types: [completed]
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
   release:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bun run verify
-      - name: Package Chrome Web Store zip
-        run: |
-          TAG="${GITHUB_REF_NAME}"
-          cd dist && zip -r "../tessera-${TAG}-mv3.zip" .
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Check out the validated commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          files: tessera-*-mv3.zip
-          generate_release_notes: true
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Prepare release metadata
+        id: meta
+        run: |
+          bun scripts/check-package.ts
+          bun scripts/prepare-release.ts \
+            --notes-out "$RUNNER_TEMP/release-notes.md" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Check for an existing release
+        id: existing
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; nothing to publish."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the MV3 package
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          bun run build
+          ZIP="tessera-${RELEASE_TAG}-mv3.zip"
+          rm -f "$ZIP"
+          (cd dist && zip -r -X "../$ZIP" .)
+          echo "RELEASE_ZIP=$ZIP" >> "$GITHUB_ENV"
+
+      - name: Tag the validated commit
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          git fetch --tags --force
+          if git rev-parse -q --verify "refs/tags/$RELEASE_TAG" >/dev/null; then
+            TAG_SHA="$(git rev-parse "$RELEASE_TAG^{commit}")"
+            if [ "$TAG_SHA" != "$RELEASE_SHA" ]; then
+              echo "Tag $RELEASE_TAG points to $TAG_SHA, not the validated $RELEASE_SHA." >&2
+              exit 1
+            fi
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$RELEASE_TAG" "$RELEASE_SHA" -m "Tessera $RELEASE_TAG"
+            git push origin "refs/tags/$RELEASE_TAG"
+          fi
+
+      - name: Publish the GitHub release
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          gh release create "$RELEASE_TAG" "$RELEASE_ZIP" \
+            --verify-tag \
+            --title "Tessera $RELEASE_TAG" \
+            --notes-file "$RUNNER_TEMP/release-notes.md"

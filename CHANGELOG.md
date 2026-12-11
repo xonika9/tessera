@@ -1,41 +1,42 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+Releases use calendar versions `YY.M.D.N` (Europe/Moscow date, `N`-th release of the day) and are tagged `vYY.M.D.N`.
+Record user-facing changes under `Unreleased`; a release moves them into a new dated section.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## Unreleased
 
-## [Unreleased]
+### Highlights
 
-### Added
+### Install / update
 
-- Stage 3 settings window (two-column, live preview): Layout sliders, Icons (size, folder preview, grid, background, opacity, clear cache), Dock (visibility, folder picker, double-click, background), Theme gallery with background reset, Background (`theme` / `file` / `color`, filter with blend mode), Search toggles, and Language.
-- Backup/Restore: downloads a `BackupPayloadSchema` JSON with config, wallpaper, and custom icons as base64; restore validates via `parseBackupJson` and reports readable errors.
-- Toolbar popup: "Bookmark current tab" into a chosen folder (remembered), "Settings" opens `newtab.html#settings`.
-- RU/EN localization of the whole UI with automatic detection (`chrome.i18n.getUILanguage()`), a manual switch, and localized manifest strings (`_locales`).
+### Compatibility
 
-- Stage 2 interactive editing: pointer-based drag-and-drop (reorder, drop into folders and breadcrumbs), multi-selection (`Cmd/Ctrl+Click`, `Shift+Click`, marquee), and keyboard shortcuts (`Delete`, `Cmd/Ctrl+A/X/C/V`).
-- Context menus for empty area, folders, and bookmarks; Cut/Copy/Paste clipboard; open in new tab/window/incognito and "open all" through `platform.tabs.openMany`.
-- Modal dialogs for adding/editing bookmarks and folders, delete confirmation, and custom tile icons stored in IndexedDB.
-- Instant bookmark search overlay with keyboard navigation; `#folder=<id>` deep links.
-- Stage 1 New Tab visuals: bookmark grid driven by `Layout` (`maxColumns`, `columnGap`, `rowGap`) and `Icons` (`small` / `medium` / `large`) settings.
-- Bookmark tiles with dominant favicon color (cached per host in IndexedDB), circular favicon badge, and domain-text fallback when the browser has no favicon.
-- Folder tiles with `3x3` / `2x2` content previews (custom background + opacity) or a plain folder icon.
-- Folder navigation: root folder switcher, breadcrumbs, `Esc` to go up, `Cmd/Ctrl+Click` and middle-click to open in a background tab.
-- Bottom dock bound to a configured folder, with double-click-to-open and theme or custom background.
-- Eleven built-in CSS-variable themes (light, grey, dark, colorful) and a background layer (`theme` / `file` / `color`) with color filter and blend mode.
-- Expanded mock fixture tree, E2E coverage for navigation/dock/config, and additional visual screenshots.
-- Initial Manifest V3 scaffold (`Bun`, `Vite`, `React`, `TypeScript`, `Tailwind CSS 4`, `Biome`, `Vitest`, `Playwright`).
-- Platform adapter layer (`src/platform/`) with real `chrome.*` MV3 backend and deterministic mock backend for dev and automated visual checks.
-- Versioned Zod config and Backup/Restore schema (`src/shared/config.ts`).
-- Specification (`docs/SPEC.md`), visual design tokens (`docs/DESIGN_TOKENS.md`), and GitHub Actions workflows for CI validation and Chrome Web Store release packaging.
+### Breaking changes
 
-### Changed
+## 26.12.11.1 - 2026-12-11
 
-- `Cmd/Ctrl+Click` and middle-click open a bookmark (or a folder page) in a background tab; multi-selection uses `Shift+Click` and the marquee (`Shift`+marquee extends it).
-- Search results honor the `openInNewTab` setting; hiding search removes the top-bar button and menu items.
+### Highlights
 
-### Fixed
+- Visual bookmarks on the New Tab page: a configurable grid of bookmark and folder tiles with dominant favicon colors, folder previews, breadcrumbs, a root folder switcher, and a bottom dock bound to any folder.
+- Eleven built-in themes plus custom backgrounds (uploaded image or solid color) with a color filter and blend mode.
+- In-place editing: drag-and-drop reordering and moving into folders, multi-selection (`Shift+Click`, marquee), Cut/Copy/Paste, context menus, add/edit/delete dialogs, and custom tile icons.
+- `Cmd/Ctrl+Click` and middle-click open a bookmark or folder page in a background tab; "open all" works in a new tab, window, or incognito window.
+- Instant bookmark search with keyboard navigation and `#folder=<id>` deep links.
+- Settings window with live preview for layout, icons, dock, theme, background, search, and language.
+- Backup/Restore to a single JSON file that includes settings, the wallpaper, and custom icons; invalid files are rejected with a readable error.
+- Toolbar popup to bookmark the current tab into a remembered folder and open settings.
+- Russian and English interface, detected from the browser language or chosen manually.
 
-- `bun run pack` recreates `tessera-mv3.zip` from scratch instead of appending stale hashed assets from earlier builds.
-- Top bar centers the folder switcher, breadcrumbs, and search button; the favicon badge is translucent (`rgba(255, 255, 255, 0.6)`).
+### Install / update
+
+- Download `tessera-v26.12.11.1-mv3.zip` from the GitHub release, unzip it, open `chrome://extensions`, enable Developer mode, and choose "Load unpacked" on the unzipped folder.
+- To update later, replace the folder contents with the new release and press "Reload" on the extension card; settings and custom assets stay in the browser profile.
+
+### Compatibility
+
+- Chromium-based browsers with Manifest V3 support; automated tests run in Playwright's Chromium.
+- Requests the `bookmarks`, `storage`, `unlimitedStorage`, `favicon`, and `tabs` permissions and replaces the New Tab page.
+
+### Breaking changes
+
+- None.

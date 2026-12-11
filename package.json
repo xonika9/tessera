@@ -1,6 +1,6 @@
 {
   "name": "tessera",
-  "version": "0.1.0",
+  "version": "26.12.11.1",
   "private": true,
   "description": "Visual bookmarks new tab page extension for Chromium browsers (Manifest V3)",
   "type": "module",
@@ -17,7 +17,9 @@
     "test:e2e": "bun run build && playwright test",
     "visual": "bun run build && bun run scripts/visual-check.ts",
     "verify": "bun run typecheck && bun run lint && bun run test && bun run build",
-    "pack": "bun run build && rm -f tessera-mv3.zip && cd dist && zip -r -X ../tessera-mv3.zip ."
+    "pack": "bun run build && rm -f tessera-mv3.zip && cd dist && zip -r -X ../tessera-mv3.zip .",
+    "release:check": "bun scripts/check-package.ts && bun scripts/prepare-release.ts --check",
+    "release:next-version": "bun scripts/prepare-release.ts --next-version"
   },
   "dependencies": {
     "lucide-react": "latest",
