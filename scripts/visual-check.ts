@@ -92,12 +92,12 @@ async function captureInteractions(page: Page, shoot: Shoot) {
   await shoot(page, "newtab-search.png", { parkPointer: false });
   await closeAll();
 
-  await tileByLabel(page, "GitHub").click({ modifiers: ["ControlOrMeta"] });
-  await tileByLabel(page, "Wikipedia").click({ modifiers: ["ControlOrMeta"] });
+  await tileByLabel(page, "GitHub").click({ modifiers: ["Shift"] });
+  await tileByLabel(page, "Wikipedia").click({ modifiers: ["Shift"] });
   await tileByLabel(page, "Notion").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Cut" }).click();
-  await tileByLabel(page, "Figma").click({ modifiers: ["ControlOrMeta"] });
-  await tileByLabel(page, "Linear").click({ modifiers: ["ControlOrMeta"] });
+  await tileByLabel(page, "Figma").click({ modifiers: ["Shift"] });
+  await tileByLabel(page, "Linear").click({ modifiers: ["Shift"] });
   await shoot(page, "newtab-selection.png");
 
   const from = await tileByLabel(page, "Linear").locator(".tile-icon").boundingBox();
@@ -188,10 +188,44 @@ async function main() {
     });
     await shoot(page, "newtab-midnight.png");
 
+    // 6. Settings window sections (default config, live preview behind the window).
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await waitForTiles(page);
+    // Same entry point the toolbar popup uses (`newtab.html#settings`).
+    await page.evaluate(() => {
+      window.location.hash = "settings";
+    });
+    for (const section of ["layout", "icons", "dock", "theme", "background", "search", "backup"]) {
+      await page.locator(`.settings-nav-item[data-section="${section}"]`).click();
+      await shoot(page, `settings-${section}.png`);
+    }
+
+    // 7. Russian locale: settings and a context menu.
+    await page.locator('.settings-nav-item[data-section="language"]').click();
+    await page.getByRole("radio", { name: "Русский" }).check();
+    await shoot(page, "settings-language-ru.png");
+    await page.locator('.settings-nav-item[data-section="layout"]').click();
+    await shoot(page, "settings-layout-ru.png");
+    await page.keyboard.press("Escape");
+    await tileByLabel(page, "GitHub").click({ button: "right" });
+    await shoot(page, "newtab-menu-bookmark-ru.png", { parkPointer: false });
+    await page.keyboard.press("Escape");
+
+    // 8. Toolbar popup (real chrome.* adapter): menu and the "bookmark current tab" form.
     const popup = await context.newPage();
-    await popup.setViewportSize({ width: 260, height: 220 });
+    await popup.setViewportSize({ width: 280, height: 170 });
     await popup.goto(`chrome-extension://${extensionId}/popup.html`);
-    await shoot(popup, "popup.png");
+    await popup.waitForSelector(".popup-item");
+    await popup.mouse.move(1, 168);
+    await shoot(popup, "popup.png", { parkPointer: false });
+    await popup.setViewportSize({ width: 280, height: 230 });
+    await popup.evaluate(() => localStorage.clear());
+    await popup.goto(`chrome-extension://${extensionId}/popup.html?mock=1`);
+    await popup.getByRole("button", { name: "Bookmark current tab" }).click();
+    await popup.waitForSelector('[data-testid="popup-form"]');
+    await popup.mouse.move(1, 228);
+    await shoot(popup, "popup-bookmark.png", { parkPointer: false });
 
     console.log(`Saved screenshots:\n${saved.map((p) => `  ${p}`).join("\n")}`);
   } finally {

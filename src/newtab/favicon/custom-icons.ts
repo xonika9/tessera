@@ -6,12 +6,20 @@ import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
  * User-picked tile images, stored as Blobs in IndexedDB under `icon:<bookmarkId>`.
  * A per-id version counter re-renders tiles after upload/reset.
  */
-const useIconVersions = create<{ versions: Record<string, number>; bump(id: string): void }>(
-  (set) => ({
-    versions: {},
-    bump: (id) => set((s) => ({ versions: { ...s.versions, [id]: (s.versions[id] ?? 0) + 1 } })),
-  }),
-);
+const useIconVersions = create<{
+  versions: Record<string, number>;
+  epoch: number;
+  bump(id: string): void;
+}>((set) => ({
+  versions: {},
+  epoch: 0,
+  bump: (id) => set((s) => ({ versions: { ...s.versions, [id]: (s.versions[id] ?? 0) + 1 } })),
+}));
+
+/** Re-reads every custom icon (after Backup/Restore replaced them all). */
+export function reloadAllCustomIcons() {
+  useIconVersions.setState((s) => ({ epoch: s.epoch + 1 }));
+}
 
 const MAX_ICON_EDGE = 192;
 
@@ -59,7 +67,7 @@ export async function deleteCustomIcon(id: string): Promise<void> {
 
 /** Object URL of the custom icon for a bookmark, or `null` when it uses its favicon. */
 export function useCustomIcon(id: string): string | null {
-  const version = useIconVersions((s) => s.versions[id] ?? 0);
+  const version = useIconVersions((s) => `${s.epoch}:${s.versions[id] ?? 0}`);
   const [url, setUrl] = useState<string | null>(null);
 
   useEffect(() => {

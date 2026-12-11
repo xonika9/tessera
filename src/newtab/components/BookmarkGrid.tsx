@@ -1,4 +1,5 @@
 import { Tile } from "#app/newtab/components/Tile";
+import { useT } from "#app/newtab/i18n";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import type { BookmarkNode } from "#app/platform/types";
 import { gridMaxWidth, tileMetrics } from "#app/shared/layout";
@@ -7,11 +8,12 @@ export function BookmarkGrid({ items }: { items: BookmarkNode[] }) {
   const layout = useConfigStore((s) => s.config.layout);
   const size = useConfigStore((s) => s.config.icons.size);
   const tile = tileMetrics(size);
+  const t = useT();
 
   if (items.length === 0) {
     return (
       <p className="grid-empty" data-testid="empty-folder">
-        This folder is empty
+        {t("app.emptyFolder")}
       </p>
     );
   }

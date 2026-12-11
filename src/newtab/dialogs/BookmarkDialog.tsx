@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Dialog, Field } from "#app/newtab/dialogs/Dialog";
+import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import type { DialogState } from "#app/newtab/state/ui-store";
 import { getPlatform } from "#app/platform/index";
@@ -14,11 +15,12 @@ export function BookmarkDialog({ dialog, onClose }: Props) {
   const [title, setTitle] = useState(existing?.title ?? "");
   const [url, setUrl] = useState(existing?.url ?? "");
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
 
   const submit = async () => {
     const normalized = normalizeUrl(url);
     if (!normalized) {
-      setError("Enter a valid URL");
+      setError(t("bookmark.invalidUrl"));
       return;
     }
     const finalTitle = title.trim() || getDomainStem(normalized);
@@ -33,22 +35,22 @@ export function BookmarkDialog({ dialog, onClose }: Props) {
 
   return (
     <Dialog
-      title={dialog.mode === "add" ? "Add bookmark" : "Edit bookmark"}
-      submitLabel={dialog.mode === "add" ? "Add" : "Save"}
+      title={t(dialog.mode === "add" ? "bookmark.addTitle" : "bookmark.editTitle")}
+      submitLabel={t(dialog.mode === "add" ? "dialog.add" : "dialog.save")}
       onSubmit={() => void submit()}
       onClose={onClose}
       testId="bookmark-dialog"
     >
-      <Field label="Name">
+      <Field label={t("dialog.name")}>
         <input
           className="dialog-input"
           name="title"
           value={title}
-          placeholder="Bookmark name"
+          placeholder={t("bookmark.namePlaceholder")}
           onChange={(e) => setTitle(e.target.value)}
         />
       </Field>
-      <Field label="URL" error={error}>
+      <Field label={t("dialog.url")} error={error}>
         <input
           className="dialog-input"
           name="url"

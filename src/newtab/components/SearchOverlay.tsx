@@ -2,7 +2,9 @@ import { Folder, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
 import { useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
+import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
+import { useConfigStore } from "#app/newtab/state/config-store";
 import { useUiStore } from "#app/newtab/state/ui-store";
 import { getPlatform } from "#app/platform/index";
 import type { BookmarkNode } from "#app/platform/types";
@@ -51,6 +53,8 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
   const index = useBookmarksStore((s) => s.index);
   const openFolder = useBookmarksStore((s) => s.openFolder);
   const closeSearch = useUiStore((s) => s.closeSearch);
+  const openInNewTab = useConfigStore((s) => s.config.search.openInNewTab);
+  const t = useT();
   const [query, setQuery] = useState(initialQuery);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -76,7 +80,7 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
       closeSearch();
       return;
     }
-    void getPlatform().tabs.open(node.url, { background });
+    void getPlatform().tabs.open(node.url, { background, newTab: openInNewTab });
     if (!background) closeSearch();
   };
 
@@ -103,7 +107,12 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
         if (event.target === event.currentTarget) closeSearch();
       }}
     >
-      <div className="search-panel" role="dialog" aria-modal="true" aria-label="Search bookmarks">
+      <div
+        className="search-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("app.searchBookmarks")}
+      >
         <div className="search-field">
           <Search className="search-field-icon" aria-hidden />
           <input
@@ -114,7 +123,7 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
             aria-expanded={results.length > 0}
             aria-controls="search-results"
             aria-activedescendant={results[active] ? `search-result-${active}` : undefined}
-            placeholder="Search bookmarks by name or URL"
+            placeholder={t("search.placeholder")}
             value={query}
             spellCheck={false}
             onChange={(e) => {
@@ -127,7 +136,7 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
         {query.trim() !== "" && (
           <div ref={listRef} id="search-results" className="search-results" role="listbox">
             {results.length === 0 ? (
-              <div className="search-empty">No bookmarks found</div>
+              <div className="search-empty">{t("search.noResults")}</div>
             ) : (
               results.map((result, i) => (
                 <div
@@ -145,7 +154,7 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
                   <ResultIcon node={result.node} />
                   <span className="search-text">
                     <span className="search-title">{result.node.title || result.node.url}</span>
-                    <span className="search-url">{result.node.url ?? "Folder"}</span>
+                    <span className="search-url">{result.node.url ?? t("search.folder")}</span>
                   </span>
                   <span className="search-trail">{result.trail.join(" › ")}</span>
                 </div>

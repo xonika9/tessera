@@ -1,16 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "Tessera — Visual Bookmarks New Tab",
-  "short_name": "Tessera",
+  "name": "__MSG_extName__",
+  "short_name": "__MSG_extShortName__",
   "version": "0.1.0",
-  "description": "Clean visual bookmarks grid and dock for your New Tab page.",
+  "description": "__MSG_extDescription__",
   "icons": {
     "16": "icons/icon-16.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_title": "Tessera",
+    "default_title": "__MSG_extShortName__",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",
@@ -24,5 +24,6 @@
     "service_worker": "background.js",
     "type": "module"
   },
-  "permissions": ["bookmarks", "storage", "unlimitedStorage", "favicon", "tabs"]
+  "permissions": ["bookmarks", "storage", "unlimitedStorage", "favicon", "tabs"],
+  "default_locale": "en"
 }

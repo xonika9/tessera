@@ -8,14 +8,16 @@ import { DragGhost, Marquee } from "#app/newtab/components/Overlays";
 import { SearchOverlay } from "#app/newtab/components/SearchOverlay";
 import { TopBar } from "#app/newtab/components/TopBar";
 import { DialogHost } from "#app/newtab/dialogs/DialogHost";
+import { useDocumentLanguage } from "#app/newtab/i18n";
 import { beginMarquee, openContextMenu } from "#app/newtab/interaction";
+import { SettingsWindow } from "#app/newtab/settings/SettingsWindow";
 import {
   startBookmarksSync,
   useBookmarksStore,
   useCurrentFolder,
 } from "#app/newtab/state/bookmarks-store";
 import { startConfigSync, useConfigStore } from "#app/newtab/state/config-store";
-import { hasOverlay, useUiStore } from "#app/newtab/state/ui-store";
+import { hasOverlay, SETTINGS_SECTIONS, useUiStore } from "#app/newtab/state/ui-store";
 import { useApplyTheme } from "#app/newtab/theme/useApplyTheme";
 
 const isEditable = (target: EventTarget | null) =>
@@ -56,6 +58,7 @@ export function App() {
   const clearSelection = useUiStore((s) => s.clearSelection);
 
   useApplyTheme();
+  useDocumentLanguage();
 
   useEffect(() => {
     const stopConfig = startConfigSync();
@@ -64,6 +67,20 @@ export function App() {
       stopConfig();
       stopBookmarks();
     };
+  }, []);
+
+  useEffect(() => {
+    // `newtab.html#settings` (from the toolbar popup) or `#settings=backup` opens settings.
+    const openFromHash = () => {
+      const match = /^#settings(?:=(\w+))?$/.exec(window.location.hash);
+      if (!match) return;
+      const section = SETTINGS_SECTIONS.find((name) => name === match[1]);
+      useUiStore.getState().openSettings(section);
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    };
+    openFromHash();
+    window.addEventListener("hashchange", openFromHash);
+    return () => window.removeEventListener("hashchange", openFromHash);
   }, []);
 
   useEffect(() => {
@@ -103,6 +120,7 @@ export function App() {
       <ContextMenu />
       <SearchOverlay />
       <DialogHost />
+      <SettingsWindow />
     </>
   );
 }

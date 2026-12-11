@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Dialog, Field } from "#app/newtab/dialogs/Dialog";
+import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import type { DialogState } from "#app/newtab/state/ui-store";
 import { getPlatform } from "#app/platform/index";
@@ -10,13 +11,14 @@ export function FolderDialog({ dialog, onClose }: Props) {
   const existing = useBookmarksStore((s) =>
     dialog.mode === "edit" ? s.index.get(dialog.id) : undefined,
   );
-  const [title, setTitle] = useState(existing?.title ?? "New folder");
+  const t = useT();
+  const [title, setTitle] = useState(existing?.title ?? t("folder.defaultName"));
   const [error, setError] = useState<string | null>(null);
 
   const submit = async () => {
     const name = title.trim();
     if (!name) {
-      setError("Enter a folder name");
+      setError(t("folder.nameRequired"));
       return;
     }
     const { bookmarks } = getPlatform();
@@ -27,13 +29,13 @@ export function FolderDialog({ dialog, onClose }: Props) {
 
   return (
     <Dialog
-      title={dialog.mode === "add" ? "Add folder" : "Rename folder"}
-      submitLabel={dialog.mode === "add" ? "Add" : "Save"}
+      title={t(dialog.mode === "add" ? "folder.addTitle" : "folder.renameTitle")}
+      submitLabel={t(dialog.mode === "add" ? "dialog.add" : "dialog.save")}
       onSubmit={() => void submit()}
       onClose={onClose}
       testId="folder-dialog"
     >
-      <Field label="Name" error={error}>
+      <Field label={t("dialog.name")} error={error}>
         <input
           className="dialog-input"
           name="title"

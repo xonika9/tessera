@@ -1,11 +1,12 @@
 import type { MouseEvent } from "react";
 import { getPlatform } from "#app/platform/index";
 
-/**
- * Plain click opens in place; middle-click opens a background tab.
- * (`Cmd/Ctrl+Click` is reserved for multi-selection since Stage 2.)
- */
+/** `Cmd/Ctrl+Click` and middle-click open in a background tab; plain click opens in place. */
+export function isBackgroundOpen(event: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey">) {
+  return event.button === 1 || event.metaKey || event.ctrlKey;
+}
+
 export function openBookmark(url: string, event: MouseEvent) {
   event.preventDefault();
-  void getPlatform().tabs.open(url, { background: event.button === 1 });
+  void getPlatform().tabs.open(url, { background: isBackgroundOpen(event) });
 }

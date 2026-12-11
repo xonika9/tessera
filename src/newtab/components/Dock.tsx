@@ -1,5 +1,6 @@
 import type { MouseEvent } from "react";
 import { Tile } from "#app/newtab/components/Tile";
+import { useT } from "#app/newtab/i18n";
 import { openContextMenu } from "#app/newtab/interaction";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
@@ -11,6 +12,7 @@ export function Dock() {
   const size = useConfigStore((s) => s.config.icons.size);
   const folder = useBookmarksStore((s) => s.index.get(dock.folderId));
   const openFolder = useBookmarksStore((s) => s.openFolder);
+  const t = useT();
 
   if (!dock.enabled || !folder || folder.url !== undefined) return null;
 
@@ -31,15 +33,15 @@ export function Dock() {
     <section
       className="dock"
       data-testid="dock"
-      aria-label={`Dock: ${folder.title}`}
-      title={dock.doubleClickOpensFolder ? `Double-click to open “${folder.title}”` : undefined}
+      aria-label={`${t("settings.nav.dock")}: ${folder.title}`}
+      title={dock.doubleClickOpensFolder ? t("app.dockHint", { title: folder.title }) : undefined}
       style={{ background }}
       onDoubleClick={onDoubleClick}
       onContextMenu={(event) => openContextMenu(event, folder.id)}
       data-drop-container={folder.id}
     >
       {items.length === 0 ? (
-        <p className="dock-empty">Dock folder “{folder.title}” is empty</p>
+        <p className="dock-empty">{t("app.dockEmpty", { title: folder.title })}</p>
       ) : (
         <div className="dock-row">
           {items.map((node) => (

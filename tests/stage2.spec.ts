@@ -224,7 +224,7 @@ test.describe("clipboard and selection", () => {
   });
 
   test("Copy + Paste via keyboard duplicates into the current folder", async () => {
-    await tile("Figma").click({ modifiers: ["ControlOrMeta"] });
+    await tile("Figma").click({ modifiers: ["Shift"] });
     await page.keyboard.press("ControlOrMeta+c");
     await tile("News").click();
     await page.keyboard.press("ControlOrMeta+v");
@@ -233,28 +233,37 @@ test.describe("clipboard and selection", () => {
     await expect(tile("Figma")).toHaveCount(1);
   });
 
-  test("Cmd/Ctrl+Click, Shift+Click, and Delete remove a multi-selection", async () => {
-    await tile("GitHub").click({ modifiers: ["ControlOrMeta"] });
-    await tile("MDN Web Docs").click({ modifiers: ["ControlOrMeta"] });
+  test("Shift+Click toggles a multi-selection that Delete removes", async () => {
+    await tile("GitHub").click({ modifiers: ["Shift"] });
+    await tile("MDN Web Docs").click({ modifiers: ["Shift"] });
+    await tile("Development").click({ modifiers: ["Shift"] });
+    await expect(main().locator("[data-selected]")).toHaveCount(3);
+    await tile("MDN Web Docs").click({ modifiers: ["Shift"] });
     await expect(main().locator("[data-selected]")).toHaveCount(2);
     expect(await opened()).toEqual([]);
 
-    await tile("Wikipedia").click();
-    await expect(main().locator("[data-selected]")).toHaveCount(0);
-    await page.evaluate(() => {
-      window.__tesseraOpenedTabs = [];
-    });
-
-    await tile("GitHub").click({ modifiers: ["ControlOrMeta"] });
-    await tile("Development").click({ modifiers: ["Shift"] });
-    await expect(main().locator("[data-selected]")).toHaveCount(4);
-
     await page.keyboard.press("Delete");
     const confirm = page.getByTestId("delete-dialog");
-    await expect(confirm).toContainText("Delete 4 items?");
+    await expect(confirm).toContainText("Delete 2 items?");
     await expect(confirm).toContainText("This also deletes");
     await confirm.getByRole("button", { name: "Delete" }).click();
-    expect((await tileTitles()).slice(0, 2)).toEqual(["Hacker News", "Figma"]);
+    expect((await tileTitles()).slice(0, 3)).toEqual(["Wikipedia", "MDN Web Docs", "Hacker News"]);
+
+    await tile("Wikipedia").click({ modifiers: ["Shift"] });
+    await tile("Figma").click();
+    await expect(main().locator("[data-selected]")).toHaveCount(0);
+  });
+
+  test("Shift+marquee extends the selection", async () => {
+    await tile("Notion").click({ modifiers: ["Shift"] });
+    const a = await center(tile("GitHub"));
+    await page.keyboard.down("Shift");
+    await page.mouse.move(a.box.x - 20, a.box.y - 20);
+    await page.mouse.down();
+    await page.mouse.move(a.x, a.y, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await expect(main().locator("[data-selected]")).toHaveCount(2);
   });
 
   test("marquee selects the tiles it touches", async () => {
@@ -290,8 +299,8 @@ test.describe("drag and drop", () => {
   });
 
   test("drops a multi-selection into a folder", async () => {
-    await tile("GitHub").click({ modifiers: ["ControlOrMeta"] });
-    await tile("Wikipedia").click({ modifiers: ["ControlOrMeta"] });
+    await tile("GitHub").click({ modifiers: ["Shift"] });
+    await tile("Wikipedia").click({ modifiers: ["Shift"] });
     const folder = await center(tile("Reading list").locator(".tile-icon"));
     await drag(tile("Wikipedia"), folder);
     await expect(tile("Reading list")).toHaveClass(/tile--drop-into/);

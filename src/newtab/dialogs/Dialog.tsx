@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useRef } from "react";
+import { useT } from "#app/newtab/i18n";
 
 interface DialogProps {
   title: string;
@@ -16,16 +17,17 @@ interface DialogProps {
 /** Modal shell from docs/DESIGN_TOKENS.md → Dialogs (white, 6px radius, 7px accent stripe). */
 export function Dialog({
   title,
-  submitLabel = "Save",
+  submitLabel,
   danger,
   hideSubmit,
-  cancelLabel = "Cancel",
+  cancelLabel,
   onSubmit,
   onClose,
   children,
   testId,
 }: DialogProps) {
   const titleId = useId();
+  const t = useT();
   const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -72,14 +74,14 @@ export function Dialog({
         <div className="dialog-body">{children}</div>
         <div className="dialog-actions">
           <button type="button" className="dialog-button" onClick={onClose}>
-            {cancelLabel}
+            {cancelLabel ?? t("dialog.cancel")}
           </button>
           {!hideSubmit && (
             <button
               type="submit"
               className={`dialog-button dialog-button--primary${danger ? " dialog-button--danger" : ""}`}
             >
-              {submitLabel}
+              {submitLabel ?? t("dialog.save")}
             </button>
           )}
         </div>

@@ -81,6 +81,14 @@ export const TesseraConfigSchema = z.object({
       openInNewTab: z.boolean().default(false),
     })
     .default({ enabled: true, openInNewTab: false }),
+  /** `auto` follows the browser UI language (RU → Russian, anything else → English). */
+  language: z.enum(["auto", "en", "ru"]).default("auto"),
+  popup: z
+    .object({
+      /** Folder that "Bookmark current tab" saves into (last used). */
+      folderId: z.string().default("1"),
+    })
+    .default({ folderId: "1" }),
 });
 
 export type TesseraConfig = z.infer<typeof TesseraConfigSchema>;
@@ -89,8 +97,18 @@ export const BackupPayloadSchema = z.object({
   app: z.literal("tessera"),
   exportedAt: z.string(),
   config: TesseraConfigSchema,
-  backgroundDataUrl: z.string().nullable().optional(),
-  customIcons: z.record(z.string(), z.string()).optional(),
+  backgroundDataUrl: z
+    .string()
+    .regex(/^data:image\/[\w.+-]+;base64,/, "wallpaper must be a base64 image data URL")
+    .nullable()
+    .optional(),
+  /** Custom tile images keyed by bookmark id, as base64 image data URLs. */
+  customIcons: z
+    .record(
+      z.string(),
+      z.string().regex(/^data:image\/[\w.+-]+;base64,/, "icons must be base64 image data URLs"),
+    )
+    .optional(),
 });
 
 export type BackupPayload = z.infer<typeof BackupPayloadSchema>;

@@ -23,7 +23,7 @@
   - Centered responsive grid controlled by `Layout` settings (`maxColumns`, `columnGap`, `rowGap`).
   - **Bookmark tiles:** colored rounded square with centered circular favicon badge (via MV3 `/_favicon/` + dominant-color extraction + `IndexedDB` cache), or clean domain-text tile when no favicon exists; 2-line centered label underneath with ellipsis.
   - **Folder tiles:** configurable `3x3` (or `2x2`) mini-grid preview of child favicons and nested folder icons on a translucent background (`folderBackgroundColor` + `folderBackgroundOpacity`), or plain folder icon when preview is disabled.
-  - **Interactions:** click to open, middle-click to open in background tab, `Esc` to go up/close overlays, multi-select (`Cmd/Ctrl+Click` toggle, `Shift+Click` range, or marquee), drag-and-drop to reorder tiles and drop tiles _into_ folders.
+  - **Interactions:** click to open, `Cmd/Ctrl+Click` or middle-click to open in background tab, `Esc` to go up/close overlays, multi-select (`Shift+Click` toggles a tile, or marquee; `Shift`+marquee extends), drag-and-drop to reorder tiles and drop tiles _into_ folders.
 - **Bottom Dock (optional):**
   - Bound to a chosen bookmark folder (`dock.folderId`), optional double-click on dock background to open that folder, background from theme or custom color + opacity.
 

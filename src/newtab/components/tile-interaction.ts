@@ -5,13 +5,13 @@ import {
   useDropIndicator,
   useIsDragged,
 } from "#app/newtab/dnd/drag-controller";
-import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useUiStore } from "#app/newtab/state/ui-store";
 import type { BookmarkNode } from "#app/platform/types";
 
 /**
  * Shared click/selection/drag wiring for bookmark and folder tiles.
- * Returns `true` from `handleClick` when the click was consumed (selection, drag end).
+ * `Shift+Click` toggles selection; `handleClick` returns `true` when the click was consumed
+ * (selection, drag end). `Cmd/Ctrl+Click` falls through so callers open a background tab.
  */
 export function useTileInteraction(node: BookmarkNode) {
   const selected = useUiStore((s) => s.selection.ids.includes(node.id));
@@ -34,16 +34,9 @@ export function useTileInteraction(node: BookmarkNode) {
       return true;
     }
     const ui = useUiStore.getState();
-    if (event.metaKey || event.ctrlKey) {
-      event.preventDefault();
-      ui.toggleSelect(node.id);
-      return true;
-    }
     if (event.shiftKey) {
       event.preventDefault();
-      const { index } = useBookmarksStore.getState();
-      const siblings = (index.get(node.parentId ?? "")?.children ?? []).map((c) => c.id);
-      ui.rangeSelect(siblings, node.id, false);
+      ui.toggleSelect(node.id);
       return true;
     }
     ui.clearSelection();

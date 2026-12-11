@@ -303,11 +303,23 @@ export function createMockPlatform(): PlatformAdapters {
     tabs: {
       // The mock never navigates away so dev sessions and tests keep their state.
       async open(url, options) {
-        logOpened(url, options?.background ? "background" : "current");
+        logOpened(
+          url,
+          options?.background ? "background" : options?.newTab ? "foreground" : "current",
+        );
       },
       async openMany(urls, target) {
         for (const url of urls) logOpened(url, target);
       },
+      async openExtensionPage(path) {
+        logOpened(path, "extension");
+      },
+      async getActive() {
+        return { title: "Example Domain", url: "https://example.com/" };
+      },
+    },
+    i18n: {
+      getUILanguage: () => (typeof navigator === "undefined" ? "en" : navigator.language),
     },
   };
 }

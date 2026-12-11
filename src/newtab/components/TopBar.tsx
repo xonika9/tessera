@@ -1,10 +1,14 @@
 import { ChevronRight, Search } from "lucide-react";
+import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
+import { useConfigStore } from "#app/newtab/state/config-store";
 import { useUiStore } from "#app/newtab/state/ui-store";
 import { getRootFolders } from "#app/shared/tree";
 
 export function TopBar() {
+  const t = useT();
   const openSearch = useUiStore((s) => s.openSearch);
+  const searchEnabled = useConfigStore((s) => s.config.search.enabled);
   const tree = useBookmarksStore((s) => s.tree);
   const index = useBookmarksStore((s) => s.index);
   const path = useBookmarksStore((s) => s.path);
@@ -15,7 +19,7 @@ export function TopBar() {
 
   return (
     <header className="topbar" data-testid="topbar">
-      <nav className="topbar-roots" aria-label="Bookmark folders">
+      <nav className="topbar-roots" aria-label={t("app.rootFolders")}>
         {roots.map((root) => (
           <button
             key={root.id}
@@ -31,7 +35,7 @@ export function TopBar() {
       </nav>
 
       {crumbs.length > 1 && (
-        <nav className="breadcrumbs" aria-label="Breadcrumb" data-testid="breadcrumbs">
+        <nav className="breadcrumbs" aria-label={t("app.breadcrumb")} data-testid="breadcrumbs">
           {crumbs.map((node, i) => {
             const isLast = i === crumbs.length - 1;
             return (
@@ -57,16 +61,18 @@ export function TopBar() {
         </nav>
       )}
 
-      <button
-        type="button"
-        className="topbar-item topbar-search"
-        aria-label="Search bookmarks"
-        title="Search bookmarks"
-        data-testid="search-button"
-        onClick={() => openSearch()}
-      >
-        <Search aria-hidden />
-      </button>
+      {searchEnabled && (
+        <button
+          type="button"
+          className="topbar-item topbar-search"
+          aria-label={t("app.searchBookmarks")}
+          title={t("app.searchBookmarks")}
+          data-testid="search-button"
+          onClick={() => openSearch()}
+        >
+          <Search aria-hidden />
+        </button>
+      )}
     </header>
   );
 }

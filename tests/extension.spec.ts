@@ -44,15 +44,24 @@ test("folder navigation with breadcrumbs and Escape", async () => {
   await expect(grid().getByTestId("bookmark-tile")).toHaveCount(20);
 });
 
-test("opens bookmarks in place, and in a background tab on middle click", async () => {
+test("opens bookmarks in place, and in a background tab on Cmd/Ctrl+click or middle click", async () => {
   const github = grid().getByRole("link", { name: "GitHub" });
   await github.click();
+  await github.click({ modifiers: ["ControlOrMeta"] });
   await github.click({ button: "middle" });
-  const opened = await page.evaluate(() => window.__tesseraOpenedTabs);
-  expect(opened).toEqual([
+  await grid()
+    .getByRole("button", { name: "Reading list" })
+    .click({ modifiers: ["ControlOrMeta"] });
+  const opened = await page.evaluate(() => window.__tesseraOpenedTabs ?? []);
+  expect(opened.slice(0, 3)).toEqual([
     { url: "https://github.com", target: "current" },
     { url: "https://github.com", target: "background" },
+    { url: "https://github.com", target: "background" },
   ]);
+  expect(opened[3]?.target).toBe("background");
+  expect(opened[3]?.url).toMatch(/#folder=1-7$/);
+  await expect(grid().locator("[data-selected]")).toHaveCount(0);
+  await expect(grid()).toHaveAttribute("data-folder-id", "1");
 });
 
 test("double-click on dock background opens the dock folder", async () => {

@@ -78,8 +78,8 @@ export function createChromePlatform(): PlatformAdapters {
     },
     tabs: {
       async open(url, options) {
-        if (options?.background) {
-          await chrome.tabs.create({ url, active: false });
+        if (options?.background || options?.newTab) {
+          await chrome.tabs.create({ url, active: !options.background });
           return;
         }
         // `chrome://` and `file://` URLs cannot be opened via plain navigation.
@@ -98,6 +98,24 @@ export function createChromePlatform(): PlatformAdapters {
         }
         await chrome.windows.create({ url: urls, incognito: target === "incognito" });
       },
+      async openExtensionPage(path) {
+        await chrome.tabs.create({ url: chrome.runtime.getURL(path) });
+      },
+      async getActive() {
+        const isOwnPopup = (tab: chrome.tabs.Tab) =>
+          tab.url?.startsWith(chrome.runtime.getURL("popup.html")) ?? false;
+        let [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        if (!tab || isOwnPopup(tab)) {
+          // Popup opened as its own window/tab (e.g. in tests): use the active normal tab.
+          const candidates = await chrome.tabs.query({ active: true, windowType: "normal" });
+          tab = candidates.find((t) => !isOwnPopup(t));
+        }
+        if (!tab?.url) return null;
+        return { title: tab.title ?? tab.url, url: tab.url };
+      },
+    },
+    i18n: {
+      getUILanguage: () => chrome.i18n.getUILanguage(),
     },
   };
 }

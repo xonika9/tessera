@@ -11,6 +11,8 @@ export interface KeyValueStore {
   set<T>(key: string, value: T): Promise<void>;
   delete(key: string): Promise<void>;
   deleteByPrefix(prefix: string): Promise<void>;
+  /** All `[key, value]` pairs whose key starts with `prefix`. */
+  entries<T>(prefix: string): Promise<[string, T][]>;
 }
 
 function promisify<T>(request: IDBRequest<T>): Promise<T> {
@@ -20,7 +22,7 @@ function promisify<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-function createMemoryStore(): KeyValueStore {
+export function createMemoryStore(): KeyValueStore {
   const map = new Map<string, unknown>();
   return {
     async get<T>(key: string) {
@@ -34,6 +36,9 @@ function createMemoryStore(): KeyValueStore {
     },
     async deleteByPrefix(prefix) {
       for (const key of [...map.keys()]) if (key.startsWith(prefix)) map.delete(key);
+    },
+    async entries<T>(prefix: string) {
+      return [...map.entries()].filter(([key]) => key.startsWith(prefix)) as [string, T][];
     },
   };
 }
@@ -67,8 +72,16 @@ function createIdbStore(): KeyValueStore {
       await withStore("readwrite", (s) => s.delete(key));
     },
     async deleteByPrefix(prefix) {
-      const range = IDBKeyRange.bound(prefix, `${prefix}￿`);
+      const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
       await withStore("readwrite", (s) => s.delete(range));
+    },
+    async entries<T>(prefix: string) {
+      const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+      const [keys, values] = await Promise.all([
+        withStore("readonly", (s) => s.getAllKeys(range)),
+        withStore("readonly", (s) => s.getAll(range)),
+      ]);
+      return keys.map((key, i) => [String(key), values[i] as T] as [string, T]);
     },
   };
 }

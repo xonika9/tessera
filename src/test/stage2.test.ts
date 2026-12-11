@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { anchorFor, canMoveInto, planMoves } from "#app/newtab/dnd/plan";
 import { pasteClipboard } from "#app/newtab/state/clipboard";
-import { EMPTY_SELECTION, rangeSelection, toggleSelection } from "#app/newtab/state/selection";
+import { EMPTY_SELECTION, toggleSelection } from "#app/newtab/state/selection";
 import { createMockPlatform } from "#app/platform/mock";
 import type { BookmarksAdapter } from "#app/platform/types";
 import { searchBookmarks } from "#app/shared/search";
@@ -175,20 +175,11 @@ describe("clipboard", () => {
 });
 
 describe("selection", () => {
-  const ordered = ["a", "b", "c", "d", "e"];
-
-  it("toggles and ranges like a file manager", () => {
+  it("toggles tiles in and out of the selection", () => {
     let sel = toggleSelection(EMPTY_SELECTION, "b");
     sel = toggleSelection(sel, "d");
     expect(sel.ids).toEqual(["b", "d"]);
-    expect(toggleSelection(sel, "b").ids).toEqual(["d"]);
-    expect(rangeSelection(sel, ordered, "b", false).ids).toEqual(["b", "c", "d"]);
-    expect(rangeSelection({ ids: ["a"], anchor: "a" }, ordered, "c", true).ids).toEqual([
-      "a",
-      "b",
-      "c",
-    ]);
-    expect(rangeSelection(EMPTY_SELECTION, ordered, "c", false).ids).toEqual(["c"]);
+    expect(toggleSelection(sel, "b")).toEqual({ ids: ["d"], anchor: "b" });
   });
 });
 

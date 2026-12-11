@@ -1,7 +1,9 @@
 import { Folder } from "lucide-react";
+import { folderPageUrl } from "#app/newtab/actions";
 import { useTileInteraction } from "#app/newtab/components/tile-interaction";
 import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
 import { useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
+import { isBackgroundOpen, openBookmark } from "#app/newtab/open-bookmark";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import type { BookmarkNode } from "#app/platform/types";
@@ -84,7 +86,14 @@ export function FolderTile({ node, variant = "grid" }: FolderTileProps) {
       onPointerDown={interaction.onPointerDown}
       onClick={(event) => {
         if (interaction.handleClick(event)) return;
-        openFolder(node.id);
+        if (isBackgroundOpen(event)) openBookmark(folderPageUrl(node.id), event);
+        else openFolder(node.id);
+      }}
+      onAuxClick={(event) => {
+        if (event.button === 1) openBookmark(folderPageUrl(node.id), event);
+      }}
+      onMouseDown={(event) => {
+        if (event.button === 1) event.preventDefault();
       }}
     >
       {preview ? (

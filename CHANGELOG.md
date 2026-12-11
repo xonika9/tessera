@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Stage 3 settings window (two-column, live preview): Layout sliders, Icons (size, folder preview, grid, background, opacity, clear cache), Dock (visibility, folder picker, double-click, background), Theme gallery with background reset, Background (`theme` / `file` / `color`, filter with blend mode), Search toggles, and Language.
+- Backup/Restore: downloads a `BackupPayloadSchema` JSON with config, wallpaper, and custom icons as base64; restore validates via `parseBackupJson` and reports readable errors.
+- Toolbar popup: "Bookmark current tab" into a chosen folder (remembered), "Settings" opens `newtab.html#settings`.
+- RU/EN localization of the whole UI with automatic detection (`chrome.i18n.getUILanguage()`), a manual switch, and localized manifest strings (`_locales`).
+
 - Stage 2 interactive editing: pointer-based drag-and-drop (reorder, drop into folders and breadcrumbs), multi-selection (`Cmd/Ctrl+Click`, `Shift+Click`, marquee), and keyboard shortcuts (`Delete`, `Cmd/Ctrl+A/X/C/V`).
 - Context menus for empty area, folders, and bookmarks; Cut/Copy/Paste clipboard; open in new tab/window/incognito and "open all" through `platform.tabs.openMany`.
 - Modal dialogs for adding/editing bookmarks and folders, delete confirmation, and custom tile icons stored in IndexedDB.
@@ -27,5 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `Cmd/Ctrl+Click` now toggles selection; middle-click opens a background tab.
+- `Cmd/Ctrl+Click` and middle-click open a bookmark (or a folder page) in a background tab; multi-selection uses `Shift+Click` and the marquee (`Shift`+marquee extends it).
+- Search results honor the `openInNewTab` setting; hiding search removes the top-bar button and menu items.
+
+### Fixed
+
+- `bun run pack` recreates `tessera-mv3.zip` from scratch instead of appending stale hashed assets from earlier builds.
 - Top bar centers the folder switcher, breadcrumbs, and search button; the favicon badge is translucent (`rgba(255, 255, 255, 0.6)`).

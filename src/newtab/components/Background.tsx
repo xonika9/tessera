@@ -1,10 +1,19 @@
 import { useEffect, useState } from "react";
+import { create } from "zustand";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
+
+const useWallpaperRevision = create<{ revision: number }>(() => ({ revision: 0 }));
+
+/** Re-reads the wallpaper Blob after an upload or restore. */
+export function reloadWallpaper() {
+  useWallpaperRevision.setState((s) => ({ revision: s.revision + 1 }));
+}
 
 /** Object URL for the uploaded wallpaper stored in IndexedDB (written by Stage 3 settings). */
 function useWallpaperUrl(enabled: boolean, fileName: string | null): string | null {
   const [url, setUrl] = useState<string | null>(null);
+  const revision = useWallpaperRevision((s) => s.revision);
 
   useEffect(() => {
     if (!enabled) {
@@ -25,8 +34,8 @@ function useWallpaperUrl(enabled: boolean, fileName: string | null): string | nu
       alive = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-    // `fileName` changes whenever a new wallpaper is uploaded.
-  }, [enabled, fileName]);
+    // `fileName`/`revision` change whenever a new wallpaper is uploaded or restored.
+  }, [enabled, fileName, revision]);
 
   return url;
 }

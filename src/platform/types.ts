@@ -34,13 +34,32 @@ export interface FaviconAdapter {
   getFaviconUrl(pageUrl: string, size?: number): string;
 }
 
-export type OpenTarget = "current" | "background" | "tab" | "window" | "incognito";
+export type OpenTarget =
+  | "current"
+  | "background"
+  | "foreground"
+  | "tab"
+  | "window"
+  | "incognito"
+  | "extension";
 
 export interface TabsAdapter {
-  /** Opens `url` in the current tab, or in a new inactive tab when `background` is set. */
-  open(url: string, options?: { background?: boolean }): Promise<void>;
+  /**
+   * Opens `url` in the current tab; `background` → new inactive tab,
+   * `newTab` → new active tab.
+   */
+  open(url: string, options?: { background?: boolean; newTab?: boolean }): Promise<void>;
   /** Opens several URLs: as inactive tabs, or together in one new (incognito) window. */
   openMany(urls: string[], target: "tab" | "window" | "incognito"): Promise<void>;
+  /** Opens a page of this extension (e.g. `newtab.html#settings`) in a new active tab. */
+  openExtensionPage(path: string): Promise<void>;
+  /** The tab the user is looking at (for the toolbar popup), or `null` if unavailable. */
+  getActive(): Promise<ActiveTab | null>;
+}
+
+export interface ActiveTab {
+  title: string;
+  url: string;
 }
 
 export interface PlatformAdapters {
@@ -48,5 +67,9 @@ export interface PlatformAdapters {
   storage: StorageAdapter;
   favicon: FaviconAdapter;
   tabs: TabsAdapter;
+  i18n: {
+    /** Browser UI language, e.g. `ru` or `en-US`. */
+    getUILanguage(): string;
+  };
   isExtension: boolean;
 }

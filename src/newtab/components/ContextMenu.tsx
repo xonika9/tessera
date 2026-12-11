@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useT } from "#app/newtab/i18n";
 import { buildMenu, type MenuEntry } from "#app/newtab/menus";
 import { useUiStore } from "#app/newtab/state/ui-store";
 
@@ -6,13 +7,14 @@ const VIEWPORT_MARGIN = 4;
 
 export function ContextMenu() {
   const menu = useUiStore((s) => s.menu);
+  const t = useT();
   if (!menu) return null;
   return (
     <MenuSurface
       key={`${menu.x}:${menu.y}:${menu.kind}`}
       x={menu.x}
       y={menu.y}
-      entries={buildMenu(menu)}
+      entries={buildMenu(menu, t)}
     />
   );
 }

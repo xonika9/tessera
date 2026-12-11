@@ -1,5 +1,6 @@
 import { deleteNodes } from "#app/newtab/actions";
 import { Dialog } from "#app/newtab/dialogs/Dialog";
+import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import type { BookmarkNode } from "#app/platform/types";
 
@@ -15,15 +16,16 @@ export function DeleteDialog({ ids, onClose }: { ids: string[]; onClose: () => v
   const folders = nodes.filter((n) => n.url === undefined);
   const nested = folders.reduce((sum, f) => sum + countBookmarks(f), 0);
 
+  const t = useT();
   const title =
     nodes.length === 1 && first
-      ? `Delete “${first.title || first.url}”?`
-      : `Delete ${nodes.length} items?`;
+      ? t("delete.titleOne", { title: first.title || first.url || "" })
+      : t("delete.titleMany", { count: nodes.length });
 
   return (
     <Dialog
       title={title}
-      submitLabel="Delete"
+      submitLabel={t("dialog.delete")}
       danger
       onSubmit={() => {
         onClose();
@@ -37,14 +39,14 @@ export function DeleteDialog({ ids, onClose }: { ids: string[]; onClose: () => v
           {nodes.slice(0, 6).map((n) => (
             <li key={n.id}>{n.title || n.url}</li>
           ))}
-          {nodes.length > 6 && <li>…and {nodes.length - 6} more</li>}
+          {nodes.length > 6 && <li>{t("delete.more", { count: nodes.length - 6 })}</li>}
         </ul>
       )}
       <p className="dialog-text">
         {folders.length > 0 && nested > 0
-          ? `This also deletes ${nested} bookmark${nested === 1 ? "" : "s"} inside ${folders.length === 1 ? "the folder" : "these folders"}. `
+          ? t("delete.nested", { count: nested, folders: folders.length })
           : ""}
-        This can't be undone.
+        {t("delete.irreversible")}
       </p>
     </Dialog>
   );

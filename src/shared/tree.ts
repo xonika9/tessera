@@ -67,3 +67,23 @@ export function folderTrail(index: NodeIndex, node: BookmarkNode): string[] {
   }
   return trail;
 }
+
+export interface FolderOption {
+  id: string;
+  title: string;
+  depth: number;
+}
+
+/** Every folder in display order with its nesting depth (for folder pickers). */
+export function listFolders(tree: BookmarkNode[]): FolderOption[] {
+  const out: FolderOption[] = [];
+  const walk = (nodes: BookmarkNode[], depth: number) => {
+    for (const node of nodes) {
+      if (node.url !== undefined) continue;
+      out.push({ id: node.id, title: node.title, depth });
+      walk(node.children ?? [], depth + 1);
+    }
+  };
+  walk(tree[0]?.children ?? [], 0);
+  return out;
+}

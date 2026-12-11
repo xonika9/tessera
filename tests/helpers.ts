@@ -1,20 +1,27 @@
 import { resolve } from "node:path";
-import { type BrowserContext, chromium, type Page } from "@playwright/test";
+import { type BrowserContext, chromium, type Page, type Worker } from "@playwright/test";
 
 const distPath = resolve(import.meta.dirname, "../dist");
 
 export async function launchExtension(
   viewport = { width: 1440, height: 900 },
-): Promise<{ context: BrowserContext; extensionId: string }> {
+  locale = "en-US",
+): Promise<{ context: BrowserContext; extensionId: string; serviceWorker: Worker }> {
+  // Pin the UI language so "auto" localization is deterministic on any host.
   const context = await chromium.launchPersistentContext("", {
     channel: "chromium",
     headless: true,
     viewport,
-    args: [`--disable-extensions-except=${distPath}`, `--load-extension=${distPath}`],
+    locale,
+    args: [
+      `--disable-extensions-except=${distPath}`,
+      `--load-extension=${distPath}`,
+      `--lang=${locale}`,
+    ],
   });
   let [serviceWorker] = context.serviceWorkers();
   if (!serviceWorker) serviceWorker = await context.waitForEvent("serviceworker");
-  return { context, extensionId: new URL(serviceWorker.url()).host };
+  return { context, extensionId: new URL(serviceWorker.url()).host, serviceWorker };
 }
 
 /** Waits until the grid rendered and every favicon color has been resolved. */
