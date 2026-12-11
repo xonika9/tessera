@@ -1,7 +1,9 @@
 @import "tailwindcss";
 
+/* Fallback values; the active theme overrides them on :root at runtime (src/shared/themes.ts). */
 :root {
   --theme-background-color: #5f6368;
+  --theme-background-image: none;
   --theme-text-color: #ffffff;
   --theme-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   --theme-icon-border-radius: 5px;
@@ -12,7 +14,9 @@
   --theme-dock-box-shadow: 0 0 4px 4px rgba(0, 0, 0, 0.03);
   --theme-icon-folder-color: #ffffff;
   --theme-icon-folder-background-color: #e91e63;
+  --theme-focus-ring-color: #8ab4f8;
   --bookmark-icon-size: 80px;
+  --tile-placeholder: rgba(128, 128, 128, 0.22);
 }
 
 html,
@@ -28,6 +32,342 @@ body,
 }
 
 body {
+  overflow: hidden;
   background-color: var(--theme-background-color);
   color: var(--theme-text-color);
+}
+
+/* ---------- Background layer ---------- */
+
+.background {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.background-image,
+.background-filter {
+  position: absolute;
+  inset: 0;
+}
+
+.background-image {
+  background-color: var(--theme-background-color);
+  background-image: var(--theme-background-image);
+  background-size: cover;
+  background-position: center;
+}
+
+/* ---------- Shell ---------- */
+
+.app {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 40px 25px 32px;
+}
+
+/* ---------- Top bar ---------- */
+
+.topbar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 24px;
+  height: 56px;
+  padding: 0 25px;
+  background: var(--theme-overlay-color);
+  font-size: 13px;
+}
+
+.topbar-roots {
+  display: flex;
+  flex-shrink: 0;
+  gap: 20px;
+}
+
+.topbar-item {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  line-height: 20px;
+  white-space: nowrap;
+  opacity: 0.7;
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+
+.topbar-item:hover,
+.topbar-item[aria-current] {
+  opacity: 1;
+}
+
+.topbar-item:focus-visible {
+  outline: 2px solid var(--theme-focus-ring-color);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.breadcrumbs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-left: 24px;
+  border-left: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+  overflow: hidden;
+}
+
+.breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.breadcrumb-link,
+.breadcrumb-current {
+  display: inline-block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.breadcrumb-current {
+  font-weight: 500;
+  cursor: default;
+}
+
+.breadcrumb-sep {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin: 0 6px;
+  opacity: 0.55;
+}
+
+.topbar-search {
+  margin-left: auto;
+}
+
+.topbar-search:disabled {
+  cursor: default;
+}
+
+.topbar-search svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------- Grid ---------- */
+
+.bookmark-grid {
+  display: grid;
+  justify-content: center;
+  margin: 0 auto;
+}
+
+.grid-empty {
+  margin-top: 80px;
+  font-size: 13px;
+  text-align: center;
+  text-shadow: var(--theme-text-shadow);
+  opacity: 0.75;
+}
+
+/* ---------- Tiles (docs/DESIGN_TOKENS.md → Bookmark Tile Geometry) ---------- */
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: calc(var(--bookmark-icon-size) + 40px);
+  height: calc(var(--bookmark-icon-size) + 60px);
+  padding: 8px 4px 0;
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.tile:hover {
+  background-color: var(--theme-overlay-color-hover);
+}
+
+.tile:focus-visible {
+  outline: 2px solid var(--theme-focus-ring-color);
+  outline-offset: -2px;
+}
+
+.tile--dock {
+  height: calc(var(--bookmark-icon-size) + 38px);
+}
+
+.tile-icon {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--bookmark-icon-size);
+  height: var(--bookmark-icon-size);
+  border-radius: var(--theme-icon-border-radius);
+  filter: var(--theme-icon-filter);
+  overflow: hidden;
+}
+
+.tile-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 55%;
+  height: 55%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.tile-favicon {
+  width: 58%;
+  height: 58%;
+  object-fit: contain;
+}
+
+.tile-stem {
+  max-width: 86%;
+  overflow: hidden;
+  color: #ffffff;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-label {
+  display: -webkit-box;
+  max-width: 100%;
+  margin-top: 7px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 15px;
+  text-align: center;
+  text-overflow: ellipsis;
+  text-shadow: var(--theme-text-shadow);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.tile--dock .tile-label {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+/* ---------- Folder tiles ---------- */
+
+.folder-plain {
+  background: var(--theme-icon-folder-background-color);
+  color: var(--theme-icon-folder-color);
+}
+
+.folder-plain svg {
+  width: 46%;
+  height: 46%;
+}
+
+.folder-preview {
+  display: grid;
+  align-content: start;
+  padding: 6px;
+}
+
+.folder-preview--3x3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.folder-preview--2x2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.folder-preview:has(.folder-preview-empty) {
+  display: flex;
+}
+
+.folder-preview-empty {
+  width: 42%;
+  height: 42%;
+  color: var(--theme-icon-folder-background-color);
+  opacity: 0.55;
+}
+
+.mini-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: calc(var(--theme-icon-border-radius) * 0.6);
+}
+
+.mini-bookmark img {
+  width: 64%;
+  height: 64%;
+  object-fit: contain;
+}
+
+.folder-preview--2x2 .mini-bookmark img {
+  width: 56%;
+  height: 56%;
+}
+
+.mini-letter {
+  color: #ffffff;
+  font-size: calc(var(--bookmark-icon-size) * 0.12);
+  font-weight: 600;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.mini-folder {
+  color: var(--theme-icon-folder-background-color);
+}
+
+.mini-folder svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- Dock ---------- */
+
+.dock {
+  position: relative;
+  flex-shrink: 0;
+  padding: 6px 25px 4px;
+  overflow-x: auto;
+  box-shadow: var(--theme-dock-box-shadow);
+}
+
+.dock-row {
+  display: flex;
+  gap: 16px;
+  width: max-content;
+  margin: 0 auto;
+}
+
+.dock-empty {
+  padding: 22px 0;
+  font-size: 12px;
+  text-align: center;
+  opacity: 0.75;
 }

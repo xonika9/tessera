@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { createMockPlatform } from "#app/platform/mock";
+import type { BookmarkNode } from "#app/platform/types";
+import { gridMaxWidth, tileMetrics } from "#app/shared/layout";
+import { getRootFolders, indexTree, pathToFolder, sanitizePath } from "#app/shared/tree";
+import { getDomainStem, getHostKey } from "#app/shared/url";
+
+describe("url helpers", () => {
+  it.each([
+    ["https://www.github.com/foo", "github"],
+    ["https://news.bbc.co.uk/news", "bbc"],
+    ["https://wiki.internal", "wiki"],
+    ["http://localhost:5173", "localhost"],
+    ["http://192.168.1.1", "192.168.1.1"],
+    ["chrome://extensions", "extensions"],
+  ])("stem of %s is %s", (url, stem) => {
+    expect(getDomainStem(url)).toBe(stem);
+  });
+
+  it("keys hosts without www and falls back to scheme", () => {
+    expect(getHostKey("https://www.example.org/a")).toBe("example.org");
+    expect(getHostKey("file:///Users/me/notes.html")).toBe("file");
+  });
+});
+
+describe("layout", () => {
+  it("follows the tile geometry tokens", () => {
+    expect(tileMetrics("small")).toEqual({ icon: 64, width: 104, height: 124 });
+    expect(tileMetrics("medium")).toEqual({ icon: 80, width: 120, height: 140 });
+    expect(tileMetrics("large")).toEqual({ icon: 96, width: 136, height: 156 });
+  });
+
+  it("caps grid width at maxColumns", () => {
+    expect(gridMaxWidth({ maxColumns: 9, columnGap: 46, rowGap: 16 }, 120)).toBe(9 * 120 + 8 * 46);
+  });
+});
+
+describe("tree helpers", () => {
+  const load = async (): Promise<BookmarkNode[]> => createMockPlatform().bookmarks.getTree();
+
+  it("lists top-level folders and resolves nested paths", async () => {
+    const tree = await load();
+    const index = indexTree(tree);
+    expect(getRootFolders(tree).map((n) => n.title)).toEqual([
+      "Bookmarks Bar",
+      "Other Bookmarks",
+      "Mobile Bookmarks",
+    ]);
+    const css = [...index.values()].find((n) => n.title === "CSS");
+    expect(css).toBeDefined();
+    const path = pathToFolder(index, css?.id ?? "");
+    expect(path?.map((id) => index.get(id)?.title)).toEqual([
+      "Bookmarks Bar",
+      "Development",
+      "Frontend",
+      "CSS",
+    ]);
+    expect(pathToFolder(index, "2")).toEqual(["2"]);
+    expect(pathToFolder(index, "0")).toBeNull();
+  });
+
+  it("truncates stale paths", async () => {
+    const index = indexTree(await load());
+    const dev = [...index.values()].find((n) => n.title === "Development");
+    expect(sanitizePath(index, ["1", dev?.id ?? "", "missing"])).toEqual(["1", dev?.id]);
+    expect(sanitizePath(index, ["2", dev?.id ?? ""])).toEqual(["2"]);
+  });
+
+  it("fixture has a folder with more than nine children for the 3x3 preview", async () => {
+    const index = indexTree(await load());
+    const dev = [...index.values()].find((n) => n.title === "Development");
+    expect(dev?.children?.length).toBeGreaterThan(9);
+    expect(dev?.children?.some((c) => c.url === undefined)).toBe(true);
+  });
+});

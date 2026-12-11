@@ -25,15 +25,24 @@ export interface StorageAdapter {
   get<T>(key: string): Promise<T | null>;
   set<T>(key: string, value: T): Promise<void>;
   remove(key: string): Promise<void>;
+  /** Fires when `key` changes in this or another extension page (settings, popup). */
+  subscribe(key: string, listener: () => void): () => void;
 }
 
 export interface FaviconAdapter {
+  /** URL of the favicon image for `pageUrl`; empty string when none can be provided. */
   getFaviconUrl(pageUrl: string, size?: number): string;
+}
+
+export interface TabsAdapter {
+  /** Opens `url` in the current tab, or in a new inactive tab when `background` is set. */
+  open(url: string, options?: { background?: boolean }): Promise<void>;
 }
 
 export interface PlatformAdapters {
   bookmarks: BookmarksAdapter;
   storage: StorageAdapter;
   favicon: FaviconAdapter;
+  tabs: TabsAdapter;
   isExtension: boolean;
 }

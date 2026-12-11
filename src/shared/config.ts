@@ -97,6 +97,15 @@ export type BackupPayload = z.infer<typeof BackupPayloadSchema>;
 
 export const DEFAULT_CONFIG: TesseraConfig = TesseraConfigSchema.parse({});
 
+/** Validates a persisted config; anything invalid or missing falls back to defaults. */
+export function parseStoredConfig(raw: unknown): TesseraConfig {
+  if (raw === null || raw === undefined) return DEFAULT_CONFIG;
+  const result = TesseraConfigSchema.safeParse(raw);
+  return result.success ? result.data : DEFAULT_CONFIG;
+}
+
+export const CONFIG_STORAGE_KEY = "config";
+
 export function parseBackupJson(raw: string): BackupPayload {
   return BackupPayloadSchema.parse(JSON.parse(raw));
 }

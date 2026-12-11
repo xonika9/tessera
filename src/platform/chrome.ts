@@ -60,6 +60,13 @@ export function createChromePlatform(): PlatformAdapters {
       async remove(key: string) {
         await chrome.storage.local.remove(key);
       },
+      subscribe(key, listener) {
+        const handler = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+          if (area === "local" && key in changes) listener();
+        };
+        chrome.storage.onChanged.addListener(handler);
+        return () => chrome.storage.onChanged.removeListener(handler);
+      },
     },
     favicon: {
       getFaviconUrl(pageUrl: string, size = 64) {
@@ -67,6 +74,21 @@ export function createChromePlatform(): PlatformAdapters {
         url.searchParams.set("pageUrl", pageUrl);
         url.searchParams.set("size", String(size));
         return url.toString();
+      },
+    },
+    tabs: {
+      async open(url, options) {
+        if (options?.background) {
+          await chrome.tabs.create({ url, active: false });
+          return;
+        }
+        // `chrome://` and `file://` URLs cannot be opened via plain navigation.
+        const current = await chrome.tabs.getCurrent();
+        if (current?.id !== undefined) {
+          await chrome.tabs.update(current.id, { url });
+        } else {
+          window.location.assign(url);
+        }
       },
     },
   };

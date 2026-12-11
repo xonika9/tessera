@@ -1,101 +1,172 @@
 import type { BookmarkNode, PlatformAdapters } from "#app/platform/types";
 
-const INITIAL_TREE: BookmarkNode[] = [
-  {
-    id: "0",
-    title: "",
-    children: [
-      {
-        id: "1",
-        parentId: "0",
-        index: 0,
-        title: "Bookmarks Bar",
-        children: [
-          {
-            id: "101",
-            parentId: "1",
-            index: 0,
-            title: "GitHub",
-            url: "https://github.com",
-          },
-          {
-            id: "102",
-            parentId: "1",
-            index: 1,
-            title: "YouTube",
-            url: "https://youtube.com",
-          },
-          {
-            id: "103",
-            parentId: "1",
-            index: 2,
-            title: "Wikipedia",
-            url: "https://wikipedia.org",
-          },
-          {
-            id: "104",
-            parentId: "1",
-            index: 3,
-            title: "Reading",
-            children: [
-              {
-                id: "1041",
-                parentId: "104",
-                index: 0,
-                title: "MDN Web Docs",
-                url: "https://developer.mozilla.org",
-              },
-              {
-                id: "1042",
-                parentId: "104",
-                index: 1,
-                title: "Hacker News",
-                url: "https://news.ycombinator.com",
-              },
-            ],
-          },
-          {
-            id: "105",
-            parentId: "1",
-            index: 4,
-            title: "Tools",
-            children: [
-              {
-                id: "1051",
-                parentId: "105",
-                index: 0,
-                title: "Excalidraw",
-                url: "https://excalidraw.com",
-              },
-            ],
-          },
-        ],
-      },
-      {
-        id: "2",
-        parentId: "0",
-        index: 1,
-        title: "Other Bookmarks",
-        children: [
-          {
-            id: "201",
-            parentId: "2",
-            index: 0,
-            title: "Calendar",
-            url: "https://calendar.google.com",
-          },
-          {
-            id: "202",
-            parentId: "2",
-            index: 1,
-            title: "Maps",
-            url: "https://maps.google.com",
-          },
-        ],
-      },
-    ],
-  },
+type FixtureNode = { title: string; url?: string; children?: FixtureNode[] };
+
+const link = (title: string, url: string): FixtureNode => ({ title, url });
+const folder = (title: string, children: FixtureNode[]): FixtureNode => ({ title, children });
+
+/**
+ * Deterministic fixture tree used by `?mock=1`, `bun run dev`, and visual tests.
+ * Covers: >9 children for 3x3 preview truncation, nested folders inside previews,
+ * a few-item folder (partial grid), an empty folder, long labels, and domains
+ * without favicons (text fallback tiles). `Other Bookmarks` feeds the dock.
+ */
+const FIXTURE: FixtureNode[] = [
+  folder("Bookmarks Bar", [
+    link("GitHub", "https://github.com"),
+    link("Wikipedia", "https://www.wikipedia.org"),
+    link("MDN Web Docs", "https://developer.mozilla.org"),
+    folder("Development", [
+      link("TypeScript Handbook", "https://www.typescriptlang.org/docs"),
+      link("React", "https://react.dev"),
+      folder("Frontend", [
+        link("Vite", "https://vite.dev"),
+        link("Can I use", "https://caniuse.com"),
+        folder("CSS", [
+          link("CSS Tricks", "https://css-tricks.com"),
+          link("Modern CSS", "https://moderncss.dev"),
+        ]),
+        link("web.dev", "https://web.dev"),
+        link("Tailwind CSS", "https://tailwindcss.com"),
+      ]),
+      link("Bun", "https://bun.sh"),
+      link("Playwright", "https://playwright.dev"),
+      folder("Backend", [
+        link("PostgreSQL", "https://www.postgresql.org"),
+        link("Hono", "https://hono.dev"),
+      ]),
+      link("npm", "https://www.npmjs.com"),
+      link("Rust", "https://www.rust-lang.org"),
+      link("Go", "https://go.dev"),
+      link("Stack Overflow", "https://stackoverflow.com"),
+      link("Local dev server", "http://localhost:5173"),
+    ]),
+    link("Hacker News", "https://news.ycombinator.com"),
+    link("Figma", "https://www.figma.com"),
+    folder("Reading list", [
+      link("Smashing Magazine", "https://www.smashingmagazine.com"),
+      link("A List Apart", "https://alistapart.com"),
+      link("Lobsters", "https://lobste.rs"),
+    ]),
+    link("Notion", "https://www.notion.so"),
+    link(
+      "A remarkably long bookmark title that must be clamped to two lines with an ellipsis",
+      "https://example.org/articles/long-title",
+    ),
+    link("Linear", "https://linear.app"),
+    folder("Empty folder", []),
+    link("Internal wiki", "https://wiki.internal"),
+    link("Excalidraw", "https://excalidraw.com"),
+    folder("News", [
+      link("BBC News", "https://www.bbc.co.uk/news"),
+      link("The Verge", "https://www.theverge.com"),
+      link("Ars Technica", "https://arstechnica.com"),
+      link("Reuters", "https://www.reuters.com"),
+    ]),
+    link("Router admin", "http://192.168.1.1"),
+    link("Spotify", "https://open.spotify.com"),
+    link("Kaggle", "https://www.kaggle.com"),
+    link("Dev server", "http://localhost:3000"),
+    link("Hugging Face", "https://huggingface.co"),
+    link("Team docs", "https://docs.example.dev"),
+  ]),
+  folder("Other Bookmarks", [
+    link("Mail", "https://mail.example.com"),
+    link("Calendar", "https://calendar.google.com"),
+    link("Maps", "https://maps.google.com"),
+    link("Drive", "https://drive.google.com"),
+    link("Translate", "https://translate.google.com"),
+    link("Weather", "https://weather.com"),
+    folder("Personal", [
+      link("Bank", "https://bank.example.com"),
+      link("Photos", "https://photos.google.com"),
+      link("Recipes", "https://cooking.nytimes.com"),
+    ]),
+  ]),
+  folder("Mobile Bookmarks", [
+    link("Podcasts", "https://podcasts.apple.com"),
+    link("Duolingo", "https://www.duolingo.com"),
+  ]),
 ];
+
+function buildTree(nodes: FixtureNode[], parentId: string): BookmarkNode[] {
+  return nodes.map((node, index) => {
+    const id = parentId === "0" ? String(index + 1) : `${parentId}-${index + 1}`;
+    const built: BookmarkNode = { id, parentId, index, title: node.title, url: node.url };
+    if (node.children) built.children = buildTree(node.children, id);
+    return built;
+  });
+}
+
+const INITIAL_TREE: BookmarkNode[] = [{ id: "0", title: "", children: buildTree(FIXTURE, "0") }];
+
+/**
+ * Original, generated favicon stand-ins (letter marks) so color extraction and
+ * badge rendering can be exercised without network access. Hosts missing from
+ * this map have "no favicon" and render as text tiles.
+ */
+const MOCK_FAVICONS: Record<string, { bg: string; fg: string; mark: string; shape?: "circle" }> = {
+  "github.com": { bg: "transparent", fg: "#1b1f24", mark: "G", shape: "circle" },
+  "wikipedia.org": { bg: "#ffffff", fg: "#202122", mark: "W" },
+  "developer.mozilla.org": { bg: "#1b1b1b", fg: "#ffffff", mark: "M" },
+  "typescriptlang.org": { bg: "#3178c6", fg: "#ffffff", mark: "TS" },
+  "react.dev": { bg: "#23272f", fg: "#58c4dc", mark: "R", shape: "circle" },
+  "vite.dev": { bg: "#7b5cff", fg: "#ffd62e", mark: "V" },
+  "caniuse.com": { bg: "#c45824", fg: "#ffffff", mark: "C" },
+  "bun.sh": { bg: "#fbf0df", fg: "#3b2a1c", mark: "B", shape: "circle" },
+  "playwright.dev": { bg: "#2ead33", fg: "#ffffff", mark: "P" },
+  "npmjs.com": { bg: "#cb3837", fg: "#ffffff", mark: "n" },
+  "rust-lang.org": { bg: "transparent", fg: "#b7410e", mark: "R", shape: "circle" },
+  "go.dev": { bg: "#00add8", fg: "#ffffff", mark: "Go" },
+  "stackoverflow.com": { bg: "#ffffff", fg: "#f48024", mark: "S" },
+  "news.ycombinator.com": { bg: "#ff6600", fg: "#ffffff", mark: "Y" },
+  "figma.com": { bg: "#0d0d0d", fg: "#a259ff", mark: "F" },
+  "notion.so": { bg: "#ffffff", fg: "#111111", mark: "N" },
+  "linear.app": { bg: "#5e6ad2", fg: "#ffffff", mark: "L", shape: "circle" },
+  "excalidraw.com": { bg: "#6965db", fg: "#ffffff", mark: "E" },
+  "bbc.co.uk": { bg: "#bb1919", fg: "#ffffff", mark: "B" },
+  "theverge.com": { bg: "#5200ff", fg: "#ffffff", mark: "V" },
+  "arstechnica.com": { bg: "#ff4e00", fg: "#ffffff", mark: "a", shape: "circle" },
+  "open.spotify.com": { bg: "#1ed760", fg: "#000000", mark: "S", shape: "circle" },
+  "kaggle.com": { bg: "#ffffff", fg: "#20beff", mark: "k" },
+  "calendar.google.com": { bg: "#1a73e8", fg: "#ffffff", mark: "31" },
+  "maps.google.com": { bg: "#34a853", fg: "#ffffff", mark: "M" },
+  "drive.google.com": { bg: "#fbbc04", fg: "#1f1f1f", mark: "D" },
+  "translate.google.com": { bg: "#4285f4", fg: "#ffffff", mark: "T" },
+  "weather.com": { bg: "#0e5aa7", fg: "#ffffff", mark: "W" },
+  "photos.google.com": { bg: "#ea4335", fg: "#ffffff", mark: "P", shape: "circle" },
+  "smashingmagazine.com": { bg: "#e85c33", fg: "#ffffff", mark: "S" },
+  "lobste.rs": { bg: "#ac130d", fg: "#ffffff", mark: "L" },
+  "postgresql.org": { bg: "#336791", fg: "#ffffff", mark: "Pg" },
+  "tailwindcss.com": { bg: "#ffffff", fg: "#38bdf8", mark: "T" },
+  "duolingo.com": { bg: "#58cc02", fg: "#ffffff", mark: "D", shape: "circle" },
+};
+
+function mockFaviconDataUrl(pageUrl: string): string {
+  let host: string;
+  try {
+    host = new URL(pageUrl).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+  const spec = MOCK_FAVICONS[host];
+  if (!spec) return "";
+  const shape =
+    spec.shape === "circle"
+      ? `<circle cx="32" cy="32" r="30" fill="${spec.bg === "transparent" ? spec.fg : spec.bg}"/>`
+      : `<rect x="2" y="2" width="60" height="60" rx="12" fill="${spec.bg}"/>`;
+  const fg = spec.shape === "circle" && spec.bg === "transparent" ? "#ffffff" : spec.fg;
+  const fontSize = spec.mark.length > 1 ? 26 : 36;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">${shape}<text x="32" y="33" fill="${fg}" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="${fontSize}" text-anchor="middle" dominant-baseline="central">${spec.mark}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+declare global {
+  interface Window {
+    /** Tabs "opened" by the mock platform, inspected by Playwright tests. */
+    __tesseraOpenedTabs?: { url: string; background: boolean }[];
+  }
+}
 
 function cloneTree(nodes: BookmarkNode[]): BookmarkNode[] {
   return structuredClone(nodes);
@@ -105,6 +176,11 @@ export function createMockPlatform(): PlatformAdapters {
   const tree = cloneTree(INITIAL_TREE);
   const listeners = new Set<() => void>();
   let nextId = 1000;
+
+  const storageListeners = new Map<string, Set<() => void>>();
+  const notifyStorage = (key: string) => {
+    for (const listener of storageListeners.get(key) ?? []) listener();
+  };
 
   const notify = () => {
     for (const listener of listeners) listener();
@@ -186,14 +262,31 @@ export function createMockPlatform(): PlatformAdapters {
       },
       async set<T>(key: string, value: T) {
         localStorage.setItem(`tessera:${key}`, JSON.stringify(value));
+        notifyStorage(key);
       },
       async remove(key: string) {
         localStorage.removeItem(`tessera:${key}`);
+        notifyStorage(key);
+      },
+      subscribe(key, listener) {
+        const set = storageListeners.get(key) ?? new Set();
+        set.add(listener);
+        storageListeners.set(key, set);
+        return () => set.delete(listener);
       },
     },
     favicon: {
-      getFaviconUrl() {
-        return "";
+      getFaviconUrl(pageUrl: string) {
+        return mockFaviconDataUrl(pageUrl);
+      },
+    },
+    tabs: {
+      async open(url, options) {
+        const background = Boolean(options?.background);
+        window.__tesseraOpenedTabs ??= [];
+        window.__tesseraOpenedTabs.push({ url, background });
+        // The mock never navigates away so dev sessions and tests keep their state.
+        console.info(`[mock] open ${background ? "background tab" : "current tab"}: ${url}`);
       },
     },
   };
