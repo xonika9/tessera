@@ -7,11 +7,12 @@ import { useT } from "#app/newtab/i18n";
 import {
   Button,
   ColorField,
+  ColorInput,
   Group,
   Hint,
-  RadioGroup,
   Row,
   SectionTitle,
+  Segmented,
   Select,
   Slider,
   Toggle,
@@ -26,10 +27,10 @@ import {
   readBackup,
   restoreBackup,
 } from "#app/shared/backup";
-import { BlendModeSchema, type TesseraConfig } from "#app/shared/config";
+import { BlendModeSchema, type TesseraConfig, TextColorModeSchema } from "#app/shared/config";
 import { LANGUAGE_NAMES, type MessageKey, resolveLocale } from "#app/shared/i18n";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
-import { BUILTIN_THEMES, type ThemeDefinition } from "#app/shared/themes";
+import { BUILTIN_THEMES, getTheme, type ThemeDefinition } from "#app/shared/themes";
 import { listFolders } from "#app/shared/tree";
 
 function useConfig() {
@@ -93,9 +94,8 @@ export function IconsSection() {
       <SectionTitle>{t("settings.nav.icons")}</SectionTitle>
       <Group>
         <Row label={t("icons.size")}>
-          <RadioGroup
-            name="icon-size"
-            inline
+          <Segmented
+            label={t("icons.size")}
             value={icons.size}
             options={[
               { value: "small", label: t("icons.small") },
@@ -112,10 +112,9 @@ export function IconsSection() {
           checked={icons.previewFolderContents}
           onChange={(previewFolderContents) => patch("icons", { previewFolderContents })}
         />
-        <div className="settings-indent">
-          <RadioGroup
-            name="folder-grid"
-            inline
+        <div className="flex flex-col gap-3 pl-12">
+          <Segmented
+            label={t("icons.folders")}
             disabled={!icons.previewFolderContents}
             value={icons.folderGrid}
             options={[
@@ -152,7 +151,7 @@ export function IconsSection() {
       </Group>
       <Group title={t("icons.cache")}>
         <Hint>{t("icons.cacheHint")}</Hint>
-        <div className="settings-actions">
+        <div className="flex items-center gap-3">
           <Button
             onClick={() => {
               void clearFaviconCache().then(() => setCleared(true));
@@ -161,7 +160,7 @@ export function IconsSection() {
             {t("icons.clearCache")}
           </Button>
           {cleared && (
-            <span className="settings-status" role="status">
+            <span className="text-muted-foreground text-sm" role="status">
               {t("icons.cacheCleared")}
             </span>
           )}
@@ -190,10 +189,8 @@ export function DockSection() {
           label={t("dock.folder")}
           value={dock.folderId}
           disabled={!dock.enabled}
-          options={folders.map((f) => ({
-            value: f.id,
-            label: `${" ".repeat(f.depth)}${f.title}`,
-          }))}
+          testId="dock-folder"
+          options={folders.map((f) => ({ value: f.id, label: f.title, depth: f.depth }))}
           onChange={(folderId) => patch("dock", { folderId })}
         />
         <Toggle
@@ -204,9 +201,8 @@ export function DockSection() {
         />
       </Group>
       <Group title={t("dock.background")}>
-        <RadioGroup
-          name="dock-background"
-          inline
+        <Segmented
+          label={t("dock.background")}
           value={dock.backgroundSource}
           options={[
             { value: "theme", label: t("dock.fromTheme") },
@@ -235,6 +231,7 @@ export function DockSection() {
   );
 }
 
+/** Miniature of the theme: top bar, two bookmark tiles, a folder preview, and the dock. */
 function ThemeCard({
   theme,
   active,
@@ -250,52 +247,74 @@ function ThemeCard({
   return (
     <button
       type="button"
-      className="theme-card"
+      className="theme-card group flex flex-col gap-1.5 rounded-lg text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       aria-pressed={active}
       data-theme-id={theme.id}
       onClick={onSelect}
     >
       <span
-        className="theme-preview"
+        className="relative flex h-20 flex-col overflow-hidden rounded-lg bg-cover ring-1 ring-foreground/10 transition-shadow group-hover:ring-foreground/25 group-aria-pressed:ring-2 group-aria-pressed:ring-primary group-aria-pressed:ring-offset-2 group-aria-pressed:ring-offset-background"
         style={{
           backgroundColor: v["--theme-background-color"],
           backgroundImage: v["--theme-background-image"],
           color: v["--theme-text-color"],
         }}
       >
-        <span className="theme-preview-bar" style={{ background: v["--theme-overlay-color"] }} />
-        <span className="theme-preview-tiles">
+        <span
+          className="h-2.5 shrink-0"
+          style={{
+            background: v["--theme-overlay-color"],
+            boxShadow: v["--theme-topbar-box-shadow"],
+          }}
+        />
+        <span className="flex flex-1 items-center justify-center gap-2.5">
           {["#3b6fd4", "#e8710a"].map((color) => (
             <span
               key={color}
-              className="theme-preview-tile"
-              style={{ background: color, borderRadius: v["--theme-icon-border-radius"] }}
+              className="flex size-6 items-center justify-center"
+              style={{
+                background: color,
+                borderRadius: v["--theme-icon-border-radius"],
+                filter: v["--theme-icon-filter"],
+              }}
             >
-              <span className="theme-preview-badge" />
+              <span className="size-2.5 rounded-full bg-white/60" />
             </span>
           ))}
           <span
-            className="theme-preview-tile theme-preview-folder"
-            style={{ borderRadius: v["--theme-icon-border-radius"] }}
+            className="grid size-6 grid-cols-2 gap-0.5 bg-white/85 p-1"
+            style={{
+              borderRadius: v["--theme-folder-border-radius"],
+              boxShadow: v["--theme-folder-box-shadow"],
+            }}
           >
             {["#3b6fd4", "#2f855a", v["--theme-icon-folder-background-color"], "#b7472a"].map(
               (color, i) => (
-                <span key={i} style={{ background: color }} />
+                <span
+                  key={i}
+                  className="aspect-square rounded-[2px]"
+                  style={{ background: color }}
+                />
               ),
             )}
           </span>
         </span>
         <span
-          className="theme-preview-dock"
-          style={{ background: v["--theme-dock-background-color"] }}
+          className="h-3 shrink-0"
+          style={{
+            background: v["--theme-dock-background-color"],
+            boxShadow: v["--theme-dock-box-shadow"],
+          }}
         />
         {active && (
-          <span className="theme-check">
-            <Check aria-hidden />
+          <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground">
+            <Check className="size-3.5" aria-hidden />
           </span>
         )}
       </span>
-      <span className="theme-name">{name}</span>
+      <span className="px-0.5 text-muted-foreground text-xs group-aria-pressed:font-medium group-aria-pressed:text-foreground">
+        {name}
+      </span>
     </button>
   );
 }
@@ -306,18 +325,18 @@ export function ThemeSection() {
   return (
     <>
       <SectionTitle>{t("theme.gallery")}</SectionTitle>
-      <div className="settings-actions settings-actions--top">
+      <div className="flex items-center gap-3">
         <Button onClick={() => patch("theme", { backgroundSource: "theme", filterActive: false })}>
           {t("theme.reset")}
         </Button>
         <Hint>{t("theme.resetHint")}</Hint>
       </div>
-      <div className="theme-gallery">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-x-3.5 gap-y-4 p-1">
         {BUILTIN_THEMES.map((theme) => (
           <ThemeCard
             key={theme.id}
             theme={theme}
-            active={config.theme.id === theme.id}
+            active={getTheme(config.theme.id).id === theme.id}
             name={t(`theme.name.${theme.id}` as MessageKey)}
             onSelect={() => patch("theme", { id: theme.id })}
           />
@@ -352,44 +371,42 @@ export function BackgroundSection() {
     <>
       <SectionTitle>{t("settings.nav.background")}</SectionTitle>
       <Group>
-        <RadioGroup
-          name="background-source"
-          value={theme.backgroundSource}
-          options={[
-            { value: "theme", label: t("background.fromTheme") },
-            {
-              value: "file",
-              label: t("background.fromFile"),
-              extra: (
-                <div className="settings-actions">
-                  <Button onClick={() => fileRef.current?.click()}>
-                    {t("background.chooseFile")}
-                  </Button>
-                  <span className="settings-file" data-testid="wallpaper-name">
-                    {theme.backgroundFileName ?? t("background.noFile")}
-                  </span>
-                </div>
-              ),
-            },
-            {
-              value: "color",
-              label: t("background.color"),
-              extra: (
-                <input
-                  className="settings-color"
-                  type="color"
-                  aria-label={t("background.color")}
-                  value={theme.backgroundColor}
-                  onChange={(e) =>
-                    patch("theme", { backgroundSource: "color", backgroundColor: e.target.value })
-                  }
-                />
-              ),
-            },
-          ]}
-          onChange={(backgroundSource) => patch("theme", { backgroundSource })}
-        />
-        {error && <span className="dialog-error">{error}</span>}
+        <Row label={t("background.source")}>
+          <Segmented
+            label={t("background.source")}
+            testId="background-source"
+            value={theme.backgroundSource}
+            options={[
+              { value: "theme", label: t("background.fromTheme") },
+              { value: "file", label: t("background.fromFile") },
+              { value: "color", label: t("background.color") },
+            ]}
+            onChange={(backgroundSource) => patch("theme", { backgroundSource })}
+          />
+        </Row>
+        <Row label={t("background.image")}>
+          <Button onClick={() => fileRef.current?.click()}>{t("background.chooseFile")}</Button>
+          <span className="truncate text-muted-foreground text-sm" data-testid="wallpaper-name">
+            {theme.backgroundFileName ?? t("background.noFile")}
+          </span>
+        </Row>
+        <Row label={t("background.color")}>
+          <ColorInput
+            label={t("background.color")}
+            value={theme.backgroundColor}
+            onChange={(backgroundColor) =>
+              patch("theme", { backgroundSource: "color", backgroundColor })
+            }
+          />
+          <span className="font-mono text-muted-foreground text-xs">
+            {theme.backgroundColor.toUpperCase()}
+          </span>
+        </Row>
+        {error && (
+          <p className="text-destructive text-sm" role="alert">
+            {error}
+          </p>
+        )}
         <input
           ref={fileRef}
           type="file"
@@ -401,6 +418,21 @@ export function BackgroundSection() {
             e.target.value = "";
           }}
         />
+      </Group>
+      <Group title={t("background.text")}>
+        <Row label={t("background.textColor")}>
+          <Segmented
+            label={t("background.textColor")}
+            testId="text-color-mode"
+            value={theme.textColorMode}
+            options={TextColorModeSchema.options.map((mode) => ({
+              value: mode,
+              label: t(`background.text.${mode}` as MessageKey),
+            }))}
+            onChange={(textColorMode) => patch("theme", { textColorMode })}
+          />
+        </Row>
+        <Hint>{t("background.textHint")}</Hint>
       </Group>
       <Group title={t("background.filter")}>
         <Toggle
@@ -470,8 +502,8 @@ export function LanguageSection() {
     <>
       <SectionTitle>{t("settings.nav.language")}</SectionTitle>
       <Group title={t("language.label")}>
-        <RadioGroup
-          name="language"
+        <Segmented
+          label={t("language.label")}
           value={config.language}
           options={[
             { value: "auto", label: t("language.auto", { language: LANGUAGE_NAMES[detected] }) },
@@ -533,7 +565,7 @@ export function BackupSection() {
       <SectionTitle>{t("settings.nav.backup")}</SectionTitle>
       <Group title={t("backup.backup")}>
         <Hint>{t("backup.backupHint")}</Hint>
-        <div className="settings-actions">
+        <div className="flex items-center gap-3">
           <Button primary onClick={() => void backup()}>
             {t("backup.backup")}
           </Button>
@@ -541,7 +573,7 @@ export function BackupSection() {
       </Group>
       <Group title={t("backup.restore")}>
         <Hint>{t("backup.restoreHint")}</Hint>
-        <div className="settings-actions">
+        <div className="flex items-center gap-3">
           <Button onClick={() => fileRef.current?.click()}>{t("backup.restore")}</Button>
           <input
             ref={fileRef}
@@ -558,7 +590,7 @@ export function BackupSection() {
       </Group>
       {status && (
         <p
-          className={`settings-status${status.ok ? "" : " settings-status--error"}`}
+          className={status.ok ? "text-muted-foreground text-sm" : "text-destructive text-sm"}
           role={status.ok ? "status" : "alert"}
           data-testid="backup-status"
         >

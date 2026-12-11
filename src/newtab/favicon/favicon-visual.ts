@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { getPlatform } from "#app/platform/index";
 import { fallbackColorForHost, pickTileStyle, type TileTone } from "#app/shared/color";
-import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
+import { CACHE_SCHEMA_VERSION, ensureCacheSchema, getKeyValueStore, KV_KEYS } from "#app/shared/kv";
 import { getHostKey, getPublicHost } from "#app/shared/url";
 
 /** Tile appearance derived from a bookmark's favicon; cached per host in IndexedDB. */
@@ -26,7 +26,6 @@ interface CachedVisual {
   onlineTried: boolean;
 }
 
-const CACHE_VERSION = 2;
 /** Parallel downloads from the online favicon service. */
 const REMOTE_CONCURRENCY = 4;
 const FAVICON_SIZE = 64;
@@ -63,6 +62,7 @@ export function setOnlineFaviconFallback(enabled: boolean): void {
 
 /** Keeps the online fallback in step with the config; subscribe before the config loads. */
 export function startFaviconConfigSync(): () => void {
+  void whenCacheReady();
   const apply = () =>
     setOnlineFaviconFallback(useConfigStore.getState().config.icons.fetchMissingOnline);
   apply();
@@ -136,7 +136,16 @@ async function styleFor(src: string, checkPlaceholder: boolean): Promise<Favicon
   return style ? { ...style, faviconUrl: src } : null;
 }
 
+let cacheSchemaReady: Promise<unknown> | null = null;
+
+/** Runs once per page load before the first cache read (see `CACHE_SCHEMA_VERSION`). */
+function whenCacheReady(): Promise<unknown> {
+  cacheSchemaReady ??= ensureCacheSchema(getKeyValueStore()).catch(() => undefined);
+  return cacheSchemaReady;
+}
+
 async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
+  await whenCacheReady();
   const kv = getKeyValueStore();
   const cacheKey = `${KV_KEYS.faviconPrefix}${host}`;
   const faviconUrl = getPlatform().favicon.getFaviconUrl(pageUrl, FAVICON_SIZE) || null;
@@ -148,7 +157,10 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
   };
 
   const cached = await kv.get<CachedVisual>(cacheKey).catch(() => undefined);
-  if (cached?.v === CACHE_VERSION && (cached.hasFavicon || cached.onlineTried || !publicHost)) {
+  if (
+    cached?.v === CACHE_SCHEMA_VERSION &&
+    (cached.hasFavicon || cached.onlineTried || !publicHost)
+  ) {
     if (!cached.hasFavicon) return textTile;
     return {
       color: cached.color,
@@ -174,7 +186,7 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
 
   await kv
     .set<CachedVisual>(cacheKey, {
-      v: CACHE_VERSION,
+      v: CACHE_SCHEMA_VERSION,
       color: visual.color,
       tone: visual.tone,
       hasFavicon: visual.faviconUrl !== null,

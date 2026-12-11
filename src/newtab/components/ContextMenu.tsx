@@ -1,47 +1,50 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useMemo } from "react";
+import {
+  ContextMenuContent,
+  ContextMenuGroup,
+  ContextMenuItem,
+  ContextMenu as ContextMenuRoot,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+} from "#app/components/ui/context-menu";
 import { useT } from "#app/newtab/i18n";
-import { buildMenu, type MenuEntry } from "#app/newtab/menus";
+import { claimEscape } from "#app/newtab/interaction";
+import { buildMenu, type MenuEntry, type MenuItem } from "#app/newtab/menus";
 import { useUiStore } from "#app/newtab/state/ui-store";
 
-const VIEWPORT_MARGIN = 4;
-
-export function ContextMenu() {
-  const menu = useUiStore((s) => s.menu);
-  const t = useT();
-  if (!menu) return null;
-  return (
-    <MenuSurface
-      key={`${menu.x}:${menu.y}:${menu.kind}`}
-      x={menu.x}
-      y={menu.y}
-      entries={buildMenu(menu, t)}
-    />
-  );
+/** Splits the flat entry list into groups at dividers (shadcn: items live inside a group). */
+function groupEntries(entries: MenuEntry[]): MenuItem[][] {
+  const groups: MenuItem[][] = [[]];
+  for (const entry of entries) {
+    if (entry.type === "divider") groups.push([]);
+    else groups[groups.length - 1]?.push(entry);
+  }
+  return groups.filter((group) => group.length > 0);
 }
 
-function MenuSurface({ x, y, entries }: { x: number; y: number; entries: MenuEntry[] }) {
+/**
+ * The three context menus (empty area, folder, bookmark). The menu is opened from the
+ * store by `openContextMenu`, so it is controlled and anchored to the cursor position.
+ */
+export function ContextMenu() {
+  const menu = useUiStore((s) => s.menu);
   const closeMenu = useUiStore((s) => s.closeMenu);
-  const ref = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState({ left: x, top: y });
-  const [active, setActive] = useState(-1);
-  const enabled = entries
-    .map((entry, i) => (entry.type === "item" && !entry.disabled ? i : -1))
-    .filter((i) => i >= 0);
+  const t = useT();
 
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const { width, height } = el.getBoundingClientRect();
-    setPosition({
-      left: Math.max(VIEWPORT_MARGIN, Math.min(x, window.innerWidth - width - VIEWPORT_MARGIN)),
-      top: Math.max(VIEWPORT_MARGIN, Math.min(y, window.innerHeight - height - VIEWPORT_MARGIN)),
-    });
-    el.focus();
-  }, [x, y]);
+  const x = menu?.x ?? 0;
+  const y = menu?.y ?? 0;
+  const anchor = useMemo(
+    () => ({ getBoundingClientRect: () => DOMRect.fromRect({ x, y, width: 0, height: 0 }) }),
+    [x, y],
+  );
+  const open = menu !== null;
 
+  // Without a trigger element Base UI cannot tell an outside press, so close it here
+  // (outside pointer press, scroll wheel, resize, or the window losing focus).
   useEffect(() => {
+    if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!ref.current?.contains(event.target as Node)) closeMenu();
+      if (!(event.target as Element).closest?.('[data-slot="context-menu-content"]')) closeMenu();
     };
     const onClose = () => closeMenu();
     window.addEventListener("pointerdown", onPointerDown, true);
@@ -54,66 +57,63 @@ function MenuSurface({ x, y, entries }: { x: number; y: number; entries: MenuEnt
       window.removeEventListener("blur", onClose);
       window.removeEventListener("wheel", onClose);
     };
-  }, [closeMenu]);
+  }, [open, closeMenu]);
 
-  const run = (entry: MenuEntry) => {
-    if (entry.type !== "item" || entry.disabled) return;
-    closeMenu();
-    entry.run();
-  };
-
-  const onKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      closeMenu();
-    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      const pos = enabled.indexOf(active);
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      const next =
-        pos < 0
-          ? step > 0
-            ? 0
-            : enabled.length - 1
-          : (pos + step + enabled.length) % enabled.length;
-      setActive(enabled[next] ?? -1);
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      const entry = entries[active];
-      if (entry) run(entry);
-    }
-  };
+  if (!menu) return null;
+  const groups = groupEntries(buildMenu(menu, t));
 
   return (
-    <div
-      ref={ref}
-      className="context-menu"
-      role="menu"
-      tabIndex={-1}
-      data-testid="context-menu"
-      style={position}
-      onKeyDown={onKeyDown}
-      onContextMenu={(event) => event.preventDefault()}
+    <ContextMenuRoot
+      key={`${menu.x}:${menu.y}:${menu.kind}`}
+      open
+      onOpenChange={(open, details) => {
+        if (open) return;
+        claimEscape(details);
+        closeMenu();
+      }}
     >
-      {entries.map((entry, i) =>
-        entry.type === "divider" ? (
-          <hr key={`divider-${i}`} className="context-menu-divider" />
-        ) : (
-          <button
-            key={entry.id}
-            type="button"
-            role="menuitem"
-            className="context-menu-item"
-            data-active={i === active || undefined}
-            data-menu-id={entry.id}
-            disabled={entry.disabled}
-            onPointerEnter={() => setActive(entry.disabled ? -1 : i)}
-            onClick={() => run(entry)}
-          >
-            {entry.label}
-          </button>
-        ),
-      )}
-    </div>
+      <ContextMenuContent
+        anchor={anchor}
+        side="bottom"
+        align="start"
+        alignOffset={2}
+        sideOffset={2}
+        className="min-w-56"
+        data-testid="context-menu"
+        onContextMenu={(event) => event.preventDefault()}
+      >
+        {groups.map((group, i) => (
+          <MenuGroup key={group[0]?.id ?? i} items={group} separator={i > 0} />
+        ))}
+      </ContextMenuContent>
+    </ContextMenuRoot>
+  );
+}
+
+function MenuGroup({ items, separator }: { items: MenuItem[]; separator: boolean }) {
+  return (
+    <>
+      {separator && <ContextMenuSeparator />}
+      <ContextMenuGroup>
+        {items.map((entry) => {
+          const Icon = entry.icon;
+          return (
+            <ContextMenuItem
+              key={entry.id}
+              data-menu-id={entry.id}
+              variant={entry.destructive ? "destructive" : "default"}
+              disabled={entry.disabled}
+              onClick={() => entry.run()}
+            >
+              <Icon aria-hidden />
+              <span data-menu-label>{entry.label}</span>
+              {entry.shortcut && (
+                <ContextMenuShortcut aria-hidden>{entry.shortcut}</ContextMenuShortcut>
+              )}
+            </ContextMenuItem>
+          );
+        })}
+      </ContextMenuGroup>
+    </>
   );
 }

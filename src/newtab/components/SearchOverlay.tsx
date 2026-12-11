@@ -1,8 +1,18 @@
-import { Folder, Search } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Folder } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "#app/components/ui/command";
+import { Dialog, DialogContent, DialogTitle } from "#app/components/ui/dialog";
 import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
 import { useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
 import { useT } from "#app/newtab/i18n";
+import { claimEscape } from "#app/newtab/interaction";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { useUiStore } from "#app/newtab/state/ui-store";
@@ -11,11 +21,13 @@ import type { BookmarkNode } from "#app/platform/types";
 import { type SearchResult, searchBookmarks } from "#app/shared/search";
 import { getDomainStem } from "#app/shared/url";
 
+const ICON_BOX = "flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md";
+
 function ResultIcon({ node }: { node: BookmarkNode }) {
   if (node.url === undefined) {
     return (
-      <span className="search-icon search-icon--folder">
-        <Folder fill="currentColor" strokeWidth={0} aria-hidden />
+      <span className={`${ICON_BOX} text-(--theme-icon-folder-background-color)`}>
+        <Folder className="size-6" fill="currentColor" strokeWidth={0} aria-hidden />
       </span>
     );
   }
@@ -27,21 +39,23 @@ function BookmarkResultIcon({ id, url }: { id: string; url: string }) {
   const custom = useCustomIcon(id);
   if (custom) {
     return (
-      <span className="search-icon">
-        <img src={custom} alt="" className="search-icon-cover" />
+      <span className={ICON_BOX}>
+        <img src={custom} alt="" className="size-full object-cover" />
       </span>
     );
   }
+  const tone = visual?.faviconUrl ? visual.tone : undefined;
   return (
     <span
-      className="search-icon"
+      className={`${ICON_BOX} ${tone === "light" ? "ring-1 ring-foreground/10 ring-inset" : ""}`}
       style={{ backgroundColor: visual?.color ?? "#dadce0" }}
-      data-tone={visual?.faviconUrl ? visual.tone : undefined}
     >
       {visual?.faviconUrl ? (
-        <img className="search-icon-img" src={visual.faviconUrl} alt="" />
+        <img className="size-[18px] object-contain" src={visual.faviconUrl} alt="" />
       ) : (
-        <span className="search-icon-letter">{getDomainStem(url).charAt(0)}</span>
+        <span className="font-semibold text-[13px] text-white uppercase">
+          {getDomainStem(url).charAt(0)}
+        </span>
       )}
     </span>
   );
@@ -53,6 +67,7 @@ export function SearchOverlay() {
   return <SearchPanel initialQuery={search.query} />;
 }
 
+/** Bookmark search: shadcn `Command` inside a `Dialog`; ranking comes from `searchBookmarks`. */
 function SearchPanel({ initialQuery }: { initialQuery: string }) {
   const index = useBookmarksStore((s) => s.index);
   const openFolder = useBookmarksStore((s) => s.openFolder);
@@ -60,23 +75,12 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
   const openInNewTab = useConfigStore((s) => s.config.search.openInNewTab);
   const t = useT();
   const [query, setQuery] = useState(initialQuery);
-  const [active, setActive] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const [selected, setSelected] = useState("");
+  /** Cmd/Ctrl held on the Enter or click that picked the result → open it in the background. */
+  const background = useRef(false);
   const results = useMemo(() => searchBookmarks(index, query), [index, query]);
 
-  useEffect(() => {
-    inputRef.current?.focus();
-    inputRef.current?.select();
-  }, []);
-
-  useEffect(() => {
-    listRef.current
-      ?.querySelector(`[data-index="${active}"]`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [active]);
-
-  const choose = (result: SearchResult | undefined, background: boolean) => {
+  const choose = (result: SearchResult | undefined) => {
     if (!result) return;
     const { node } = result;
     if (node.url === undefined) {
@@ -84,89 +88,81 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
       closeSearch();
       return;
     }
-    void getPlatform().tabs.open(node.url, { background, newTab: openInNewTab });
-    if (!background) closeSearch();
-  };
-
-  const onKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      closeSearch();
-    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      if (results.length === 0) return;
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      setActive((i) => (i + step + results.length) % results.length);
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      choose(results[active], event.metaKey || event.ctrlKey);
-    }
+    void getPlatform().tabs.open(node.url, {
+      background: background.current,
+      newTab: openInNewTab,
+    });
+    if (!background.current) closeSearch();
   };
 
   return (
-    <div
-      className="search-backdrop"
-      data-testid="search-overlay"
-      onPointerDown={(event) => {
-        if (event.target === event.currentTarget) closeSearch();
+    <Dialog
+      open
+      onOpenChange={(open, details) => {
+        if (open) return;
+        claimEscape(details);
+        closeSearch();
       }}
     >
-      <div
-        className="search-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("app.searchBookmarks")}
+      <DialogContent
+        showCloseButton={false}
+        data-testid="search-overlay"
+        className="top-[72px] translate-y-0 overflow-hidden p-0 sm:max-w-xl"
       >
-        <div className="search-field">
-          <Search className="search-field-icon" aria-hidden />
-          <input
-            ref={inputRef}
-            className="search-input"
-            type="search"
-            role="combobox"
-            aria-expanded={results.length > 0}
-            aria-controls="search-results"
-            aria-activedescendant={results[active] ? `search-result-${active}` : undefined}
+        <DialogTitle className="sr-only">{t("app.searchBookmarks")}</DialogTitle>
+        <Command
+          shouldFilter={false}
+          loop
+          value={selected}
+          onValueChange={setSelected}
+          onKeyDown={(event) => {
+            background.current = event.metaKey || event.ctrlKey;
+          }}
+          className="rounded-none!"
+        >
+          <CommandInput
+            autoFocus
             placeholder={t("search.placeholder")}
             value={query}
             spellCheck={false}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setActive(0);
-            }}
-            onKeyDown={onKeyDown}
+            onValueChange={setQuery}
+            onFocus={(event) => event.currentTarget.select()}
           />
-        </div>
-        {query.trim() !== "" && (
-          <div ref={listRef} id="search-results" className="search-results" role="listbox">
-            {results.length === 0 ? (
-              <div className="search-empty">{t("search.noResults")}</div>
-            ) : (
-              results.map((result, i) => (
-                <div
-                  key={result.node.id}
-                  tabIndex={-1}
-                  id={`search-result-${i}`}
-                  role="option"
-                  aria-selected={i === active}
-                  data-index={i}
-                  className="search-result"
-                  onPointerEnter={() => setActive(i)}
-                  onClick={(event) => choose(result, event.metaKey || event.ctrlKey)}
-                  onKeyDown={() => undefined}
-                >
-                  <ResultIcon node={result.node} />
-                  <span className="search-text">
-                    <span className="search-title">{result.node.title || result.node.url}</span>
-                    <span className="search-url">{result.node.url ?? t("search.folder")}</span>
-                  </span>
-                  <span className="search-trail">{result.trail.join(" › ")}</span>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-      </div>
-    </div>
+          {query.trim() !== "" && (
+            <CommandList className="max-h-[min(480px,calc(100vh-200px))]">
+              <CommandEmpty>{t("search.noResults")}</CommandEmpty>
+              {results.length > 0 && (
+                <CommandGroup>
+                  {results.map((result) => (
+                    <CommandItem
+                      key={result.node.id}
+                      value={result.node.id}
+                      className="gap-3"
+                      onPointerDown={(event) => {
+                        background.current = event.metaKey || event.ctrlKey;
+                      }}
+                      onSelect={() => choose(result)}
+                    >
+                      <ResultIcon node={result.node} />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate font-medium">
+                          {result.node.title || result.node.url}
+                        </span>
+                        <span className="truncate text-muted-foreground text-xs">
+                          {result.node.url ?? t("search.folder")}
+                        </span>
+                      </span>
+                      <span className="max-w-[40%] shrink-0 truncate text-muted-foreground text-xs">
+                        {result.trail.join(" › ")}
+                      </span>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              )}
+            </CommandList>
+          )}
+        </Command>
+      </DialogContent>
+    </Dialog>
   );
 }

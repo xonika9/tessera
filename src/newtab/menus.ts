@@ -1,4 +1,22 @@
 import {
+  AppWindow,
+  BookmarkPlus,
+  ClipboardPaste,
+  Copy,
+  FolderPlus,
+  ImageIcon,
+  Layers,
+  Library,
+  type LucideIcon,
+  Pencil,
+  Scissors,
+  Search,
+  Settings,
+  SquareArrowOutUpRight,
+  Trash2,
+  VenetianMask,
+} from "lucide-react";
+import {
   collectUrls,
   cutOrCopy,
   folderPageUrl,
@@ -12,14 +30,62 @@ import { type MenuState, useUiStore } from "#app/newtab/state/ui-store";
 import type { Translate } from "#app/shared/i18n";
 import { getHostKey } from "#app/shared/url";
 
-export type MenuEntry =
-  | { type: "item"; id: string; label: string; disabled?: boolean; run: () => void }
-  | { type: "divider" };
+export interface MenuItem {
+  type: "item";
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  shortcut?: string;
+  destructive?: boolean;
+  disabled?: boolean;
+  run: () => void;
+}
+
+export type MenuEntry = MenuItem | { type: "divider" };
+
+/** Item ids whose global keyboard shortcut is shown on the right of the menu row. */
+type ShortcutId = "cut" | "copy" | "paste" | "delete";
+
+const isMac = () =>
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+
+/** Shortcut labels for the shortcuts `App.tsx` handles (`⌘X` on macOS, `Ctrl+X` elsewhere). */
+export function shortcutLabel(id: ShortcutId, mac = isMac()): string {
+  if (id === "delete") return mac ? "⌫" : "Del";
+  const key = { cut: "X", copy: "C", paste: "V" }[id];
+  return mac ? `⌘${key}` : `Ctrl+${key}`;
+}
+
+const ICONS: Record<string, LucideIcon> = {
+  search: Search,
+  "add-bookmark": BookmarkPlus,
+  "add-folder": FolderPlus,
+  "bookmark-manager": Library,
+  paste: ClipboardPaste,
+  settings: Settings,
+  "open-tab": SquareArrowOutUpRight,
+  "open-window": AppWindow,
+  "open-incognito": VenetianMask,
+  "open-all": Layers,
+  "open-all-window": AppWindow,
+  "open-all-incognito": VenetianMask,
+  cut: Scissors,
+  copy: Copy,
+  edit: Pencil,
+  delete: Trash2,
+  icon: ImageIcon,
+};
+
+const SHORTCUT_IDS = new Set<string>(["cut", "copy", "paste", "delete"]);
 
 const item = (id: string, label: string, run: () => void, disabled = false): MenuEntry => ({
   type: "item",
   id,
   label,
+  icon: ICONS[id] ?? Settings,
+  shortcut: SHORTCUT_IDS.has(id) ? shortcutLabel(id as ShortcutId) : undefined,
+  destructive: id === "delete",
   run,
   disabled,
 });

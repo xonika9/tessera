@@ -1,5 +1,12 @@
 import { readFileSync } from "node:fs";
-import { type BrowserContext, expect, type Page, test, type Worker } from "@playwright/test";
+import {
+  type BrowserContext,
+  expect,
+  type Locator,
+  type Page,
+  test,
+  type Worker,
+} from "@playwright/test";
 import { launchExtension, waitForTiles } from "./helpers";
 
 let context: BrowserContext;
@@ -30,7 +37,7 @@ async function openSettings(section?: string) {
   await main().click({ button: "right", position: { x: 700, y: 600 } });
   await page.getByRole("menuitem", { name: "Settings" }).click();
   await expect(settings()).toBeVisible();
-  if (section) await settings().locator(`.settings-nav-item[data-section="${section}"]`).click();
+  if (section) await settings().locator(`[data-section="${section}"]`).click();
 }
 
 const gridStyle = () =>
@@ -45,6 +52,26 @@ const gridStyle = () =>
 
 const rootVar = (name: string) =>
   page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
+
+/** Picks an option of a shadcn `Select` (the popup lives in a portal outside the dialog). */
+async function choose(trigger: Locator, option: string | RegExp) {
+  await trigger.click();
+  await page.getByRole("option", { name: option }).click();
+}
+
+/** Moves a shadcn `Slider` to `value` with the keyboard (Home, then ArrowRight steps). */
+async function slide(testId: string, value: number) {
+  const thumb = page.getByTestId(testId).getByRole("slider");
+  await thumb.focus();
+  await thumb.press("Home");
+  const min = Number(await thumb.getAttribute("min"));
+  for (let v = min; v < value; v++) await thumb.press("ArrowRight");
+  await expect(thumb).toHaveAttribute("aria-valuenow", String(value));
+}
+
+const LIGHT_SVG = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#fafafa"/></svg>',
+);
 
 const SVG = Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#4caf50"/></svg>',
@@ -62,9 +89,9 @@ test("opens every settings section and closes with Escape, the close button, and
     "language",
     "backup",
   ]) {
-    await settings().locator(`.settings-nav-item[data-section="${section}"]`).click();
+    await settings().locator(`[data-section="${section}"]`).click();
     await expect(page.getByTestId(`settings-${section}`)).toBeVisible();
-    await expect(settings().locator(".settings-nav-item[aria-current]")).toHaveAttribute(
+    await expect(settings().locator("[data-section][aria-current]")).toHaveAttribute(
       "data-section",
       section,
     );
@@ -87,9 +114,9 @@ test("opens every settings section and closes with Escape, the close button, and
 
 test("Layout sliders update the grid live and persist", async () => {
   await openSettings("layout");
-  await page.getByTestId("slider-maxColumns").fill("5");
-  await page.getByTestId("slider-columnGap").fill("20");
-  await page.getByTestId("slider-rowGap").fill("40");
+  await slide("slider-maxColumns", 5);
+  await slide("slider-columnGap", 20);
+  await slide("slider-rowGap", 40);
   await expect(settings().getByText("20 px")).toBeVisible();
   expect(await gridStyle()).toEqual({ columns: 5, columnGap: "20px", rowGap: "40px" });
 
@@ -100,13 +127,21 @@ test("Layout sliders update the grid live and persist", async () => {
 
 test("Icons size, folder preview mode, and clear cache", async () => {
   await openSettings("icons");
-  await settings().getByRole("radio", { name: "Large" }).check();
+  await settings().getByRole("tab", { name: "Large" }).click();
+  await expect(settings().getByRole("tab", { name: "Large" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   expect((await tile("GitHub").locator(".tile-icon").boundingBox())?.width).toBe(96);
-  await settings().getByRole("radio", { name: "Grid 2x2" }).check();
+  await settings().getByRole("tab", { name: "Grid 2x2" }).click();
   await expect(tile("Development").locator(".folder-preview--2x2 .mini-cell")).toHaveCount(4);
-  await settings().getByRole("checkbox", { name: "Preview folder contents" }).uncheck();
+  await settings().getByRole("switch", { name: "Preview folder contents" }).click();
+  await expect(settings().getByRole("switch", { name: "Preview folder contents" })).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
   await expect(tile("Development").locator(".folder-plain")).toBeVisible();
-  await expect(settings().getByRole("radio", { name: "Grid 3x3" })).toBeDisabled();
+  await expect(settings().getByRole("tab", { name: "Grid 3x3" })).toBeDisabled();
   await settings().getByRole("button", { name: "Clear cache" }).click();
   await expect(settings().getByText("Cache cleared")).toBeVisible();
   const cached = await page.evaluate(
@@ -126,19 +161,19 @@ test("Icons size, folder preview mode, and clear cache", async () => {
 test("Dock settings: hide, change folder, custom background", async () => {
   const dock = page.getByTestId("dock");
   await openSettings("dock");
-  await settings().getByRole("checkbox", { name: "Show dock" }).uncheck();
+  await settings().getByRole("switch", { name: "Show dock" }).click();
   await expect(dock).toHaveCount(0);
-  await settings().getByRole("checkbox", { name: "Show dock" }).check();
-  await settings().getByLabel("Folder", { exact: true }).selectOption({ label: " News" });
+  await settings().getByRole("switch", { name: "Show dock" }).click();
+  await choose(settings().getByTestId("dock-folder"), "News");
   await expect(dock.locator(".tile-label")).toHaveText([
     "BBC News",
     "The Verge",
     "Ars Technica",
     "Reuters",
   ]);
-  await settings().getByRole("radio", { name: "Color" }).check();
+  await settings().getByRole("tab", { name: "Color" }).click();
   await expect(dock).toHaveCSS("background-color", "rgba(34, 44, 63, 0.25)");
-  await settings().getByRole("checkbox", { name: "Double-click on dock opens folder" }).uncheck();
+  await settings().getByRole("switch", { name: "Double-click on dock opens folder" }).click();
   await page.keyboard.press("Escape");
   const box = await dock.boundingBox();
   await page.mouse.dblclick((box?.x ?? 0) + 8, (box?.y ?? 0) + 20);
@@ -154,30 +189,59 @@ test("Theme gallery, background sources, and filter apply live", async () => {
   );
   expect(await rootVar("--theme-background-color")).toBe("#1e5f8c");
 
-  await settings().locator('.settings-nav-item[data-section="background"]').click();
+  await settings().locator('[data-section="background"]').click();
   await settings()
     .getByTestId("wallpaper-input")
     .setInputFiles({ name: "green.svg", mimeType: "image/svg+xml", buffer: SVG });
   await expect(settings().getByTestId("wallpaper-name")).toHaveText("green.svg");
-  await expect(settings().getByRole("radio", { name: "From file" })).toBeChecked();
+  await expect(settings().getByRole("tab", { name: "From file" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await expect(page.locator(".background-image")).toHaveCSS("background-image", /^url\("blob:/);
 
-  await settings().getByRole("checkbox", { name: "Filter active" }).check();
-  await settings().getByLabel("Blend mode").selectOption("multiply");
+  await settings().getByRole("switch", { name: "Filter active" }).click();
+  await choose(settings().getByRole("combobox", { name: "Blend mode" }), "Multiply");
   await expect(page.getByTestId("background-filter")).toHaveCSS("mix-blend-mode", "multiply");
 
-  await settings().getByRole("radio", { name: "Color" }).check();
+  await settings().getByTestId("background-source").getByRole("tab", { name: "Color" }).click();
   await expect(page.locator(".background-image")).toHaveCSS("background-color", "rgb(95, 99, 104)");
 
-  await settings().locator('.settings-nav-item[data-section="theme"]').click();
+  await settings().locator('[data-section="theme"]').click();
   await settings().getByRole("button", { name: "Reset background" }).click();
   await expect(page.getByTestId("background-filter")).toHaveCount(0);
   await expect(page.locator(".background-image")).toHaveAttribute("data-source", "theme");
 });
 
+test("Text color comes from the theme on any wallpaper and can be forced light or dark", async () => {
+  await openSettings("background");
+  await settings()
+    .getByTestId("wallpaper-input")
+    .setInputFiles({ name: "light.svg", mimeType: "image/svg+xml", buffer: LIGHT_SVG });
+  await expect(page.locator(".background-image")).toHaveCSS("background-image", /^url\("blob:/);
+  // Default Dark keeps white text even on a near-white wallpaper.
+  await expect(
+    settings().getByTestId("text-color-mode").getByRole("tab", { name: "From theme" }),
+  ).toHaveAttribute("aria-selected", "true");
+  expect(await rootVar("--theme-text-color")).toBe("#ffffff");
+  await expect(tile("GitHub").locator(".tile-label")).toHaveCSS("color", "rgb(255, 255, 255)");
+
+  await settings().getByTestId("text-color-mode").getByRole("tab", { name: "Dark" }).click();
+  expect(await rootVar("--theme-text-color")).toBe("#202124");
+  await settings().getByTestId("text-color-mode").getByRole("tab", { name: "Light" }).click();
+  expect(await rootVar("--theme-text-color")).toBe("#ffffff");
+
+  await page.reload();
+  await waitForTiles(page);
+  const stored = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("tessera:config") ?? "{}"),
+  );
+  expect(stored.theme.textColorMode).toBe("light");
+});
+
 test("Search toggles hide the search entry points", async () => {
   await openSettings("search");
-  await settings().getByRole("checkbox", { name: "Enable bookmark search" }).uncheck();
+  await settings().getByRole("switch", { name: "Enable bookmark search" }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("search-button")).toHaveCount(0);
   await main().click({ button: "right", position: { x: 700, y: 600 } });
@@ -186,8 +250,8 @@ test("Search toggles hide the search entry points", async () => {
 
 test("Language switch localizes menus, dialogs, and settings", async () => {
   await openSettings("language");
-  await settings().getByRole("radio", { name: "Русский" }).check();
-  await expect(settings().locator(".settings-sidebar-title")).toHaveText("Настройки");
+  await settings().getByRole("tab", { name: "Русский" }).click();
+  await expect(settings().locator(".settings-title")).toHaveText("Настройки");
   await expect(page.locator("html")).toHaveAttribute("lang", "ru");
   await page.keyboard.press("Escape");
   await tile("GitHub").click({ button: "right" });
@@ -200,9 +264,9 @@ test("Language switch localizes menus, dialogs, and settings", async () => {
 
   await main().click({ button: "right", position: { x: 700, y: 600 } });
   await page.getByRole("menuitem", { name: "Настройки" }).click();
-  await settings().locator('.settings-nav-item[data-section="language"]').click();
-  await settings().getByRole("radio", { name: "Автоматически (English)" }).check();
-  await expect(settings().locator(".settings-sidebar-title")).toHaveText("Settings");
+  await settings().locator('[data-section="language"]').click();
+  await settings().getByRole("tab", { name: "Автоматически (English)" }).click();
+  await expect(settings().locator(".settings-title")).toHaveText("Settings");
 });
 
 test("Backup downloads config, wallpaper, and icons; Restore brings them back", async () => {
@@ -218,10 +282,10 @@ test("Backup downloads config, wallpaper, and icons; Restore brings them back", 
   await settings()
     .getByTestId("wallpaper-input")
     .setInputFiles({ name: "wall.svg", mimeType: "image/svg+xml", buffer: SVG });
-  await settings().locator('.settings-nav-item[data-section="layout"]').click();
-  await page.getByTestId("slider-maxColumns").fill("5");
+  await settings().locator('[data-section="layout"]').click();
+  await slide("slider-maxColumns", 5);
 
-  await settings().locator('.settings-nav-item[data-section="backup"]').click();
+  await settings().locator('[data-section="backup"]').click();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     settings().getByRole("button", { name: "Backup", exact: true }).click(),
@@ -236,9 +300,9 @@ test("Backup downloads config, wallpaper, and icons; Restore brings them back", 
   expect(Object.keys(payload.customIcons)).toEqual(["1-1"]);
 
   // Diverge, then restore.
-  await settings().locator('.settings-nav-item[data-section="layout"]').click();
-  await page.getByTestId("slider-maxColumns").fill("8");
-  await settings().locator('.settings-nav-item[data-section="theme"]').click();
+  await settings().locator('[data-section="layout"]').click();
+  await slide("slider-maxColumns", 8);
+  await settings().locator('[data-section="theme"]').click();
   await settings().getByRole("button", { name: "Reset background" }).click();
   await page.evaluate(
     () =>
@@ -252,7 +316,7 @@ test("Backup downloads config, wallpaper, and icons; Restore brings them back", 
       }),
   );
 
-  await settings().locator('.settings-nav-item[data-section="backup"]').click();
+  await settings().locator('[data-section="backup"]').click();
   await settings().getByTestId("restore-input").setInputFiles(backupPath);
   await expect(settings().getByTestId("backup-status")).toHaveText("Backup restored");
   expect((await gridStyle()).columns).toBe(5);
@@ -307,10 +371,11 @@ test("toolbar popup bookmarks the active tab into the chosen folder and opens se
   const form = popup.getByTestId("popup-form");
   await expect(form.getByLabel("Name")).toHaveValue("Tessera test article");
   // "2" is Chrome's "Other bookmarks" root; its title depends on the browser build.
-  await form.getByLabel("Folder").selectOption("2");
-  const otherTitle = (
-    await form.getByLabel("Folder").locator("option:checked").textContent()
-  )?.trim();
+  await form.getByTestId("popup-folder").click();
+  const otherOption = popup.locator('[role="option"][data-folder-id="2"]');
+  const otherTitle = (await otherOption.textContent())?.trim();
+  await otherOption.click();
+  await expect(form.getByTestId("popup-folder")).toContainText(otherTitle ?? "");
   await form.getByRole("button", { name: "Save" }).click();
   await expect(popup.getByRole("status")).toHaveText(`Saved to “${otherTitle}”`);
 

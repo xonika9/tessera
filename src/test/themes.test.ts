@@ -5,12 +5,46 @@ import { DEFAULT_CONFIG, parseStoredConfig, TesseraConfigSchema } from "#app/sha
 import { BUILTIN_THEMES, getTheme } from "#app/shared/themes";
 
 describe("built-in themes", () => {
-  it("have unique ids and cover light, grey, dark, and color kinds", () => {
+  it("have unique ids and cover light, dark, and color kinds and every tile shape", () => {
     const ids = BUILTIN_THEMES.map((t) => t.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(new Set(BUILTIN_THEMES.map((t) => t.kind))).toEqual(
-      new Set(["light", "grey", "dark", "color"]),
+    expect(BUILTIN_THEMES.length).toBeGreaterThanOrEqual(8);
+    expect(BUILTIN_THEMES.length).toBeLessThanOrEqual(10);
+    expect(new Set(BUILTIN_THEMES.map((t) => t.kind))).toEqual(new Set(["light", "dark", "color"]));
+    expect(new Set(BUILTIN_THEMES.map((t) => t.shape))).toEqual(
+      new Set(["square", "rounded", "circle"]),
     );
+  });
+
+  it("match the declared tile shape with the radius variable", () => {
+    for (const theme of BUILTIN_THEMES) {
+      const radius = theme.vars["--theme-icon-border-radius"];
+      if (theme.shape === "circle") expect(radius, theme.id).toBe("50%");
+      else {
+        const px = Number.parseFloat(radius);
+        if (theme.shape === "square") expect(px, theme.id).toBeLessThanOrEqual(4);
+        else expect(px, theme.id).toBeGreaterThanOrEqual(7);
+      }
+      // Folder previews never become circles: the 3x3 grid would be clipped.
+      expect(theme.vars["--theme-folder-border-radius"], theme.id).not.toBe("50%");
+    }
+  });
+
+  it("are not near-duplicates of each other", () => {
+    const signature = (theme: (typeof BUILTIN_THEMES)[number]) => {
+      const bg = hexToRgb(theme.vars["--theme-background-color"]);
+      return { bg, shape: theme.shape, text: theme.vars["--theme-text-color"] };
+    };
+    for (const [i, a] of BUILTIN_THEMES.entries()) {
+      for (const b of BUILTIN_THEMES.slice(i + 1)) {
+        const sa = signature(a);
+        const sb = signature(b);
+        if (!sa.bg || !sb.bg) throw new Error("theme background must be a hex color");
+        const distance = Math.hypot(sa.bg.r - sb.bg.r, sa.bg.g - sb.bg.g, sa.bg.b - sb.bg.b);
+        // Close backgrounds are only allowed when the tile shape differs as well.
+        expect(distance > 40 || sa.shape !== sb.shape, `${a.id} vs ${b.id}`).toBe(true);
+      }
+    }
   });
 
   it("keep label text readable on the base background color", () => {
@@ -22,8 +56,11 @@ describe("built-in themes", () => {
     }
   });
 
-  it("falls back to the default theme for unknown ids", () => {
+  it("falls back to the default theme for unknown ids and maps removed duplicates", () => {
     expect(getTheme("nope").id).toBe("default-dark");
+    expect(getTheme("paper").id).toBe("default-white");
+    expect(getTheme("default-grey").id).toBe("default-white");
+    expect(getTheme("stone").id).toBe("default-white");
   });
 });
 
@@ -36,35 +73,47 @@ describe("resolveRootVars", () => {
     expect(vars["--theme-background-color"]).toBe("#1e5f8c");
   });
 
-  it("picks readable text for a custom background color", () => {
-    const vars = resolveRootVars(
-      TesseraConfigSchema.parse({
-        theme: { id: "default-dark", backgroundSource: "color", backgroundColor: "#fdfdfd" },
-      }),
-    );
-    expect(vars["--theme-text-color"]).toBe("#202124");
+  it("keeps the theme's text color on any wallpaper or solid color by default", () => {
+    for (const backgroundSource of ["theme", "file", "color"] as const) {
+      const dark = resolveRootVars(
+        TesseraConfigSchema.parse({
+          theme: { id: "default-dark", backgroundSource, backgroundColor: "#fdfdfd" },
+        }),
+      );
+      expect(dark["--theme-text-color"], backgroundSource).toBe("#ffffff");
+      expect(dark["--theme-text-shadow"]).toBe(
+        getTheme("default-dark").vars["--theme-text-shadow"],
+      );
+
+      const white = resolveRootVars(
+        TesseraConfigSchema.parse({
+          theme: { id: "default-white", backgroundSource, backgroundColor: "#111111" },
+        }),
+      );
+      expect(white["--theme-text-color"], backgroundSource).toBe("#202124");
+      expect(white["--theme-text-shadow"]).toBe("none");
+    }
   });
 
-  it("switches text to dark on a light uploaded wallpaper, unless a filter darkens it", () => {
-    const light = TesseraConfigSchema.parse({ theme: { backgroundSource: "file" } });
-    const lightVars = resolveRootVars(light, { wallpaperColor: "#f3eee6" });
-    expect(lightVars["--theme-text-color"]).toBe("#202124");
-    expect(lightVars["--theme-text-shadow"]).toContain("255, 255, 255");
-
-    const filtered = TesseraConfigSchema.parse({
-      theme: {
-        backgroundSource: "file",
-        filterActive: true,
-        filterColor: "#000000",
-        filterOpacity: 0.7,
-        filterBlendMode: "normal",
-      },
-    });
-    expect(resolveRootVars(filtered, { wallpaperColor: "#f3eee6" })["--theme-text-color"]).toBe(
-      "#ffffff",
+  it("forces light or dark text when textColorMode asks for it", () => {
+    const light = resolveRootVars(
+      TesseraConfigSchema.parse({ theme: { id: "default-white", textColorMode: "light" } }),
     );
-    // Not analyzed yet → the theme's own text color.
-    expect(resolveRootVars(light)["--theme-text-color"]).toBe("#ffffff");
+    expect(light["--theme-text-color"]).toBe("#ffffff");
+    expect(light["--theme-text-shadow"]).toContain("rgba(0, 0, 0");
+
+    const dark = resolveRootVars(
+      TesseraConfigSchema.parse({
+        theme: { id: "default-dark", backgroundSource: "file", textColorMode: "dark" },
+      }),
+    );
+    expect(dark["--theme-text-color"]).toBe("#202124");
+    expect(dark["--theme-text-shadow"]).toContain("255, 255, 255");
+
+    const darkOnTheme = resolveRootVars(
+      TesseraConfigSchema.parse({ theme: { id: "mint", textColorMode: "dark" } }),
+    );
+    expect(darkOnTheme["--theme-text-shadow"]).toBe("none");
   });
 });
 
@@ -76,5 +125,14 @@ describe("parseStoredConfig", () => {
 
   it("fills partial objects with defaults", () => {
     expect(parseStoredConfig({ icons: { size: "small" } }).icons.folderGrid).toBe("3x3");
+  });
+
+  it("defaults textColorMode to theme and rejects unknown modes", () => {
+    expect(DEFAULT_CONFIG.theme.textColorMode).toBe("theme");
+    expect(parseStoredConfig({ theme: { id: "ocean" } }).theme.textColorMode).toBe("theme");
+    expect(parseStoredConfig({ theme: { textColorMode: "dark" } }).theme.textColorMode).toBe(
+      "dark",
+    );
+    expect(parseStoredConfig({ theme: { textColorMode: "auto" } })).toEqual(DEFAULT_CONFIG);
   });
 });

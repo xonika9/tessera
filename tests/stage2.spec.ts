@@ -22,7 +22,7 @@ const tile = (name: string) =>
     has: page.locator(".tile-label", { hasText: new RegExp(`^${name}$`) }),
   });
 const menu = () => page.getByTestId("context-menu");
-const menuItems = () => menu().getByRole("menuitem");
+const menuItems = () => menu().getByRole("menuitem").locator("[data-menu-label]");
 const tileTitles = () => main().locator(".tile-label").allInnerTexts();
 const opened = () => page.evaluate(() => window.__tesseraOpenedTabs ?? []);
 
@@ -73,6 +73,15 @@ test.describe("context menus", () => {
 
   test("bookmark menu items and open targets", async () => {
     await tile("GitHub").click({ button: "right" });
+    // Icons on the left, shortcuts on the right, Delete… styled as destructive.
+    await expect(
+      menu().locator('[data-menu-id="cut"] [data-slot="context-menu-shortcut"]'),
+    ).toHaveText(/^(⌘X|Ctrl\+X)$/);
+    await expect(menu().locator('[data-menu-id="delete"]')).toHaveAttribute(
+      "data-variant",
+      "destructive",
+    );
+    await expect(menu().locator('[data-menu-id="open-tab"] svg')).toHaveCount(1);
     await expect(menuItems()).toHaveText([
       "Open in new tab",
       "Open in new window",
@@ -85,7 +94,7 @@ test.describe("context menus", () => {
       "Delete…",
       "Icon…",
     ]);
-    await expect(page.getByRole("menuitem", { name: "Paste" })).toBeDisabled();
+    await expect(page.getByRole("menuitem", { name: /^Paste/ })).toBeDisabled();
     await page.getByRole("menuitem", { name: "Open in incognito window" }).click();
     await tile("GitHub").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Open in new window" }).click();

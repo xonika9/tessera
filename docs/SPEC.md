@@ -29,6 +29,8 @@
 
 ### 2. Context Menus
 
+Every item has a `lucide-react` icon on the left; Cut/Copy/Paste/Delete show their keyboard shortcut on the right (`⌘X`, `⌘C`, `⌘V`, `⌫` on macOS; `Ctrl+…`, `Del` elsewhere), and `Delete…` uses the destructive style.
+
 - **Empty area:**
   - Search
   - Add bookmark / Add folder / Bookmark Manager (`chrome://bookmarks`)
@@ -53,8 +55,8 @@
   - `Icons`: `Size` (`Small` / `Medium` / `Large`), `Preview folder contents` toggle + `Grid 3x3` / `2x2` + `Background` color + `Opacity` slider, `Clear cache` button.
   - `Dock`: `Show dock`, `Folder` picker, `Double-click on dock opens folder`, `Background` (`From theme` vs `Color` + `Opacity`).
 - **Theme:**
-  - Visual theme gallery (built-in CSS-variable themes: Default White, Default Grey, Default Dark, plus curated clean-room palettes).
-  - `Background`: `From theme` / `From file` / `Color` + optional `Filter` (`Filter active`, `Color`, `Opacity`, blend mode).
+  - Visual theme gallery: 9 built-in CSS-variable themes (Default White, Default Dark, Graphite, Midnight, Ocean, Forest, Sunset, Lavender, Mint) that differ in tile shape (`square` / `rounded` / `circle`), text contrast, folder previews, top bar, and dock — not only in background color.
+  - `Background`: `From theme` / `From file` / `Color` + `Text color` (`From theme` / `Light` / `Dark`, stored as `theme.textColorMode`) + optional `Filter` (`Filter active`, `Color`, `Opacity`, blend mode).
 - **Search:**
   - Bookmark search overlay and basic behavior toggles.
 - **Backup:**

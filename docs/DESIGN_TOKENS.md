@@ -2,13 +2,21 @@
 
 Measured visual proportions and surface tokens for the clean-room UI so menus, tiles, dialogs, and settings match the expected ergonomics.
 
+The page has two layers:
+
+- **Bookmark surface** (grid, tiles, `3x3` folder previews, top bar, dock): hand-written CSS in `src/shared/styles.css`, driven only by the `--theme-*` variables of the active theme (`src/shared/themes.ts`).
+- **UI chrome** (context menus, dialogs, search, settings, toolbar popup): [shadcn/ui](https://ui.shadcn.com) components on Base UI + Tailwind 4 (`components.json`, style `base-nova`, base color `neutral`, icons `lucide`) in `src/components/ui/`. The chrome uses shadcn's own spacing, radii (`--radius: 0.625rem`), focus rings (`ring-3 ring-ring/50`), and open/close animations (`tw-animate-css`); do not add custom CSS for controls — compose components and change `cva` variants instead.
+
 ## Typography
 
-- **Font family:** `"Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
+- **Font family:** `--font-sans` = `"Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif` (Geist is bundled from `@fontsource-variable/geist`, so the extension works offline).
 - **Tile label:** `12px`, `line-height: 15px`, centered, 2-line clamp (`-webkit-line-clamp: 2`), `text-overflow: ellipsis`, `margin-top: 7px`. The label box is wider than the tile by `min(columnGap × 0.7, 40px)` (half on each side) so short two-word titles stay on one line.
-- **Text on the background:** labels, the top bar, and the dock use `--theme-text-shadow` (dark text themes: `none`; white text: `0 1px 2px rgba(0,0,0,.45), 0 0 8px rgba(0,0,0,.28)`). On a solid-color or uploaded background the text switches to white or `#202124`, whichever contrasts more with the (filtered) average background; dark text on a wallpaper gets a soft white halo.
-- **Context menu:** `13px`, `line-height: 200%` (~`26px` per row).
-- **Settings UI:** `12px`–`13px` body, `24px`–`28px` light section heading.
+- **Text on the background:** labels, the top bar, and the dock use `--theme-text-color` and `--theme-text-shadow`. `theme.textColorMode` decides them and never looks at the wallpaper's brightness:
+  - `theme` (default): the selected theme's own color and shadow on any background (`Default Dark` → white text with `0 1px 2px rgba(0,0,0,.45), 0 0 8px rgba(0,0,0,.28)`; `Default White` → `#202124`, no shadow);
+  - `light`: `#ffffff` with the dark shadow above;
+  - `dark`: `#202124`; on an uploaded or solid-color background it gets a soft white halo (`0 0 6px rgba(255,255,255,.7), 0 0 2px rgba(255,255,255,.5)`), on the theme's own background no shadow.
+- **Label weight:** `--theme-label-font-weight` (`400`, or `500` for themes with thinner contrast).
+- **Context menu, dialogs, settings:** shadcn defaults — `text-sm` (`14px`) rows and controls, `text-xs` (`12px`) hints and shortcuts, `text-xl` semibold settings section titles.
 
 ## Bookmark Tile Geometry
 
@@ -17,7 +25,7 @@ Measured visual proportions and surface tokens for the clean-room UI so menus, t
   - `medium` (default): `80px`
   - `large`: `96px`
 - **Tile outer box:** `width: calc(var(--bookmark-icon-size) + 40px)`, `height: calc(var(--bookmark-icon-size) + 60px)` (for `80px` icon -> `120px × 140px`).
-- **Tile radius:** `--theme-icon-border-radius` (default `7px`; rounded themes may use `12px`–`16px` or `50%`).
+- **Tile radius:** `--theme-icon-border-radius`; every theme declares a `shape`: `square` (`3px`–`4px`), `rounded` (`7px`–`18px`), or `circle` (`50%`).
 - **Tile shadow:** `filter: var(--theme-icon-filter)` (default `drop-shadow(3px 3px 3px rgba(24, 34, 66, 0.1))`).
 - **Default layout gaps:** `maxColumns: 9`, `columnGap: 46px`, `rowGap: 16px`.
 - **Single bookmark badge:** tile tone chosen from the favicon by pixel area (`pickTileStyle` in `src/shared/color.ts`):
@@ -25,27 +33,44 @@ Measured visual proportions and surface tokens for the clean-room UI so menus, t
   - `dark`: graphite `#0e0e0e`–`#1a1a1a` matched to the icon's own black, bare favicon at 50%;
   - `light`: `#ffffff` with a `1px` inset hairline, bare favicon at 50%;
   - clean text badge of the domain stem when no favicon is available.
-- **Folder preview (`3x3`):** translucent rounded square (`rgba(255, 255, 255, 0.85)` by default) with `6px` inner padding and `3x3` grid of mini favicons / nested folders drawn as a `--theme-icon-folder-background-color` disc (default `#e91e63`) with a white folder glyph at 54%.
+- **Folder preview (`3x3`):** translucent square (`rgba(255, 255, 255, 0.85)` by default) with `6px` inner padding and `3x3` grid of mini favicons / nested folders drawn as a `--theme-icon-folder-background-color` disc (default `#e91e63`) with a white folder glyph at 54%. Its corners use `--theme-folder-border-radius` (never `50%`, so circle themes do not clip the grid) and its outline `--theme-folder-box-shadow`.
 
 ## Top Navigation Bar
 
-- **Height:** `56px`, horizontal padding `25px`, centered inline-flex items (`height: 20px`, `line-height: 20px`, `font-weight: 500`), translucent background `var(--theme-overlay-color)`, `text-shadow: var(--theme-text-shadow)`.
+- **Height:** `56px`, horizontal padding `25px`, centered inline-flex items (`height: 20px`, `line-height: 20px`, `font-weight: 500`), translucent background `var(--theme-overlay-color)`, separator `var(--theme-topbar-box-shadow)`, optional frosted glass `var(--theme-topbar-backdrop-filter)`, `text-shadow: var(--theme-text-shadow)`.
 - **Active vs inactive root tab:** active `font-weight: 600`, opacity `1`; inactive opacity `0.78` (hover `1`). The current breadcrumb is `600`. Root tabs reserve their bold width so switching does not shift the row.
 
 ## Bottom Dock
 
-- **Background:** `var(--theme-dock-background-color)` (default `rgba(34, 44, 63, 0.12)`), subtle top shadow `0 0 4px 4px rgba(0, 0, 0, 0.03)`.
+- **Background:** `var(--theme-dock-background-color)` (default `rgba(34, 44, 63, 0.12)`), edge `var(--theme-dock-box-shadow)` (default subtle shadow `0 0 4px 4px rgba(0, 0, 0, 0.03)`, hairline `inset 0 1px 0 …` in flat themes), optional glass `var(--theme-dock-backdrop-filter)`.
 - **Behavior:** centered horizontal row of tiles from configured dock folder, spaced by the grid's `columnGap` so dock and grid share one rhythm; double-click on dock opens folder.
+
+## Built-in Themes
+
+| Theme                  | Kind  | Tile shape                | Text                        | Folders                                  | Top bar / dock              |
+| ---------------------- | ----- | ------------------------- | --------------------------- | ---------------------------------------- | --------------------------- |
+| Default White          | light | rounded `8px`             | `#202124`, no shadow        | pink discs, hairline outline             | light tint / light dock     |
+| Default Dark (default) | dark  | rounded `7px`             | white + dark shadow         | pink discs                               | light tint / dark tint      |
+| Graphite               | dark  | square `3px`, flat        | `#e8eaed` medium, no shadow | blue discs, white hairline               | hairline separators         |
+| Midnight               | dark  | circle                    | `#e6e9f2`                   | violet discs, rounded `28%` + outline    | frosted glass               |
+| Ocean                  | color | rounded `16px`            | white + shadow              | orange discs                             | dark tint / dark glass dock |
+| Forest                 | color | square `4px`, hard shadow | `#f1f5ee` medium            | orange discs                             | solid dark band             |
+| Sunset                 | color | circle                    | white + warm shadow         | purple discs, rounded `30%` + white ring | light tint / plum dock      |
+| Lavender               | light | rounded `18px`            | `#2a2346` medium            | purple discs, white outline              | frosted white glass         |
+| Mint                   | light | circle                    | `#12372a` medium            | green discs, rounded `28%`               | hairline only / green tint  |
+
+Removed near-duplicates (`paper`, `default-grey`, `stone`) resolve to `Default White` for existing configs.
 
 ## Context Menu
 
-- **Surface:** `#ffffff`, text `#000000`, `border-radius: 2px`, `padding: 10px 0`, `min-width: 180px`, subtle elevation shadow (`0 4px 16px rgba(0, 0, 0, 0.18)`).
-- **Menu item:** `padding: 0 40px 0 19px`, hover `#f0f0f0`, active `#e0e0e0`.
-- **Divider:** `1px solid #eeeeee`, vertical margin `6px 0`.
+- **Component:** shadcn `ContextMenu` (`ContextMenuContent`, `ContextMenuGroup`, `ContextMenuItem`, `ContextMenuSeparator`, `ContextMenuShortcut`), opened at the cursor through a virtual anchor; `min-width: 14rem`.
+- **Item:** `lucide-react` icon on the left (`size-4`), label, shortcut on the right (`⌘X`, `⌘C`, `⌘V`, `⌫` on macOS; `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Del` elsewhere); `Delete…` uses `variant="destructive"` (red text and icon, red-tinted highlight). Groups are separated by `ContextMenuSeparator`.
 
 ## Dialogs & Settings Window
 
-- **Dialog surface:** `#ffffff`, `border-radius: 6px`, `box-shadow: 7px 7px 5px rgba(0, 0, 0, 0.3)`, top `7px` accent stripe `#3367d6`, backdrop `rgba(0, 0, 0, 0.6)`, `min-width: 340px`.
-- **Settings window:** two-column layout:
-  - Left sidebar: `width: 200px`, background `#f8f9fa`, right border `1px solid #edeeef`, `padding-top: 30px`, active section text `#3367d6`.
-  - Right pane: background `#ffffff`, primary buttons & sliders accent `#3367d6` / `#4267d6`.
+- **Dialogs** (add/edit bookmark and folder, delete confirmation, icon picker): shadcn `Dialog` + `DialogHeader`/`DialogTitle` + `Label`/`Input` + `DialogFooter` with `Button` (`outline` cancel, `default` or `destructive` primary), `sm:max-w-md`, blurred `bg-black/10` backdrop. No accent stripe.
+- **Search:** shadcn `Command` (`cmdk`, own ranking via `shouldFilter={false}`) inside a `Dialog`, `72px` from the top, `sm:max-w-xl`; rows show the favicon tile, title, URL, and folder trail.
+- **Settings window:** shadcn `Dialog`, `max-width: 880px`, `height: min(640px, 100vh - 48px)`, two columns:
+  - Left: `w-52` navigation of ghost `Button`s with `lucide-react` icons on `bg-muted/40`, active item `bg-background` + `shadow-xs`.
+  - Right: section title, groups separated by `Separator`; `Switch` for booleans, `Tabs` as a segmented control for `Small / Medium / Large`, `3×3 / 2×2`, dock background, background source, text color, and language; `Slider` with the value on the right; `Select` for folders and blend mode; `Button` for actions. Labels sit in a `w-44` column.
+- **Toolbar popup:** `280px` wide; ghost `Button` rows with icons, `Separator`, and a form of `Label` + `Input` + `Select` + `Button`.

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Input } from "#app/components/ui/input";
 import { Dialog, Field } from "#app/newtab/dialogs/Dialog";
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
@@ -36,15 +37,18 @@ export function FolderDialog({ dialog, onClose }: Props) {
       testId="folder-dialog"
     >
       <Field label={t("dialog.name")} error={error}>
-        <input
-          className="dialog-input"
-          name="title"
-          value={title}
-          onChange={(e) => {
-            setTitle(e.target.value);
-            setError(null);
-          }}
-        />
+        {(id) => (
+          <Input
+            id={id}
+            name="title"
+            value={title}
+            aria-invalid={error ? true : undefined}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              setError(null);
+            }}
+          />
+        )}
       </Field>
     </Dialog>
   );

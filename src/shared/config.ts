@@ -13,6 +13,13 @@ export const BlendModeSchema = z.enum([
   "lighten",
 ]);
 
+/**
+ * Text color of labels, the top bar, and the dock over the background:
+ * `theme` uses the selected theme's own text color and shadow; `light`/`dark` force it.
+ */
+export const TextColorModeSchema = z.enum(["theme", "light", "dark"]);
+export type TextColorMode = z.infer<typeof TextColorModeSchema>;
+
 export const TesseraConfigSchema = z.object({
   version: z.literal(1).default(1),
   layout: z
@@ -67,6 +74,7 @@ export const TesseraConfigSchema = z.object({
       filterColor: z.string().default("#000000"),
       filterOpacity: z.number().min(0).max(1).default(0.25),
       filterBlendMode: BlendModeSchema.default("normal"),
+      textColorMode: TextColorModeSchema.default("theme"),
     })
     .default({
       id: "default-dark",
@@ -77,6 +85,7 @@ export const TesseraConfigSchema = z.object({
       filterColor: "#000000",
       filterOpacity: 0.25,
       filterBlendMode: "normal",
+      textColorMode: "theme",
     }),
   search: z
     .object({

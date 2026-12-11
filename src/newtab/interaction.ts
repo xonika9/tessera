@@ -87,3 +87,11 @@ export function beginMarquee(event: ReactPointerEvent<HTMLElement>) {
   window.addEventListener("pointerup", onUp);
   window.addEventListener("pointercancel", onUp);
 }
+
+/**
+ * Overlays close themselves on Escape; mark that key press as handled so the
+ * global shortcuts in `App.tsx` do not also treat it as "go up / clear selection".
+ */
+export function claimEscape(details: { reason: string; event: Event }) {
+  if (details.reason === "escape-key") details.event.preventDefault();
+}

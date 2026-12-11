@@ -35,14 +35,16 @@ export function DeleteDialog({ ids, onClose }: { ids: string[]; onClose: () => v
       testId="delete-dialog"
     >
       {nodes.length > 1 && (
-        <ul className="dialog-list">
+        <ul className="flex list-disc flex-col gap-1 pl-5 text-muted-foreground">
           {nodes.slice(0, 6).map((n) => (
-            <li key={n.id}>{n.title || n.url}</li>
+            <li key={n.id} className="truncate">
+              {n.title || n.url}
+            </li>
           ))}
           {nodes.length > 6 && <li>{t("delete.more", { count: nodes.length - 6 })}</li>}
         </ul>
       )}
-      <p className="dialog-text">
+      <p className="text-muted-foreground">
         {folders.length > 0 && nested > 0
           ? t("delete.nested", { count: nested, folders: folders.length })
           : ""}

@@ -1,4 +1,6 @@
+import { ImageUp, RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";
+import { Button } from "#app/components/ui/button";
 import { BookmarkIcon } from "#app/newtab/components/BookmarkTile";
 import { Dialog } from "#app/newtab/dialogs/Dialog";
 import { deleteCustomIcon, setCustomIcon, useCustomIcon } from "#app/newtab/favicon/custom-icons";
@@ -41,30 +43,34 @@ export function IconDialog({ id, onClose }: { id: string; onClose: () => void })
       onClose={onClose}
       testId="icon-dialog"
     >
-      <div className="icon-dialog">
-        <div className="icon-dialog-preview">
+      <div className="flex items-center gap-5">
+        <div className="flex shrink-0 [--bookmark-icon-size:80px] items-center justify-center rounded-xl bg-muted p-3">
           <BookmarkIcon node={{ ...node, url }} iconSize={80} />
         </div>
-        <div className="icon-dialog-actions">
-          <p className="dialog-text">{t(custom ? "icon.usingCustom" : "icon.usingFavicon")}</p>
-          <button
-            type="button"
-            className="dialog-button dialog-button--outline"
-            onClick={() => fileRef.current?.click()}
-          >
+        <div className="flex min-w-0 flex-col items-start gap-2">
+          <p className="text-muted-foreground">
+            {t(custom ? "icon.usingCustom" : "icon.usingFavicon")}
+          </p>
+          <Button type="button" variant="outline" onClick={() => fileRef.current?.click()}>
+            <ImageUp data-icon="inline-start" aria-hidden />
             {t("icon.choose")}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="dialog-button dialog-button--outline"
+            variant="ghost"
             onClick={() => {
               void deleteCustomIcon(id);
               void refreshFaviconVisual(url);
             }}
           >
+            <RotateCcw data-icon="inline-start" aria-hidden />
             {t(custom ? "icon.reset" : "icon.refresh")}
-          </button>
-          {error && <span className="dialog-error">{error}</span>}
+          </Button>
+          {error && (
+            <p className="text-destructive text-sm" role="alert">
+              {error}
+            </p>
+          )}
           <input
             ref={fileRef}
             type="file"

@@ -1,5 +1,17 @@
 import { BookmarkPlus, Check, ExternalLink, Settings } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { Button } from "#app/components/ui/button";
+import { Input } from "#app/components/ui/input";
+import { Label } from "#app/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "#app/components/ui/select";
+import { Separator } from "#app/components/ui/separator";
 import { getPlatform } from "#app/platform/index";
 import type { ActiveTab } from "#app/platform/types";
 import { CONFIG_STORAGE_KEY, parseStoredConfig, type TesseraConfig } from "#app/shared/config";
@@ -76,71 +88,103 @@ export function PopupApp() {
     setView({ kind: "saved", folder: folders.find((f) => f.id === folderId)?.title ?? "" });
   };
 
-  if (!config) return <div className="popup" />;
+  if (!config) return <div className="w-[280px] p-2" />;
 
   if (view.kind === "form") {
     return (
-      <form className="popup popup-form" onSubmit={(e) => void save(e)} data-testid="popup-form">
-        <label className="popup-field">
-          <span>{t("popup.name")}</span>
-          <input
-            className="dialog-input"
+      <form
+        className="flex w-[280px] flex-col gap-3 p-3"
+        onSubmit={(e) => void save(e)}
+        data-testid="popup-form"
+      >
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="popup-title">{t("popup.name")}</Label>
+          <Input
+            id="popup-title"
+            autoFocus
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
-        </label>
-        <label className="popup-field">
-          <span>{t("popup.folder")}</span>
-          <select
-            className="settings-select"
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="popup-folder">{t("popup.folder")}</Label>
+          <Select
+            items={folders.map((f) => ({ value: f.id, label: f.title }))}
             value={folderId}
-            onChange={(e) => setFolderId(e.target.value)}
+            onValueChange={(next) => {
+              if (next !== null) setFolderId(next);
+            }}
           >
-            {folders.map((f) => (
-              <option key={f.id} value={f.id}>
-                {`${" ".repeat(f.depth)}${f.title}`}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="popup-actions">
-          <button type="button" className="dialog-button" onClick={() => setView({ kind: "menu" })}>
+            <SelectTrigger id="popup-folder" className="w-full" data-testid="popup-folder">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent alignItemWithTrigger={false}>
+              <SelectGroup>
+                {folders.map((f) => (
+                  <SelectItem
+                    key={f.id}
+                    value={f.id}
+                    data-folder-id={f.id}
+                    style={{ paddingLeft: `${6 + f.depth * 12}px` }}
+                  >
+                    {f.title}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={() => setView({ kind: "menu" })}>
             {t("popup.cancel")}
-          </button>
-          <button type="submit" className="dialog-button dialog-button--primary">
-            {t("popup.save")}
-          </button>
+          </Button>
+          <Button type="submit">{t("popup.save")}</Button>
         </div>
       </form>
     );
   }
 
   return (
-    <div className="popup popup-menu">
-      <button type="button" onClick={() => openPage("newtab.html")} className="popup-item">
-        <ExternalLink aria-hidden />
-        <span>{t("popup.openNewTab")}</span>
-      </button>
-      <button type="button" onClick={() => void startBookmark()} className="popup-item">
-        <BookmarkPlus aria-hidden />
-        <span>{t("popup.bookmarkTab")}</span>
-      </button>
+    <div className="flex w-[280px] flex-col gap-0.5 p-1.5">
+      <Button
+        variant="ghost"
+        className="popup-item justify-start font-normal"
+        onClick={() => openPage("newtab.html")}
+      >
+        <ExternalLink data-icon="inline-start" aria-hidden />
+        {t("popup.openNewTab")}
+      </Button>
+      <Button
+        variant="ghost"
+        className="popup-item justify-start font-normal"
+        onClick={() => void startBookmark()}
+      >
+        <BookmarkPlus data-icon="inline-start" aria-hidden />
+        {t("popup.bookmarkTab")}
+      </Button>
       {view.kind === "saved" && (
-        <p className="popup-note popup-note--ok" role="status">
-          <Check aria-hidden />
+        <p
+          className="flex items-center gap-2 px-2.5 py-1.5 text-muted-foreground text-sm"
+          role="status"
+        >
+          <Check className="size-4 shrink-0 text-primary" aria-hidden />
           {t("popup.saved", { folder: view.folder })}
         </p>
       )}
       {error && (
-        <p className="popup-note popup-note--error" role="alert">
+        <p className="px-2.5 py-1.5 text-destructive text-sm" role="alert">
           {error}
         </p>
       )}
-      <hr className="context-menu-divider" />
-      <button type="button" onClick={() => openPage("newtab.html#settings")} className="popup-item">
-        <Settings aria-hidden />
-        <span>{t("popup.settings")}</span>
-      </button>
+      <Separator className="my-1" />
+      <Button
+        variant="ghost"
+        className="popup-item justify-start font-normal"
+        onClick={() => openPage("newtab.html#settings")}
+      >
+        <Settings data-icon="inline-start" aria-hidden />
+        {t("popup.settings")}
+      </Button>
     </div>
   );
 }

@@ -181,12 +181,28 @@ async function main() {
     });
     await shoot(page, "newtab-wallpaper.png");
 
-    // 4b. Light, busy wallpaper under the default (white-text) theme: label and top bar contrast.
+    // 4b. Mid-brightness wallpaper under the default theme: text stays white (from the theme).
+    await seedWallpaper(page, ["#8a9bb0", "#b39a86", "#7f8f78"]);
+    await setMockConfig(page, {
+      theme: { id: "default-dark", backgroundSource: "file", backgroundFileName: "mid.png" },
+    });
+    await shoot(page, "newtab-wallpaper-mid.png");
+
+    // 4c. Light, busy wallpaper: theme text by default, then forced dark text.
     await seedWallpaper(page, ["#fdf6e3", "#cfe8ff", "#ffe0ec", "#f4f1c9"]);
     await setMockConfig(page, {
       theme: { id: "default-dark", backgroundSource: "file", backgroundFileName: "light.png" },
     });
     await shoot(page, "newtab-wallpaper-light.png");
+    await setMockConfig(page, {
+      theme: {
+        id: "default-dark",
+        backgroundSource: "file",
+        backgroundFileName: "light.png",
+        textColorMode: "dark",
+      },
+    });
+    await shoot(page, "newtab-wallpaper-light-dark-text.png");
 
     // 5. Colorful built-in theme with rounded radius and translucent dark previews.
     await setMockConfig(page, {
@@ -194,6 +210,20 @@ async function main() {
       theme: { id: "midnight" },
     });
     await shoot(page, "newtab-midnight.png");
+
+    // 5b. The other built-in themes (shape, folders, top bar, and dock differ per theme).
+    for (const id of [
+      "default-white",
+      "graphite",
+      "ocean",
+      "forest",
+      "sunset",
+      "lavender",
+      "mint",
+    ]) {
+      await setMockConfig(page, { theme: { id } });
+      await shoot(page, `theme-${id}.png`);
+    }
 
     // 6. Settings window sections (default config, live preview behind the window).
     await page.evaluate(() => localStorage.clear());
@@ -204,15 +234,17 @@ async function main() {
       window.location.hash = "settings";
     });
     for (const section of ["layout", "icons", "dock", "theme", "background", "search", "backup"]) {
-      await page.locator(`.settings-nav-item[data-section="${section}"]`).click();
+      await page.locator(`[data-section="${section}"]`).click();
       await shoot(page, `settings-${section}.png`);
     }
 
     // 7. Russian locale: settings and a context menu.
-    await page.locator('.settings-nav-item[data-section="language"]').click();
-    await page.getByRole("radio", { name: "Русский" }).check();
+    await page.locator('[data-section="language"]').click();
+    await page.getByRole("tab", { name: "Русский" }).click();
     await shoot(page, "settings-language-ru.png");
-    await page.locator('.settings-nav-item[data-section="layout"]').click();
+    await page.locator('[data-section="background"]').click();
+    await shoot(page, "settings-background-ru.png");
+    await page.locator('[data-section="layout"]').click();
     await shoot(page, "settings-layout-ru.png");
     await page.keyboard.press("Escape");
     await tileByLabel(page, "GitHub").click({ button: "right" });

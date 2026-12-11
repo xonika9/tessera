@@ -97,4 +97,25 @@ export const KV_KEYS = {
   wallpaper: "wallpaper",
   faviconPrefix: "favicon:",
   iconPrefix: "icon:",
+  cacheSchemaVersion: "cache-schema-version",
 } as const;
+
+/**
+ * Version of the derived caches (tile colors and favicons under `favicon:`).
+ * Bump it whenever the tile-color or favicon algorithm changes: on the next start
+ * `ensureCacheSchema` drops the stale entries, so users never need "Clear cache".
+ * User data (wallpaper, custom icons) is never touched.
+ */
+export const CACHE_SCHEMA_VERSION = 3;
+
+/** Clears the derived caches when they were written by another cache schema version. */
+export async function ensureCacheSchema(
+  kv: KeyValueStore,
+  version: number = CACHE_SCHEMA_VERSION,
+): Promise<boolean> {
+  const stored = await kv.get<number>(KV_KEYS.cacheSchemaVersion);
+  if (stored === version) return false;
+  await kv.deleteByPrefix(KV_KEYS.faviconPrefix);
+  await kv.set(KV_KEYS.cacheSchemaVersion, version);
+  return true;
+}

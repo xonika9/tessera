@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Input } from "#app/components/ui/input";
 import { Dialog, Field } from "#app/newtab/dialogs/Dialog";
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
@@ -42,26 +43,31 @@ export function BookmarkDialog({ dialog, onClose }: Props) {
       testId="bookmark-dialog"
     >
       <Field label={t("dialog.name")}>
-        <input
-          className="dialog-input"
-          name="title"
-          value={title}
-          placeholder={t("bookmark.namePlaceholder")}
-          onChange={(e) => setTitle(e.target.value)}
-        />
+        {(id) => (
+          <Input
+            id={id}
+            name="title"
+            value={title}
+            placeholder={t("bookmark.namePlaceholder")}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        )}
       </Field>
       <Field label={t("dialog.url")} error={error}>
-        <input
-          className="dialog-input"
-          name="url"
-          value={url}
-          placeholder="https://example.com"
-          spellCheck={false}
-          onChange={(e) => {
-            setUrl(e.target.value);
-            setError(null);
-          }}
-        />
+        {(id) => (
+          <Input
+            id={id}
+            name="url"
+            value={url}
+            placeholder="https://example.com"
+            spellCheck={false}
+            aria-invalid={error ? true : undefined}
+            onChange={(e) => {
+              setUrl(e.target.value);
+              setError(null);
+            }}
+          />
+        )}
       </Field>
     </Dialog>
   );
