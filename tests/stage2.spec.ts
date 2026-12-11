@@ -206,7 +206,7 @@ test.describe("dialogs", () => {
     await dialog.getByRole("button", { name: "Reset to favicon" }).click();
     await expect(dialog.getByText("Using the site's favicon.")).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(tile("GitHub").locator(".tile-badge")).toBeVisible();
+    await expect(tile("GitHub").locator(".tile-favicon")).toBeVisible();
   });
 });
 

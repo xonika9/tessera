@@ -33,7 +33,11 @@ function BookmarkResultIcon({ id, url }: { id: string; url: string }) {
     );
   }
   return (
-    <span className="search-icon" style={{ backgroundColor: visual?.color ?? "#dadce0" }}>
+    <span
+      className="search-icon"
+      style={{ backgroundColor: visual?.color ?? "#dadce0" }}
+      data-tone={visual?.faviconUrl ? visual.tone : undefined}
+    >
       {visual?.faviconUrl ? (
         <img className="search-icon-img" src={visual.faviconUrl} alt="" />
       ) : (

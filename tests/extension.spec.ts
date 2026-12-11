@@ -20,7 +20,7 @@ const grid = () => page.getByTestId("main");
 const dock = () => page.getByTestId("dock");
 
 test("renders the root grid, favicon badges, text fallbacks, and the dock", async () => {
-  await expect(grid().getByTestId("bookmark-tile")).toHaveCount(20);
+  await expect(grid().getByTestId("bookmark-tile")).toHaveCount(25);
   await expect(grid().locator(".tile-badge").first()).toBeVisible();
   await expect(grid().locator(".tile-stem", { hasText: "localhost" })).toBeVisible();
   await expect(grid().locator(".tile-stem", { hasText: "wiki" })).toBeVisible();
@@ -41,7 +41,7 @@ test("folder navigation with breadcrumbs and Escape", async () => {
 
   await page.keyboard.press("Escape");
   await expect(crumbs).toHaveCount(0);
-  await expect(grid().getByTestId("bookmark-tile")).toHaveCount(20);
+  await expect(grid().getByTestId("bookmark-tile")).toHaveCount(25);
 });
 
 test("opens bookmarks in place, and in a background tab on Cmd/Ctrl+click or middle click", async () => {
@@ -96,4 +96,66 @@ test("applies layout, icon size, preview mode, and theme from config", async () 
     getComputedStyle(document.documentElement).getPropertyValue("--theme-background-color"),
   );
   expect(bg.trim()).toBe("#1e5f8c");
+});
+
+test("tile tones: dark icons get graphite, light/monochrome ones white, accents never win", async () => {
+  const tone = (label: string) =>
+    grid()
+      .getByRole("link", { name: label, exact: true })
+      .locator(".tile-icon")
+      .evaluate((el) => ({
+        tone: el.getAttribute("data-tone"),
+        background: getComputedStyle(el).backgroundColor,
+        bare: el.querySelector(".tile-favicon--bare") !== null,
+      }));
+  // Black icon with a small red dot → graphite tile, favicon without the light disc.
+  expect(await tone("X")).toMatchObject({ tone: "dark", bare: true });
+  // Blue icon with a red center → stays blue.
+  const vk = await tone("VK");
+  expect(vk.tone).toBe("color");
+  const [r, , b] = (vk.background.match(/\d+/g) ?? []).map(Number);
+  expect(b).toBeGreaterThan(r ?? 255);
+  // White square with a dark letter → clean white tile.
+  expect(await tone("Wikipedia")).toMatchObject({
+    tone: "light",
+    background: "rgb(255, 255, 255)",
+    bare: true,
+  });
+});
+
+test("online favicon fallback fills missing icons for public hosts only", async () => {
+  // Kick and ChatGPT are unknown to the (mock) browser and come from the online fallback.
+  await expect(grid().getByRole("link", { name: "Kick" }).locator(".tile-icon")).toHaveAttribute(
+    "data-tone",
+    "dark",
+  );
+  await expect(grid().getByRole("link", { name: "ChatGPT" }).locator(".tile-icon")).toHaveAttribute(
+    "data-tone",
+    "light",
+  );
+  const asked = await page.evaluate(() => window.__tesseraRemoteFaviconHosts ?? []);
+  expect(asked).toEqual(expect.arrayContaining(["kick.com", "chatgpt.com"]));
+  for (const host of asked) {
+    expect(host).not.toMatch(/localhost|^192\.168\.|\.internal$|^127\.|^10\./);
+  }
+
+  await setMockConfig(page, { icons: { fetchMissingOnline: false } });
+  // Drop cached colors so every tile is analyzed again with the fallback off.
+  await page.evaluate(
+    () =>
+      new Promise<void>((done, fail) => {
+        const request = indexedDB.open("tessera", 1);
+        request.onerror = () => fail(request.error);
+        request.onsuccess = () => {
+          const tx = request.result.transaction("kv", "readwrite");
+          tx.objectStore("kv").delete(IDBKeyRange.bound("favicon:", "favicon:\uffff"));
+          tx.oncomplete = () => done();
+          tx.onerror = () => fail(tx.error);
+        };
+      }),
+  );
+  await page.reload();
+  await waitForTiles(page);
+  await expect(grid().locator(".tile-stem", { hasText: "kick" })).toBeVisible();
+  expect(await page.evaluate(() => window.__tesseraRemoteFaviconHosts ?? [])).toEqual([]);
 });

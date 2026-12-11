@@ -10,6 +10,7 @@ import { tileMetrics } from "#app/shared/layout";
 export function Dock() {
   const dock = useConfigStore((s) => s.config.dock);
   const size = useConfigStore((s) => s.config.icons.size);
+  const columnGap = useConfigStore((s) => s.config.layout.columnGap);
   const folder = useBookmarksStore((s) => s.index.get(dock.folderId));
   const openFolder = useBookmarksStore((s) => s.openFolder);
   const t = useT();
@@ -43,7 +44,7 @@ export function Dock() {
       {items.length === 0 ? (
         <p className="dock-empty">{t("app.dockEmpty", { title: folder.title })}</p>
       ) : (
-        <div className="dock-row">
+        <div className="dock-row" style={{ ["--column-gap" as string]: `${columnGap}px` }}>
           {items.map((node) => (
             <Tile key={node.id} node={node} iconSize={tile.icon} variant="dock" />
           ))}

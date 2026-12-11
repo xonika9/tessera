@@ -39,8 +39,21 @@ export function BookmarkIcon({
   }
   const style: CSSProperties = { backgroundColor: visual?.color ?? "var(--tile-placeholder)" };
   return (
-    <span className="tile-icon" style={style} data-state={visual ? "ready" : "loading"}>
-      {visual?.faviconUrl ? (
+    <span
+      className="tile-icon"
+      style={style}
+      data-state={visual ? "ready" : "loading"}
+      data-tone={visual?.faviconUrl ? visual.tone : undefined}
+    >
+      {visual?.faviconUrl && visual.tone !== "color" ? (
+        // Graphite/white tiles already contrast with the favicon: no light disc.
+        <img
+          className="tile-favicon tile-favicon--bare"
+          src={visual.faviconUrl}
+          alt=""
+          draggable={false}
+        />
+      ) : visual?.faviconUrl ? (
         <span className="tile-badge">
           <img className="tile-favicon" src={visual.faviconUrl} alt="" draggable={false} />
         </span>

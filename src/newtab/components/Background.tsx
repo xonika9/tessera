@@ -1,9 +1,28 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { useConfigStore } from "#app/newtab/state/config-store";
+import { averageColor } from "#app/shared/color";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
 
 const useWallpaperRevision = create<{ revision: number }>(() => ({ revision: 0 }));
+
+/** Average color of the shown wallpaper (`null` until analyzed or when none is shown). */
+export const useWallpaperColor = create<{ color: string | null }>(() => ({ color: null }));
+
+function analyzeWallpaper(url: string, isCurrent: () => boolean) {
+  const img = new Image();
+  img.onload = () => {
+    if (!isCurrent()) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = 32;
+    canvas.height = 32;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+    ctx.drawImage(img, 0, 0, 32, 32);
+    useWallpaperColor.setState({ color: averageColor(ctx.getImageData(0, 0, 32, 32).data) });
+  };
+  img.src = url;
+}
 
 /** Re-reads the wallpaper Blob after an upload or restore. */
 export function reloadWallpaper() {
@@ -18,6 +37,7 @@ function useWallpaperUrl(enabled: boolean, fileName: string | null): string | nu
   useEffect(() => {
     if (!enabled) {
       setUrl(null);
+      useWallpaperColor.setState({ color: null });
       return;
     }
     let objectUrl: string | null = null;
@@ -28,6 +48,7 @@ function useWallpaperUrl(enabled: boolean, fileName: string | null): string | nu
         if (!alive || !(blob instanceof Blob)) return;
         objectUrl = URL.createObjectURL(blob);
         setUrl(objectUrl);
+        analyzeWallpaper(objectUrl, () => alive);
       })
       .catch(() => setUrl(null));
     return () => {

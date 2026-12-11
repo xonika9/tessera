@@ -29,6 +29,7 @@ function MiniBookmark({ id, url }: { id: string; url: string }) {
     <span
       className="mini-cell mini-bookmark"
       data-state={visual ? "ready" : "loading"}
+      data-tone={visual?.faviconUrl ? visual.tone : undefined}
       style={{ backgroundColor: visual?.color ?? "var(--tile-placeholder)" }}
     >
       {visual?.faviconUrl ? (
@@ -58,7 +59,9 @@ function FolderPreview({ node }: { node: BookmarkNode }) {
         children.map((child) =>
           child.url === undefined ? (
             <span key={child.id} className="mini-cell mini-folder">
-              <Folder fill="currentColor" strokeWidth={0} aria-hidden />
+              <span className="mini-folder-disc">
+                <Folder fill="currentColor" strokeWidth={0} aria-hidden />
+              </span>
             </span>
           ) : (
             <MiniBookmark key={child.id} id={child.id} url={child.url} />

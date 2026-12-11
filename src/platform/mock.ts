@@ -69,6 +69,11 @@ const FIXTURE: FixtureNode[] = [
     link("Dev server", "http://localhost:3000"),
     link("Hugging Face", "https://huggingface.co"),
     link("Team docs", "https://docs.example.dev"),
+    link("X", "https://x.com"),
+    link("VK", "https://vk.com"),
+    link("Kick", "https://kick.com"),
+    link("ChatGPT", "https://chatgpt.com"),
+    link("Подписки - YouTube", "https://www.youtube.com/feed/subscriptions"),
   ]),
   folder("Other Bookmarks", [
     link("Mail", "https://mail.example.com"),
@@ -103,9 +108,23 @@ const INITIAL_TREE: BookmarkNode[] = [{ id: "0", title: "", children: buildTree(
 /**
  * Original, generated favicon stand-ins (letter marks) so color extraction and
  * badge rendering can be exercised without network access. Hosts missing from
- * this map have "no favicon" and render as text tiles.
+ * this map have "no favicon" and render as text tiles. `online` entries are
+ * unknown to the browser and only come from the (mocked) online fallback;
+ * `dot`/`center` add small accents that must not decide the tile color.
  */
-const MOCK_FAVICONS: Record<string, { bg: string; fg: string; mark: string; shape?: "circle" }> = {
+interface MockFavicon {
+  bg: string;
+  fg: string;
+  mark: string;
+  shape?: "circle";
+  /** Small accent circle in the top-right corner. */
+  dot?: string;
+  /** Central circle with a white play triangle. */
+  center?: string;
+  online?: boolean;
+}
+
+const MOCK_FAVICONS: Record<string, MockFavicon> = {
   "github.com": { bg: "transparent", fg: "#1b1f24", mark: "G", shape: "circle" },
   "wikipedia.org": { bg: "#ffffff", fg: "#202122", mark: "W" },
   "developer.mozilla.org": { bg: "#1b1b1b", fg: "#ffffff", mark: "M" },
@@ -140,7 +159,32 @@ const MOCK_FAVICONS: Record<string, { bg: string; fg: string; mark: string; shap
   "postgresql.org": { bg: "#336791", fg: "#ffffff", mark: "Pg" },
   "tailwindcss.com": { bg: "#ffffff", fg: "#38bdf8", mark: "T" },
   "duolingo.com": { bg: "#58cc02", fg: "#ffffff", mark: "D", shape: "circle" },
+  "x.com": { bg: "#0a0a0a", fg: "#ffffff", mark: "X", dot: "#f4212e" },
+  "vk.com": { bg: "#0077ff", fg: "#ffffff", mark: "", center: "#ff3347" },
+  "kick.com": { bg: "#0b0e0f", fg: "#53fc18", mark: "K", online: true },
+  "chatgpt.com": { bg: "transparent", fg: "#0d0d0d", mark: "C", online: true },
+  "youtube.com": { bg: "#ff0033", fg: "#ffffff", mark: "Y" },
 };
+
+function mockFaviconSvg(spec: MockFavicon): string {
+  const shape =
+    spec.shape === "circle"
+      ? `<circle cx="32" cy="32" r="30" fill="${spec.bg === "transparent" ? spec.fg : spec.bg}"/>`
+      : spec.bg === "transparent"
+        ? ""
+        : `<rect x="2" y="2" width="60" height="60" rx="12" fill="${spec.bg}"/>`;
+  const fg = spec.shape === "circle" && spec.bg === "transparent" ? "#ffffff" : spec.fg;
+  const fontSize = spec.mark.length > 1 ? 26 : spec.bg === "transparent" ? 52 : 36;
+  const mark = spec.mark
+    ? `<text x="32" y="33" fill="${fg}" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="${fontSize}" text-anchor="middle" dominant-baseline="central">${spec.mark}</text>`
+    : "";
+  const dot = spec.dot ? `<circle cx="51" cy="13" r="6" fill="${spec.dot}"/>` : "";
+  const center = spec.center
+    ? `<circle cx="32" cy="32" r="14" fill="${spec.center}"/><path d="M27 24 L41 32 L27 40 Z" fill="#ffffff"/>`
+    : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">${shape}${mark}${dot}${center}</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
 
 function mockFaviconDataUrl(pageUrl: string): string {
   let host: string;
@@ -150,15 +194,7 @@ function mockFaviconDataUrl(pageUrl: string): string {
     return "";
   }
   const spec = MOCK_FAVICONS[host];
-  if (!spec) return "";
-  const shape =
-    spec.shape === "circle"
-      ? `<circle cx="32" cy="32" r="30" fill="${spec.bg === "transparent" ? spec.fg : spec.bg}"/>`
-      : `<rect x="2" y="2" width="60" height="60" rx="12" fill="${spec.bg}"/>`;
-  const fg = spec.shape === "circle" && spec.bg === "transparent" ? "#ffffff" : spec.fg;
-  const fontSize = spec.mark.length > 1 ? 26 : 36;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">${shape}<text x="32" y="33" fill="${fg}" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="${fontSize}" text-anchor="middle" dominant-baseline="central">${spec.mark}</text></svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  return spec && !spec.online ? mockFaviconSvg(spec) : "";
 }
 
 function logOpened(url: string, target: OpenTarget) {
@@ -171,6 +207,8 @@ declare global {
   interface Window {
     /** Tabs "opened" by the mock platform, inspected by Playwright tests. */
     __tesseraOpenedTabs?: { url: string; target: OpenTarget }[];
+    /** Hosts the mock online favicon fallback was asked for, inspected by Playwright tests. */
+    __tesseraRemoteFaviconHosts?: string[];
   }
 }
 
@@ -298,6 +336,12 @@ export function createMockPlatform(): PlatformAdapters {
     favicon: {
       getFaviconUrl(pageUrl: string) {
         return mockFaviconDataUrl(pageUrl);
+      },
+      async fetchRemoteFavicon(host) {
+        window.__tesseraRemoteFaviconHosts ??= [];
+        window.__tesseraRemoteFaviconHosts.push(host);
+        const spec = MOCK_FAVICONS[host.replace(/^www\./, "")];
+        return spec?.online ? mockFaviconSvg(spec) : null;
       },
     },
     tabs: {

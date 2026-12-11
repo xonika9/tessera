@@ -111,6 +111,10 @@ export const en = {
   "icons.clearCache": "Clear cache",
   "icons.cacheHint": "Forget remembered tile colors and favicons so they are detected again.",
   "icons.cacheCleared": "Cache cleared",
+  "icons.favicons": "Site icons",
+  "icons.fetchOnline": "Fetch missing favicons online",
+  "icons.fetchOnlineHint":
+    "For sites this browser has no icon for, ask a public favicon service (Google, then DuckDuckGo) once and remember the result. Only the site's domain is sent; local and private addresses never leave the browser.",
 
   "dock.show": "Show dock",
   "dock.folder": "Folder",
@@ -283,6 +287,10 @@ export const ru: Record<MessageKey, Message> = {
   "icons.clearCache": "Очистить кэш",
   "icons.cacheHint": "Забыть сохранённые цвета плиток и фавиконки, чтобы определить их заново.",
   "icons.cacheCleared": "Кэш очищен",
+  "icons.favicons": "Иконки сайтов",
+  "icons.fetchOnline": "Подгружать недостающие иконки из сети",
+  "icons.fetchOnlineHint":
+    "Если у браузера нет иконки сайта, один раз запросить её у публичного сервиса (Google, затем DuckDuckGo) и запомнить. Передаётся только домен; локальные и приватные адреса не покидают браузер.",
 
   "dock.show": "Показывать док",
   "dock.folder": "Папка",

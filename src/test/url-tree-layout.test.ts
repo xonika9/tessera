@@ -3,7 +3,7 @@ import { createMockPlatform } from "#app/platform/mock";
 import type { BookmarkNode } from "#app/platform/types";
 import { gridMaxWidth, tileMetrics } from "#app/shared/layout";
 import { getRootFolders, indexTree, pathToFolder, sanitizePath } from "#app/shared/tree";
-import { getDomainStem, getHostKey } from "#app/shared/url";
+import { getDomainStem, getHostKey, getPublicHost } from "#app/shared/url";
 
 describe("url helpers", () => {
   it.each([
@@ -20,6 +20,37 @@ describe("url helpers", () => {
   it("keys hosts without www and falls back to scheme", () => {
     expect(getHostKey("https://www.example.org/a")).toBe("example.org");
     expect(getHostKey("file:///Users/me/notes.html")).toBe("file");
+  });
+});
+
+describe("getPublicHost", () => {
+  it.each([
+    ["https://www.github.com/foo", "www.github.com"],
+    ["http://news.bbc.co.uk/", "news.bbc.co.uk"],
+    ["https://x.com", "x.com"],
+  ])("allows public host %s", (url, host) => {
+    expect(getPublicHost(url)).toBe(host);
+  });
+
+  it.each([
+    "http://localhost:5173",
+    "http://app.localhost",
+    "http://printer.local",
+    "https://wiki.internal",
+    "http://127.0.0.1:8080",
+    "http://10.0.0.5",
+    "http://192.168.1.1",
+    "http://172.16.0.1",
+    "http://172.31.255.254",
+    "http://[::1]:3000",
+    "http://router",
+    "chrome://extensions",
+    "file:///Users/me/notes.html",
+    "about:blank",
+    "https://user:secret@example.com",
+    "not a url",
+  ])("never exposes %s", (url) => {
+    expect(getPublicHost(url)).toBeNull();
   });
 });
 

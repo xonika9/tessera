@@ -1,3 +1,4 @@
+import { fetchRemoteFavicon } from "#app/platform/remote-favicon";
 import type { BookmarkNode, PlatformAdapters } from "#app/platform/types";
 
 function mapChromeNode(node: chrome.bookmarks.BookmarkTreeNode): BookmarkNode {
@@ -75,6 +76,7 @@ export function createChromePlatform(): PlatformAdapters {
         url.searchParams.set("size", String(size));
         return url.toString();
       },
+      fetchRemoteFavicon,
     },
     tabs: {
       async open(url, options) {

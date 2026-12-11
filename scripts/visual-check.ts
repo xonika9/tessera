@@ -6,17 +6,17 @@ import { launchExtension, setMockConfig, waitForTiles } from "../tests/helpers";
 const outDir = resolve(import.meta.dirname, "../.artifacts");
 
 /** Generates a gradient wallpaper in-page and stores it where the app reads uploaded files. */
-async function seedWallpaper(page: Page) {
-  await page.evaluate(async () => {
+async function seedWallpaper(page: Page, stops = ["#f2b36b", "#e0607e", "#4b3f8f"]) {
+  await page.evaluate(async (colors) => {
     const canvas = document.createElement("canvas");
     canvas.width = 1440;
     canvas.height = 900;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("no 2d context");
     const gradient = ctx.createLinearGradient(0, 0, 1440, 900);
-    gradient.addColorStop(0, "#f2b36b");
-    gradient.addColorStop(0.5, "#e0607e");
-    gradient.addColorStop(1, "#4b3f8f");
+    colors.forEach((color, i) => {
+      gradient.addColorStop(i / (colors.length - 1), color);
+    });
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, 1440, 900);
     for (let i = 0; i < 14; i++) {
@@ -39,7 +39,7 @@ async function seedWallpaper(page: Page) {
         tx.onerror = () => fail(tx.error);
       };
     });
-  });
+  }, stops);
 }
 
 type Shoot = (page: Page, name: string, options?: { parkPointer?: boolean }) => Promise<void>;
@@ -180,6 +180,13 @@ async function main() {
       },
     });
     await shoot(page, "newtab-wallpaper.png");
+
+    // 4b. Light, busy wallpaper under the default (white-text) theme: label and top bar contrast.
+    await seedWallpaper(page, ["#fdf6e3", "#cfe8ff", "#ffe0ec", "#f4f1c9"]);
+    await setMockConfig(page, {
+      theme: { id: "default-dark", backgroundSource: "file", backgroundFileName: "light.png" },
+    });
+    await shoot(page, "newtab-wallpaper-light.png");
 
     // 5. Colorful built-in theme with rounded radius and translucent dark previews.
     await setMockConfig(page, {

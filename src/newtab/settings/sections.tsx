@@ -142,6 +142,14 @@ export function IconsSection() {
           />
         </div>
       </Group>
+      <Group title={t("icons.favicons")}>
+        <Toggle
+          label={t("icons.fetchOnline")}
+          checked={icons.fetchMissingOnline}
+          onChange={(fetchMissingOnline) => patch("icons", { fetchMissingOnline })}
+        />
+        <Hint>{t("icons.fetchOnlineHint")}</Hint>
+      </Group>
       <Group title={t("icons.cache")}>
         <Hint>{t("icons.cacheHint")}</Hint>
         <div className="settings-actions">

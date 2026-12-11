@@ -5,7 +5,8 @@ Measured visual proportions and surface tokens for the clean-room UI so menus, t
 ## Typography
 
 - **Font family:** `"Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
-- **Tile label:** `12px`, `line-height: 15px`, centered, 2-line clamp (`-webkit-line-clamp: 2`), `text-overflow: ellipsis`, `margin-top: 7px`.
+- **Tile label:** `12px`, `line-height: 15px`, centered, 2-line clamp (`-webkit-line-clamp: 2`), `text-overflow: ellipsis`, `margin-top: 7px`. The label box is wider than the tile by `min(columnGap × 0.7, 40px)` (half on each side) so short two-word titles stay on one line.
+- **Text on the background:** labels, the top bar, and the dock use `--theme-text-shadow` (dark text themes: `none`; white text: `0 1px 2px rgba(0,0,0,.45), 0 0 8px rgba(0,0,0,.28)`). On a solid-color or uploaded background the text switches to white or `#202124`, whichever contrasts more with the (filtered) average background; dark text on a wallpaper gets a soft white halo.
 - **Context menu:** `13px`, `line-height: 200%` (~`26px` per row).
 - **Settings UI:** `12px`–`13px` body, `24px`–`28px` light section heading.
 
@@ -16,21 +17,25 @@ Measured visual proportions and surface tokens for the clean-room UI so menus, t
   - `medium` (default): `80px`
   - `large`: `96px`
 - **Tile outer box:** `width: calc(var(--bookmark-icon-size) + 40px)`, `height: calc(var(--bookmark-icon-size) + 60px)` (for `80px` icon -> `120px × 140px`).
-- **Tile radius:** `--theme-icon-border-radius` (default `5px`; rounded themes may use `12px`–`16px` or `50%`).
+- **Tile radius:** `--theme-icon-border-radius` (default `7px`; rounded themes may use `12px`–`16px` or `50%`).
 - **Tile shadow:** `filter: var(--theme-icon-filter)` (default `drop-shadow(3px 3px 3px rgba(24, 34, 66, 0.1))`).
 - **Default layout gaps:** `maxColumns: 9`, `columnGap: 46px`, `rowGap: 16px`.
-- **Single bookmark badge:** colored tile background + centered circular light disc (~55% of tile width) containing favicon, or clean text badge of domain stem when no favicon is available.
-- **Folder preview (`3x3`):** translucent rounded square (`rgba(255, 255, 255, 0.85)` by default) with `6px` inner padding and `3x3` grid of mini favicons / nested folder icons (`#e91e63`).
+- **Single bookmark badge:** tile tone chosen from the favicon by pixel area (`pickTileStyle` in `src/shared/color.ts`):
+  - `color`: dominant hue by area (small accents never win) + centered circular light disc (~55% of tile width) containing the favicon;
+  - `dark`: graphite `#0e0e0e`–`#1a1a1a` matched to the icon's own black, bare favicon at 50%;
+  - `light`: `#ffffff` with a `1px` inset hairline, bare favicon at 50%;
+  - clean text badge of the domain stem when no favicon is available.
+- **Folder preview (`3x3`):** translucent rounded square (`rgba(255, 255, 255, 0.85)` by default) with `6px` inner padding and `3x3` grid of mini favicons / nested folders drawn as a `--theme-icon-folder-background-color` disc (default `#e91e63`) with a white folder glyph at 54%.
 
 ## Top Navigation Bar
 
-- **Height:** `56px`, horizontal padding `25px`, centered inline-flex items (`height: 20px`, `line-height: 20px`), translucent background `var(--theme-overlay-color)`.
-- **Active vs inactive root tab:** active opacity `1`, inactive `0.7` (hover `1`).
+- **Height:** `56px`, horizontal padding `25px`, centered inline-flex items (`height: 20px`, `line-height: 20px`, `font-weight: 500`), translucent background `var(--theme-overlay-color)`, `text-shadow: var(--theme-text-shadow)`.
+- **Active vs inactive root tab:** active `font-weight: 600`, opacity `1`; inactive opacity `0.78` (hover `1`). The current breadcrumb is `600`. Root tabs reserve their bold width so switching does not shift the row.
 
 ## Bottom Dock
 
 - **Background:** `var(--theme-dock-background-color)` (default `rgba(34, 44, 63, 0.12)`), subtle top shadow `0 0 4px 4px rgba(0, 0, 0, 0.03)`.
-- **Behavior:** compact horizontal row of tiles from configured dock folder; double-click on dock opens folder.
+- **Behavior:** centered horizontal row of tiles from configured dock folder, spaced by the grid's `columnGap` so dock and grid share one rhythm; double-click on dock opens folder.
 
 ## Context Menu
 

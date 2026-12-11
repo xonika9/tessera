@@ -6,6 +6,14 @@ describe("TesseraConfigSchema", () => {
     expect(DEFAULT_CONFIG.layout.maxColumns).toBe(9);
     expect(DEFAULT_CONFIG.icons.folderGrid).toBe("3x3");
     expect(DEFAULT_CONFIG.dock.enabled).toBe(true);
+    expect(DEFAULT_CONFIG.icons.fetchMissingOnline).toBe(true);
+  });
+
+  it("enables the online favicon fallback for configs saved before it existed", () => {
+    const legacy = TesseraConfigSchema.parse({ icons: { size: "small", folderGrid: "2x2" } });
+    expect(legacy.icons.fetchMissingOnline).toBe(true);
+    const off = TesseraConfigSchema.parse({ icons: { fetchMissingOnline: false } });
+    expect(off.icons.fetchMissingOnline).toBe(false);
   });
 
   it("round-trips a backup payload", () => {

@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
+import { useConfigStore } from "#app/newtab/state/config-store";
 import { getPlatform } from "#app/platform/index";
-import { fallbackColorForHost, normalizeTileColor, pickDominantColor } from "#app/shared/color";
+import { fallbackColorForHost, pickTileStyle, type TileTone } from "#app/shared/color";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
-import { getHostKey } from "#app/shared/url";
+import { getHostKey, getPublicHost } from "#app/shared/url";
 
 /** Tile appearance derived from a bookmark's favicon; cached per host in IndexedDB. */
 export interface FaviconVisual {
   color: string;
+  /** `color` → favicon on a light disc; `dark`/`light` → bare favicon on a graphite/white tile. */
+  tone: TileTone;
   /** `null` when the site has no favicon → render the domain text badge instead. */
   faviconUrl: string | null;
 }
@@ -15,10 +18,17 @@ export interface FaviconVisual {
 interface CachedVisual {
   v: number;
   color: string;
+  tone: TileTone;
   hasFavicon: boolean;
+  /** Favicon downloaded by the online fallback (`data:` URL), kept so the network is hit once. */
+  remoteFavicon?: string;
+  /** The online fallback already ran for this host (found or not). */
+  onlineTried: boolean;
 }
 
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
+/** Parallel downloads from the online favicon service. */
+const REMOTE_CONCURRENCY = 4;
 const FAVICON_SIZE = 64;
 const SAMPLE_SIZE = 32;
 /** Unresolvable host: whatever the browser returns for it is its generic placeholder icon. */
@@ -27,14 +37,53 @@ const MISSING_FAVICON_PROBE = "https://tessera-missing-favicon.invalid/";
 const memory = new Map<string, FaviconVisual>();
 const pending = new Map<string, Promise<FaviconVisual>>();
 /** Bumped per host by `refreshFaviconVisual` so mounted tiles re-resolve. */
-const faviconRevision = create<{ byHost: Record<string, number>; bump(host: string): void }>(
-  (set) => ({
-    byHost: {},
-    bump: (host) => set((s) => ({ byHost: { ...s.byHost, [host]: (s.byHost[host] ?? 0) + 1 } })),
-  }),
-);
+const faviconRevision = create<{
+  all: number;
+  byHost: Record<string, number>;
+  bump(host: string): void;
+  bumpAll(): void;
+}>((set) => ({
+  all: 0,
+  byHost: {},
+  bump: (host) => set((s) => ({ byHost: { ...s.byHost, [host]: (s.byHost[host] ?? 0) + 1 } })),
+  bumpAll: () => set((s) => ({ all: s.all + 1 })),
+}));
 
 let missingSignature: Promise<Uint8ClampedArray | null> | null = null;
+let onlineFallback = true;
+
+/** Follows the "Fetch missing favicons online" setting; re-resolves tiles when it changes. */
+export function setOnlineFaviconFallback(enabled: boolean): void {
+  if (enabled === onlineFallback) return;
+  onlineFallback = enabled;
+  memory.clear();
+  pending.clear();
+  faviconRevision.getState().bumpAll();
+}
+
+/** Keeps the online fallback in step with the config; subscribe before the config loads. */
+export function startFaviconConfigSync(): () => void {
+  const apply = () =>
+    setOnlineFaviconFallback(useConfigStore.getState().config.icons.fetchMissingOnline);
+  apply();
+  return useConfigStore.subscribe(apply);
+}
+
+let activeDownloads = 0;
+const downloadQueue: (() => void)[] = [];
+
+async function fetchRemoteLimited(host: string): Promise<string | null> {
+  if (activeDownloads >= REMOTE_CONCURRENCY) {
+    await new Promise<void>((resume) => downloadQueue.push(resume));
+  }
+  activeDownloads += 1;
+  try {
+    return await getPlatform().favicon.fetchRemoteFavicon(host);
+  } finally {
+    activeDownloads -= 1;
+    downloadQueue.shift()?.();
+  }
+}
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -76,38 +125,61 @@ function isSameImage(a: Uint8ClampedArray, b: Uint8ClampedArray): boolean {
   return diff / a.length < 6;
 }
 
+/** Tile style for a loaded favicon, or `null` when it is the browser's generic placeholder. */
+async function styleFor(src: string, checkPlaceholder: boolean): Promise<FaviconVisual | null> {
+  const img = await loadImage(src);
+  if (checkPlaceholder) {
+    const placeholder = await getMissingSignature();
+    if (placeholder && isSameImage(samplePixels(img, 16), placeholder)) return null;
+  }
+  const style = pickTileStyle(samplePixels(img, SAMPLE_SIZE));
+  return style ? { ...style, faviconUrl: src } : null;
+}
+
 async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
   const kv = getKeyValueStore();
   const cacheKey = `${KV_KEYS.faviconPrefix}${host}`;
   const faviconUrl = getPlatform().favicon.getFaviconUrl(pageUrl, FAVICON_SIZE) || null;
+  const publicHost = onlineFallback ? getPublicHost(pageUrl) : null;
+  const textTile: FaviconVisual = {
+    color: fallbackColorForHost(host),
+    tone: "color",
+    faviconUrl: null,
+  };
 
   const cached = await kv.get<CachedVisual>(cacheKey).catch(() => undefined);
-  if (cached?.v === CACHE_VERSION) {
-    return { color: cached.color, faviconUrl: cached.hasFavicon ? faviconUrl : null };
+  if (cached?.v === CACHE_VERSION && (cached.hasFavicon || cached.onlineTried || !publicHost)) {
+    if (!cached.hasFavicon) return textTile;
+    return {
+      color: cached.color,
+      tone: cached.tone,
+      faviconUrl: cached.remoteFavicon ?? faviconUrl,
+    };
   }
 
-  let visual: FaviconVisual = { color: fallbackColorForHost(host), faviconUrl: null };
+  let visual: FaviconVisual | null = null;
+  let remoteFavicon: string | undefined;
   if (faviconUrl) {
-    try {
-      const img = await loadImage(faviconUrl);
-      const placeholder = await getMissingSignature();
-      if (!placeholder || !isSameImage(samplePixels(img, 16), placeholder)) {
-        const dominant = pickDominantColor(samplePixels(img, SAMPLE_SIZE));
-        visual = {
-          color: dominant ? normalizeTileColor(dominant) : fallbackColorForHost(host),
-          faviconUrl,
-        };
-      }
-    } catch {
-      // Broken favicon → text badge with the deterministic fallback color.
+    visual = await styleFor(faviconUrl, true).catch(() => null);
+  }
+  if (!visual && publicHost) {
+    // The browser has no icon for this site (e.g. never visited in this profile): ask online once.
+    const remote = await fetchRemoteLimited(publicHost).catch(() => null);
+    if (remote) {
+      visual = await styleFor(remote, false).catch(() => null);
+      if (visual) remoteFavicon = remote;
     }
   }
+  visual ??= textTile;
 
   await kv
     .set<CachedVisual>(cacheKey, {
       v: CACHE_VERSION,
       color: visual.color,
+      tone: visual.tone,
       hasFavicon: visual.faviconUrl !== null,
+      remoteFavicon,
+      onlineTried: publicHost !== null,
     })
     .catch(() => undefined);
   return visual;
@@ -132,7 +204,7 @@ export function resolveFaviconVisual(pageUrl: string): Promise<FaviconVisual> {
 /** Returns the cached visual synchronously when known, otherwise `null` until resolved. */
 export function useFaviconVisual(pageUrl: string): FaviconVisual | null {
   const host = getHostKey(pageUrl);
-  const revision = faviconRevision((s) => s.byHost[host] ?? 0);
+  const revision = faviconRevision((s) => `${s.all}:${s.byHost[host] ?? 0}`);
   const [visual, setVisual] = useState<FaviconVisual | null>(() => memory.get(host) ?? null);
 
   useEffect(() => {

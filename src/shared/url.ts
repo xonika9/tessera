@@ -41,3 +41,38 @@ export function normalizeUrl(raw: string): string | null {
     return null;
   }
 }
+
+const PRIVATE_SUFFIXES = [
+  ".localhost",
+  ".local",
+  ".internal",
+  ".intranet",
+  ".lan",
+  ".home",
+  ".corp",
+  ".home.arpa",
+];
+
+/**
+ * Hostname of an `http(s)` URL that may be sent to a third-party favicon service,
+ * or `null` for anything local or private: `localhost`, single-label hosts,
+ * private-use suffixes (`*.local`, `*.internal`, …), IP literals (`127.*`,
+ * `10.*`, `192.168.*`, `172.16–31.*`, IPv6, …), and non-web schemes
+ * (`chrome://`, `file://`, `about:`).
+ */
+export function getPublicHost(rawUrl: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.username || url.password) return null;
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (!host.includes(".")) return null;
+  // Any IP literal (IPv4 or bracketed IPv6) stays local; public IPs rarely have favicons worth fetching.
+  if (host.startsWith("[") || /^[\d.]+$/.test(host)) return null;
+  if (PRIVATE_SUFFIXES.some((suffix) => host.endsWith(suffix))) return null;
+  return host;
+}

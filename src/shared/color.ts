@@ -95,51 +95,125 @@ export function readableTextColor(backgroundHex: string): "#ffffff" | "#202124" 
   return white >= dark ? "#ffffff" : "#202124";
 }
 
+type PixelClass = "dark" | "light" | "grey" | "vivid";
+
+function classifyPixel(r: number, g: number, b: number): { kind: PixelClass; hsl: Hsl } {
+  const hsl = rgbToHsl({ r, g, b });
+  // Perceived lightness so saturated darks (navy) still count as colored.
+  const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  if (luma < 0.12 || (hsl.s < 0.2 && luma < 0.2)) return { kind: "dark", hsl };
+  if (luma > 0.88) return { kind: "light", hsl };
+  if (hsl.s < 0.16 || hsl.l > 0.95) return { kind: "grey", hsl };
+  return { kind: "vivid", hsl };
+}
+
 /**
- * Picks a representative color from RGBA pixel data. Colors are bucketed and
- * scored by frequency weighted towards saturation, so a small accent beats a
- * large neutral backdrop; near-white/near-black pixels count only when nothing
- * else is present. Returns `null` when the image has no opaque pixels.
+ * Dominant chromatic color by **area**: vivid pixels are grouped into 24 hue
+ * sectors (×3 lightness bands) and the largest group wins, so a small red dot
+ * cannot outvote a large blue field. Falls back to the average neutral when
+ * the image has no colored pixels; `null` when nothing is opaque.
  */
 export function pickDominantColor(data: ArrayLike<number>): string | null {
-  type Bucket = { count: number; r: number; g: number; b: number; score: number };
+  type Bucket = { count: number; r: number; g: number; b: number };
   const vivid = new Map<number, Bucket>();
-  const neutral = new Map<number, Bucket>();
+  const neutral: Bucket = { count: 0, r: 0, g: 0, b: 0 };
 
   for (let i = 0; i + 3 < data.length; i += 4) {
-    const a = data[i + 3] ?? 0;
-    if (a < 128) continue;
+    if ((data[i + 3] ?? 0) < 128) continue;
     const r = data[i] ?? 0;
     const g = data[i + 1] ?? 0;
     const b = data[i + 2] ?? 0;
-    const { s, l } = rgbToHsl({ r, g, b });
-    const isNeutral = l > 0.94 || l < 0.06 || s < 0.12;
-    const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
-    const target = isNeutral ? neutral : vivid;
-    const bucket = target.get(key) ?? { count: 0, r: 0, g: 0, b: 0, score: 0 };
+    const { kind, hsl } = classifyPixel(r, g, b);
+    const bucket =
+      kind === "vivid"
+        ? (() => {
+            const key = Math.floor(hsl.h / 15) * 3 + Math.min(2, Math.floor(hsl.l * 3));
+            const found = vivid.get(key) ?? { count: 0, r: 0, g: 0, b: 0 };
+            vivid.set(key, found);
+            return found;
+          })()
+        : neutral;
     bucket.count += 1;
     bucket.r += r;
     bucket.g += g;
     bucket.b += b;
-    bucket.score += isNeutral ? 1 : 0.4 + s;
-    target.set(key, bucket);
   }
 
-  const best = (map: Map<number, Bucket>) => {
-    let winner: Bucket | null = null;
-    for (const bucket of map.values()) {
-      if (!winner || bucket.score > winner.score) winner = bucket;
-    }
-    return winner;
-  };
-
-  const winner = best(vivid) ?? best(neutral);
+  let winner: Bucket | null = null;
+  for (const bucket of vivid.values()) {
+    if (!winner || bucket.count > winner.count) winner = bucket;
+  }
+  winner ??= neutral.count > 0 ? neutral : null;
   if (!winner) return null;
   return rgbToHex({
     r: winner.r / winner.count,
     g: winner.g / winner.count,
     b: winner.b / winner.count,
   });
+}
+
+/**
+ * How a bookmark tile presents its favicon:
+ * - `color`: tile painted with the favicon's dominant color, favicon on a light disc;
+ * - `dark`: graphite tile for icons that are mostly black (dark app-style squares);
+ * - `light`: clean white tile for white/light square icons and dark monochrome
+ *   logos on a transparent or white background.
+ * `dark` and `light` tiles show the favicon without the disc.
+ */
+export type TileTone = "color" | "dark" | "light";
+
+export interface TileStyle {
+  tone: TileTone;
+  color: string;
+}
+
+/** Graphite range for `dark` tiles: the icon's own black is matched so its edges blend in. */
+export const DARK_TILE_RANGE = [0x0e, 0x1a] as const;
+export const LIGHT_TILE_COLOR = "#ffffff";
+
+/** Share of opaque pixels that must be colored before the favicon's color paints the tile. */
+const MIN_VIVID_SHARE = 0.22;
+
+/**
+ * Chooses the tile background for a favicon from its RGBA pixels by area:
+ * colored icons get their dominant hue, mostly-black icons a graphite tile,
+ * light or dark-monochrome icons a white tile. `null` when nothing is opaque.
+ */
+export function pickTileStyle(data: ArrayLike<number>): TileStyle | null {
+  const counts = { dark: 0, light: 0, grey: 0, vivid: 0 };
+  let total = 0;
+  let darkSum = 0;
+  for (let i = 0; i + 3 < data.length; i += 4) {
+    total += 1;
+    if ((data[i + 3] ?? 0) < 128) continue;
+    const r = data[i] ?? 0;
+    const g = data[i + 1] ?? 0;
+    const b = data[i + 2] ?? 0;
+    const { kind } = classifyPixel(r, g, b);
+    counts[kind] += 1;
+    if (kind === "dark") darkSum += (r + g + b) / 3;
+  }
+  const opaque = counts.dark + counts.light + counts.grey + counts.vivid;
+  if (opaque === 0) return null;
+
+  if (counts.vivid / opaque >= MIN_VIVID_SHARE) {
+    const dominant = pickDominantColor(data);
+    if (dominant) return { tone: "color", color: normalizeTileColor(dominant) };
+  }
+
+  const coverage = opaque / Math.max(total, 1);
+  const darkShare = counts.dark / opaque;
+  // A dark field that fills most of the icon square (dark app icons) → graphite tile;
+  // a dark glyph on a transparent/white backdrop reads best on white.
+  if (darkShare >= 0.5 && coverage >= 0.7) {
+    const level = Math.round(clamp(darkSum / counts.dark, DARK_TILE_RANGE[0], DARK_TILE_RANGE[1]));
+    return { tone: "dark", color: rgbToHex({ r: level, g: level, b: level }) };
+  }
+  if (counts.grey > counts.dark + counts.light) {
+    const grey = pickDominantColor(data);
+    if (grey) return { tone: "color", color: normalizeTileColor(grey) };
+  }
+  return { tone: "light", color: LIGHT_TILE_COLOR };
 }
 
 /**
@@ -183,4 +257,43 @@ export function hashString(value: string): number {
 export function fallbackColorForHost(host: string): string {
   const palette = FALLBACK_TILE_COLORS;
   return palette[hashString(host) % palette.length] as string;
+}
+
+/** Mean color of the opaque pixels in RGBA data, or `null` when nothing is opaque. */
+export function averageColor(data: ArrayLike<number>): string | null {
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let count = 0;
+  for (let i = 0; i + 3 < data.length; i += 4) {
+    if ((data[i + 3] ?? 0) < 128) continue;
+    r += data[i] ?? 0;
+    g += data[i + 1] ?? 0;
+    b += data[i + 2] ?? 0;
+    count += 1;
+  }
+  return count === 0 ? null : rgbToHex({ r: r / count, g: g / count, b: b / count });
+}
+
+export type BlendMode = "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten";
+
+/** Approximates a `mix-blend-mode` color layer at `opacity` over a flat `base` color. */
+export function blendColors(base: string, top: string, mode: BlendMode, opacity: number): string {
+  const a = hexToRgb(base);
+  const b = hexToRgb(top);
+  if (!a || !b) return base;
+  const channel = (x: number, y: number) => {
+    const cb = x / 255;
+    const cs = y / 255;
+    let mixed: number;
+    if (mode === "multiply") mixed = cb * cs;
+    else if (mode === "screen") mixed = cb + cs - cb * cs;
+    else if (mode === "darken") mixed = Math.min(cb, cs);
+    else if (mode === "lighten") mixed = Math.max(cb, cs);
+    else if (mode === "overlay") mixed = cb <= 0.5 ? 2 * cb * cs : 1 - 2 * (1 - cb) * (1 - cs);
+    else mixed = cs;
+    const o = clamp(opacity, 0, 1);
+    return (cb * (1 - o) + mixed * o) * 255;
+  };
+  return rgbToHex({ r: channel(a.r, b.r), g: channel(a.g, b.g), b: channel(a.b, b.b) });
 }

@@ -44,6 +44,28 @@ describe("resolveRootVars", () => {
     );
     expect(vars["--theme-text-color"]).toBe("#202124");
   });
+
+  it("switches text to dark on a light uploaded wallpaper, unless a filter darkens it", () => {
+    const light = TesseraConfigSchema.parse({ theme: { backgroundSource: "file" } });
+    const lightVars = resolveRootVars(light, { wallpaperColor: "#f3eee6" });
+    expect(lightVars["--theme-text-color"]).toBe("#202124");
+    expect(lightVars["--theme-text-shadow"]).toContain("255, 255, 255");
+
+    const filtered = TesseraConfigSchema.parse({
+      theme: {
+        backgroundSource: "file",
+        filterActive: true,
+        filterColor: "#000000",
+        filterOpacity: 0.7,
+        filterBlendMode: "normal",
+      },
+    });
+    expect(resolveRootVars(filtered, { wallpaperColor: "#f3eee6" })["--theme-text-color"]).toBe(
+      "#ffffff",
+    );
+    // Not analyzed yet → the theme's own text color.
+    expect(resolveRootVars(light)["--theme-text-color"]).toBe("#ffffff");
+  });
 });
 
 describe("parseStoredConfig", () => {

@@ -8,6 +8,7 @@ import { DragGhost, Marquee } from "#app/newtab/components/Overlays";
 import { SearchOverlay } from "#app/newtab/components/SearchOverlay";
 import { TopBar } from "#app/newtab/components/TopBar";
 import { DialogHost } from "#app/newtab/dialogs/DialogHost";
+import { startFaviconConfigSync } from "#app/newtab/favicon/favicon-visual";
 import { useDocumentLanguage } from "#app/newtab/i18n";
 import { beginMarquee, openContextMenu } from "#app/newtab/interaction";
 import { SettingsWindow } from "#app/newtab/settings/SettingsWindow";
@@ -61,9 +62,11 @@ export function App() {
   useDocumentLanguage();
 
   useEffect(() => {
+    const stopFavicons = startFaviconConfigSync();
     const stopConfig = startConfigSync();
     const stopBookmarks = startBookmarksSync();
     return () => {
+      stopFavicons();
       stopConfig();
       stopBookmarks();
     };

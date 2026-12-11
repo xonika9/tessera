@@ -25,5 +25,10 @@
     "type": "module"
   },
   "permissions": ["bookmarks", "storage", "unlimitedStorage", "favicon", "tabs"],
+  "host_permissions": [
+    "https://www.google.com/s2/favicons*",
+    "https://*.gstatic.com/faviconV2*",
+    "https://icons.duckduckgo.com/ip3/*"
+  ],
   "default_locale": "en"
 }

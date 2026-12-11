@@ -7,7 +7,7 @@
 ## Hard Constraints
 
 - **Clean-room implementation:** All source code, icons (`lucide-react` + original SVG/PNG assets), and theme definitions are authored from scratch under the MIT license. Do not copy code, SVGs, or wallpapers from proprietary extensions.
-- **No external backend:** All bookmarks live in native `chrome.bookmarks` (so browser sync works automatically). Settings live in `chrome.storage.local`; large binary assets (custom wallpaper, custom tile icons, favicon color cache) live in `IndexedDB`.
+- **No external backend:** All bookmarks live in native `chrome.bookmarks` (so browser sync works automatically). Settings live in `chrome.storage.local`; large binary assets (custom wallpaper, custom tile icons, favicon color cache) live in `IndexedDB`. The only network use is the optional online favicon fallback (on by default, toggle in Settings → Icons): for a public host the browser has no icon for, Tessera asks Google's favicon service, then DuckDuckGo's, once and caches the image in `IndexedDB`. Only the hostname is sent, never for local or private addresses (`localhost`, `*.local`, `*.internal`, IP literals such as `127.*`, `10.*`, `192.168.*`, `172.16–31.*`, single-label hosts, `chrome://`, `file://`). These services are the only `host_permissions`.
 - **Visual fidelity to agreed tokens:** Follow [`docs/DESIGN_TOKENS.md`](DESIGN_TOKENS.md) for tile proportions, border radii, shadows, context menu geometry, and settings dialog structure.
 - **Autonomous verification:** Every UI milestone must be verified via `bun run verify`, `bun run test:e2e`, and visual screenshot inspection (`bun run visual` -> `.artifacts/`).
 
@@ -21,8 +21,8 @@
   - Search button (`🔍`) opening instant bookmark search.
 - **Bookmark Grid:**
   - Centered responsive grid controlled by `Layout` settings (`maxColumns`, `columnGap`, `rowGap`).
-  - **Bookmark tiles:** colored rounded square with centered circular favicon badge (via MV3 `/_favicon/` + dominant-color extraction + `IndexedDB` cache), or clean domain-text tile when no favicon exists; 2-line centered label underneath with ellipsis.
-  - **Folder tiles:** configurable `3x3` (or `2x2`) mini-grid preview of child favicons and nested folder icons on a translucent background (`folderBackgroundColor` + `folderBackgroundOpacity`), or plain folder icon when preview is disabled.
+  - **Bookmark tiles:** rounded square styled from the favicon (via MV3 `/_favicon/`, online fallback, area-based color analysis + `IndexedDB` cache): a colored tile in the icon's dominant color by area with a centered circular favicon badge; a graphite tile (`#0e0e0e`–`#1a1a1a`) with the bare favicon for mostly-black icons; a clean white tile with the bare favicon for light square icons and dark monochrome logos on a transparent/white backdrop. Clean domain-text tile when no favicon exists; 2-line centered label underneath with ellipsis.
+  - **Folder tiles:** configurable `3x3` (or `2x2`) mini-grid preview of child favicons and nested folders (folder-colored disc with a white folder glyph) on a translucent background (`folderBackgroundColor` + `folderBackgroundOpacity`), or plain folder icon when preview is disabled.
   - **Interactions:** click to open, `Cmd/Ctrl+Click` or middle-click to open in background tab, `Esc` to go up/close overlays, multi-select (`Shift+Click` toggles a tile, or marquee; `Shift`+marquee extends), drag-and-drop to reorder tiles and drop tiles _into_ folders.
 - **Bottom Dock (optional):**
   - Bound to a chosen bookmark folder (`dock.folderId`), optional double-click on dock background to open that folder, background from theme or custom color + opacity.

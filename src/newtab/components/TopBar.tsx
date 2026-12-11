@@ -26,6 +26,7 @@ export function TopBar() {
             type="button"
             className="topbar-item topbar-root"
             aria-current={root.id === path[0] ? "page" : undefined}
+            data-label={root.title}
             data-drop-folder={root.id}
             onClick={() => openRoot(root.id)}
           >

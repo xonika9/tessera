@@ -29,6 +29,8 @@ export const TesseraConfigSchema = z.object({
       folderGrid: z.enum(["2x2", "3x3"]).default("3x3"),
       folderBackgroundColor: z.string().default("#ffffff"),
       folderBackgroundOpacity: z.number().min(0).max(1).default(0.85),
+      /** Ask a public favicon service for sites the browser has no icon for (public hosts only). */
+      fetchMissingOnline: z.boolean().default(true),
     })
     .default({
       size: "medium",
@@ -36,6 +38,7 @@ export const TesseraConfigSchema = z.object({
       folderGrid: "3x3",
       folderBackgroundColor: "#ffffff",
       folderBackgroundOpacity: 0.85,
+      fetchMissingOnline: true,
     }),
   dock: z
     .object({
