@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+:root {
+  --theme-background-color: #5f6368;
+  --theme-text-color: #ffffff;
+  --theme-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --theme-icon-border-radius: 5px;
+  --theme-icon-filter: drop-shadow(3px 3px 3px rgba(24, 34, 66, 0.1));
+  --theme-overlay-color: rgba(255, 255, 255, 0.06);
+  --theme-overlay-color-hover: rgba(255, 255, 255, 0.12);
+  --theme-dock-background-color: rgba(34, 44, 63, 0.12);
+  --theme-dock-box-shadow: 0 0 4px 4px rgba(0, 0, 0, 0.03);
+  --theme-icon-folder-color: #ffffff;
+  --theme-icon-folder-background-color: #e91e63;
+  --bookmark-icon-size: 80px;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+body {
+  background-color: var(--theme-background-color);
+  color: var(--theme-text-color);
+}

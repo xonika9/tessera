@@ -1,0 +1,102 @@
+import { z } from "zod";
+
+export const IconSizeSchema = z.enum(["small", "medium", "large"]);
+
+export const BackgroundSourceSchema = z.enum(["theme", "file", "color"]);
+
+export const BlendModeSchema = z.enum([
+  "normal",
+  "multiply",
+  "screen",
+  "overlay",
+  "darken",
+  "lighten",
+]);
+
+export const TesseraConfigSchema = z.object({
+  version: z.literal(1).default(1),
+  layout: z
+    .object({
+      maxColumns: z.number().int().min(3).max(16).default(9),
+      columnGap: z.number().int().min(0).max(120).default(46),
+      rowGap: z.number().int().min(0).max(120).default(16),
+    })
+    .default({ maxColumns: 9, columnGap: 46, rowGap: 16 }),
+  icons: z
+    .object({
+      size: IconSizeSchema.default("medium"),
+      previewFolderContents: z.boolean().default(true),
+      folderGrid: z.enum(["2x2", "3x3"]).default("3x3"),
+      folderBackgroundColor: z.string().default("#ffffff"),
+      folderBackgroundOpacity: z.number().min(0).max(1).default(0.85),
+    })
+    .default({
+      size: "medium",
+      previewFolderContents: true,
+      folderGrid: "3x3",
+      folderBackgroundColor: "#ffffff",
+      folderBackgroundOpacity: 0.85,
+    }),
+  dock: z
+    .object({
+      enabled: z.boolean().default(true),
+      folderId: z.string().default("2"),
+      doubleClickOpensFolder: z.boolean().default(true),
+      backgroundSource: z.enum(["theme", "color"]).default("theme"),
+      backgroundColor: z.string().default("#222c3f"),
+      backgroundOpacity: z.number().min(0).max(1).default(0.25),
+    })
+    .default({
+      enabled: true,
+      folderId: "2",
+      doubleClickOpensFolder: true,
+      backgroundSource: "theme",
+      backgroundColor: "#222c3f",
+      backgroundOpacity: 0.25,
+    }),
+  theme: z
+    .object({
+      id: z.string().default("default-dark"),
+      backgroundSource: BackgroundSourceSchema.default("theme"),
+      backgroundColor: z.string().default("#5f6368"),
+      backgroundFileName: z.string().nullable().default(null),
+      filterActive: z.boolean().default(false),
+      filterColor: z.string().default("#000000"),
+      filterOpacity: z.number().min(0).max(1).default(0.25),
+      filterBlendMode: BlendModeSchema.default("normal"),
+    })
+    .default({
+      id: "default-dark",
+      backgroundSource: "theme",
+      backgroundColor: "#5f6368",
+      backgroundFileName: null,
+      filterActive: false,
+      filterColor: "#000000",
+      filterOpacity: 0.25,
+      filterBlendMode: "normal",
+    }),
+  search: z
+    .object({
+      enabled: z.boolean().default(true),
+      openInNewTab: z.boolean().default(false),
+    })
+    .default({ enabled: true, openInNewTab: false }),
+});
+
+export type TesseraConfig = z.infer<typeof TesseraConfigSchema>;
+
+export const BackupPayloadSchema = z.object({
+  app: z.literal("tessera"),
+  exportedAt: z.string(),
+  config: TesseraConfigSchema,
+  backgroundDataUrl: z.string().nullable().optional(),
+  customIcons: z.record(z.string(), z.string()).optional(),
+});
+
+export type BackupPayload = z.infer<typeof BackupPayloadSchema>;
+
+export const DEFAULT_CONFIG: TesseraConfig = TesseraConfigSchema.parse({});
+
+export function parseBackupJson(raw: string): BackupPayload {
+  return BackupPayloadSchema.parse(JSON.parse(raw));
+}

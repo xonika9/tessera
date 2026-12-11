@@ -1,0 +1,27 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run verify
+      - name: Package Chrome Web Store zip
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          cd dist && zip -r "../tessera-${TAG}-mv3.zip" .
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: tessera-*-mv3.zip
+          generate_release_notes: true
