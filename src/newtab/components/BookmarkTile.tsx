@@ -1,4 +1,6 @@
 import type { CSSProperties } from "react";
+import { useTileInteraction } from "#app/newtab/components/tile-interaction";
+import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
 import { useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
 import { openBookmark } from "#app/newtab/open-bookmark";
 import type { BookmarkNode } from "#app/platform/types";
@@ -16,23 +18,60 @@ function stemFontSize(stem: string, iconSize: number): number {
   return Math.round(Math.max(iconSize * 0.14, Math.min(iconSize * 0.24, fit)));
 }
 
-export function BookmarkTile({ node, iconSize, variant = "grid" }: BookmarkTileProps) {
+/** Tile artwork: custom image, favicon badge on the dominant color, or domain text. */
+export function BookmarkIcon({
+  node,
+  iconSize,
+}: {
+  node: BookmarkNode & { url: string };
+  iconSize: number;
+}) {
   const visual = useFaviconVisual(node.url);
+  const custom = useCustomIcon(node.id);
   const stem = getDomainStem(node.url);
-  const label = node.title.trim() || stem;
-  const iconStyle: CSSProperties = { backgroundColor: visual?.color ?? "var(--tile-placeholder)" };
+
+  if (custom) {
+    return (
+      <span className="tile-icon tile-icon--custom" data-state="ready">
+        <img className="custom-icon-img" src={custom} alt="" draggable={false} />
+      </span>
+    );
+  }
+  const style: CSSProperties = { backgroundColor: visual?.color ?? "var(--tile-placeholder)" };
+  return (
+    <span className="tile-icon" style={style} data-state={visual ? "ready" : "loading"}>
+      {visual?.faviconUrl ? (
+        <span className="tile-badge">
+          <img className="tile-favicon" src={visual.faviconUrl} alt="" draggable={false} />
+        </span>
+      ) : visual ? (
+        <span className="tile-stem" style={{ fontSize: stemFontSize(stem, iconSize) }}>
+          {stem}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+export function BookmarkTile({ node, iconSize, variant = "grid" }: BookmarkTileProps) {
+  const interaction = useTileInteraction(node);
+  const label = node.title.trim() || getDomainStem(node.url);
 
   return (
     <a
-      className={`tile tile--${variant}`}
+      className={`tile tile--${variant} ${interaction.className}`}
       href={node.url}
       draggable={false}
       title={node.title ? `${node.title}\n${node.url}` : node.url}
+      data-selected={interaction.selected || undefined}
       data-testid="bookmark-tile"
       data-kind="bookmark"
       data-node-id={node.id}
-      data-state={visual ? "ready" : "loading"}
-      onClick={(event) => openBookmark(node.url, event)}
+      onPointerDown={interaction.onPointerDown}
+      onClick={(event) => {
+        if (interaction.handleClick(event)) return;
+        openBookmark(node.url, event);
+      }}
       onAuxClick={(event) => {
         if (event.button === 1) openBookmark(node.url, event);
       }}
@@ -41,17 +80,7 @@ export function BookmarkTile({ node, iconSize, variant = "grid" }: BookmarkTileP
         if (event.button === 1) event.preventDefault();
       }}
     >
-      <span className="tile-icon" style={iconStyle}>
-        {visual?.faviconUrl ? (
-          <span className="tile-badge">
-            <img className="tile-favicon" src={visual.faviconUrl} alt="" draggable={false} />
-          </span>
-        ) : visual ? (
-          <span className="tile-stem" style={{ fontSize: stemFontSize(stem, iconSize) }}>
-            {stem}
-          </span>
-        ) : null}
-      </span>
+      <BookmarkIcon node={node} iconSize={iconSize} />
       <span className="tile-label">{label}</span>
     </a>
   );

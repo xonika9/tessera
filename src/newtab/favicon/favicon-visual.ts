@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { create } from "zustand";
 import { getPlatform } from "#app/platform/index";
 import { fallbackColorForHost, normalizeTileColor, pickDominantColor } from "#app/shared/color";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
@@ -25,6 +26,14 @@ const MISSING_FAVICON_PROBE = "https://tessera-missing-favicon.invalid/";
 
 const memory = new Map<string, FaviconVisual>();
 const pending = new Map<string, Promise<FaviconVisual>>();
+/** Bumped per host by `refreshFaviconVisual` so mounted tiles re-resolve. */
+const faviconRevision = create<{ byHost: Record<string, number>; bump(host: string): void }>(
+  (set) => ({
+    byHost: {},
+    bump: (host) => set((s) => ({ byHost: { ...s.byHost, [host]: (s.byHost[host] ?? 0) + 1 } })),
+  }),
+);
+
 let missingSignature: Promise<Uint8ClampedArray | null> | null = null;
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -123,6 +132,7 @@ export function resolveFaviconVisual(pageUrl: string): Promise<FaviconVisual> {
 /** Returns the cached visual synchronously when known, otherwise `null` until resolved. */
 export function useFaviconVisual(pageUrl: string): FaviconVisual | null {
   const host = getHostKey(pageUrl);
+  const revision = faviconRevision((s) => s.byHost[host] ?? 0);
   const [visual, setVisual] = useState<FaviconVisual | null>(() => memory.get(host) ?? null);
 
   useEffect(() => {
@@ -139,7 +149,8 @@ export function useFaviconVisual(pageUrl: string): FaviconVisual | null {
     return () => {
       alive = false;
     };
-  }, [host, pageUrl]);
+    // `revision` re-runs the lookup after `refreshFaviconVisual`.
+  }, [host, pageUrl, revision]);
 
   return visual;
 }
@@ -150,4 +161,15 @@ export async function clearFaviconCache(): Promise<void> {
   pending.clear();
   missingSignature = null;
   await getKeyValueStore().deleteByPrefix(KV_KEYS.faviconPrefix);
+}
+
+/** Forgets the cached color/favicon of one host so it is analyzed again ("Refresh favicon"). */
+export async function refreshFaviconVisual(pageUrl: string): Promise<void> {
+  const host = getHostKey(pageUrl);
+  memory.delete(host);
+  pending.delete(host);
+  await getKeyValueStore()
+    .delete(`${KV_KEYS.faviconPrefix}${host}`)
+    .catch(() => undefined);
+  faviconRevision.getState().bump(host);
 }

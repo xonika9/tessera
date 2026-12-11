@@ -28,3 +28,16 @@ export function getDomainStem(rawUrl: string): string {
   }
   return secondLevel;
 }
+
+/** Accepts `example.com` as `https://example.com`; keeps explicit schemes (`chrome://`, `file:`). */
+export function normalizeUrl(raw: string): string | null {
+  const value = raw.trim();
+  if (!value) return null;
+  const hasScheme =
+    /^[a-z][a-z\d+.-]*:\/\//i.test(value) || /^(mailto|about|data|javascript):/i.test(value);
+  try {
+    return new URL(hasScheme ? value : `https://${value}`).toString();
+  } catch {
+    return null;
+  }
+}

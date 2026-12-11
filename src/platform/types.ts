@@ -34,9 +34,13 @@ export interface FaviconAdapter {
   getFaviconUrl(pageUrl: string, size?: number): string;
 }
 
+export type OpenTarget = "current" | "background" | "tab" | "window" | "incognito";
+
 export interface TabsAdapter {
   /** Opens `url` in the current tab, or in a new inactive tab when `background` is set. */
   open(url: string, options?: { background?: boolean }): Promise<void>;
+  /** Opens several URLs: as inactive tabs, or together in one new (incognito) window. */
+  openMany(urls: string[], target: "tab" | "window" | "incognito"): Promise<void>;
 }
 
 export interface PlatformAdapters {

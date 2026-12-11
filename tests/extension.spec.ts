@@ -44,16 +44,14 @@ test("folder navigation with breadcrumbs and Escape", async () => {
   await expect(grid().getByTestId("bookmark-tile")).toHaveCount(20);
 });
 
-test("opens bookmarks in place, and in background on Ctrl/Cmd+click or middle click", async () => {
+test("opens bookmarks in place, and in a background tab on middle click", async () => {
   const github = grid().getByRole("link", { name: "GitHub" });
   await github.click();
-  await github.click({ modifiers: ["ControlOrMeta"] });
   await github.click({ button: "middle" });
   const opened = await page.evaluate(() => window.__tesseraOpenedTabs);
   expect(opened).toEqual([
-    { url: "https://github.com", background: false },
-    { url: "https://github.com", background: true },
-    { url: "https://github.com", background: true },
+    { url: "https://github.com", target: "current" },
+    { url: "https://github.com", target: "background" },
   ]);
 });
 

@@ -42,14 +42,91 @@ async function seedWallpaper(page: Page) {
   });
 }
 
+type Shoot = (page: Page, name: string, options?: { parkPointer?: boolean }) => Promise<void>;
+
+const tileByLabel = (page: Page, label: string) =>
+  page.getByTestId("main").locator('[data-testid="bookmark-tile"]', {
+    has: page.locator(".tile-label", { hasText: new RegExp(`^${label}$`) }),
+  });
+
+/** Context menus, dialogs, search, selection, and a drag in progress. */
+async function captureInteractions(page: Page, shoot: Shoot) {
+  const closeAll = async () => {
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+  };
+
+  await tileByLabel(page, "GitHub").click({ button: "right" });
+  await shoot(page, "newtab-menu-bookmark.png", { parkPointer: false });
+  await closeAll();
+
+  await tileByLabel(page, "Development").click({ button: "right" });
+  await shoot(page, "newtab-menu-folder.png", { parkPointer: false });
+  await closeAll();
+
+  await tileByLabel(page, "Figma").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Copy" }).click();
+  await page.getByTestId("main").click({ button: "right", position: { x: 1000, y: 560 } });
+  await shoot(page, "newtab-menu-empty.png", { parkPointer: false });
+  await closeAll();
+
+  await tileByLabel(page, "GitHub").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Edit…" }).click();
+  await shoot(page, "newtab-dialog-edit.png");
+  await closeAll();
+
+  await tileByLabel(page, "Development").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  await shoot(page, "newtab-dialog-delete.png");
+  await closeAll();
+
+  await tileByLabel(page, "Hacker News").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Icon…" }).click();
+  await shoot(page, "newtab-dialog-icon.png");
+  await closeAll();
+
+  await page.getByTestId("search-button").click();
+  await page.getByRole("combobox").fill("dev");
+  await page.keyboard.press("ArrowDown");
+  await waitForTiles(page);
+  await shoot(page, "newtab-search.png", { parkPointer: false });
+  await closeAll();
+
+  await tileByLabel(page, "GitHub").click({ modifiers: ["ControlOrMeta"] });
+  await tileByLabel(page, "Wikipedia").click({ modifiers: ["ControlOrMeta"] });
+  await tileByLabel(page, "Notion").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Cut" }).click();
+  await tileByLabel(page, "Figma").click({ modifiers: ["ControlOrMeta"] });
+  await tileByLabel(page, "Linear").click({ modifiers: ["ControlOrMeta"] });
+  await shoot(page, "newtab-selection.png");
+
+  const from = await tileByLabel(page, "Linear").locator(".tile-icon").boundingBox();
+  const into = await tileByLabel(page, "Reading list").locator(".tile-icon").boundingBox();
+  const beside = await tileByLabel(page, "Spotify").locator(".tile-icon").boundingBox();
+  if (!from || !into || !beside) throw new Error("tiles not visible");
+  await page.mouse.move(from.x + 40, from.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 60, from.y + 50, { steps: 4 });
+  await page.mouse.move(into.x + into.width / 2, into.y + into.height / 2, { steps: 10 });
+  await shoot(page, "newtab-drag-into.png", { parkPointer: false });
+  await page.mouse.move(beside.x - 10, beside.y + beside.height / 2, { steps: 10 });
+  await shoot(page, "newtab-drag-reorder.png", { parkPointer: false });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.reload();
+  await waitForTiles(page);
+}
+
 async function main() {
   mkdirSync(outDir, { recursive: true });
   const { context, extensionId } = await launchExtension();
   const saved: string[] = [];
-  const shoot = async (page: Page, name: string) => {
+  const shoot: Shoot = async (page, name, options) => {
     const path = resolve(outDir, name);
     // Park the pointer on an empty area so no tile keeps its hover background.
-    await page.mouse.move((page.viewportSize()?.width ?? 16) - 8, 64);
+    if (options?.parkPointer !== false) {
+      await page.mouse.move((page.viewportSize()?.width ?? 16) - 8, 64);
+    }
     await page.screenshot({ path, animations: "disabled" });
     saved.push(path);
   };
@@ -61,6 +138,9 @@ async function main() {
 
     // 1. Default config: Default Dark theme, medium icons, 3x3 previews, dock bound to Other Bookmarks.
     await shoot(page, "newtab.png");
+
+    // Stage 2 overlays on the default view.
+    await captureInteractions(page, shoot);
 
     // 2. Nested subfolder with breadcrumbs (Bookmarks Bar › Development › Frontend).
     const main = page.getByTestId("main");

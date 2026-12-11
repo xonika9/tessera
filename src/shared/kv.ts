@@ -83,4 +83,5 @@ export function getKeyValueStore(): KeyValueStore {
 export const KV_KEYS = {
   wallpaper: "wallpaper",
   faviconPrefix: "favicon:",
+  iconPrefix: "icon:",
 } as const;

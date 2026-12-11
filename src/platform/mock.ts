@@ -1,4 +1,4 @@
-import type { BookmarkNode, PlatformAdapters } from "#app/platform/types";
+import type { BookmarkNode, OpenTarget, PlatformAdapters } from "#app/platform/types";
 
 type FixtureNode = { title: string; url?: string; children?: FixtureNode[] };
 
@@ -161,10 +161,16 @@ function mockFaviconDataUrl(pageUrl: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+function logOpened(url: string, target: OpenTarget) {
+  window.__tesseraOpenedTabs ??= [];
+  window.__tesseraOpenedTabs.push({ url, target });
+  console.info(`[mock] open (${target}): ${url}`);
+}
+
 declare global {
   interface Window {
     /** Tabs "opened" by the mock platform, inspected by Playwright tests. */
-    __tesseraOpenedTabs?: { url: string; background: boolean }[];
+    __tesseraOpenedTabs?: { url: string; target: OpenTarget }[];
   }
 }
 
@@ -201,7 +207,15 @@ export function createMockPlatform(): PlatformAdapters {
     isExtension: false,
     bookmarks: {
       async getTree() {
-        return cloneTree(tree);
+        const renumber = (nodes: BookmarkNode[]) => {
+          nodes.forEach((node, i) => {
+            node.index = i;
+            if (node.children) renumber(node.children);
+          });
+        };
+        const copy = cloneTree(tree);
+        renumber(copy);
+        return copy;
       },
       async create(input) {
         const parent = findNode(tree, input.parentId ?? "1");
@@ -232,11 +246,17 @@ export function createMockPlatform(): PlatformAdapters {
         if (!node?.parentId) throw new Error(`Bookmark ${id} not found`);
         const oldParent = findNode(tree, node.parentId);
         const newParent = findNode(tree, destination.parentId ?? node.parentId);
-        if (oldParent?.children && newParent?.children) {
-          oldParent.children = oldParent.children.filter((c) => c.id !== id);
+        if (!newParent?.children) throw new Error("Invalid destination");
+        if (findNode([node], newParent.id)) throw new Error("Can't move a folder into itself");
+        if (oldParent?.children) {
+          // Same semantics as chrome.bookmarks.move: `index` counts positions
+          // in the destination list *before* the node is removed from it.
+          const oldIndex = oldParent.children.findIndex((c) => c.id === id);
+          let idx = destination.index ?? newParent.children.length;
+          if (oldParent === newParent && oldIndex < idx) idx -= 1;
+          oldParent.children.splice(oldIndex, 1);
           node.parentId = newParent.id;
-          const idx = destination.index ?? newParent.children.length;
-          newParent.children.splice(idx, 0, node);
+          newParent.children.splice(Math.min(idx, newParent.children.length), 0, node);
         }
         notify();
         return structuredClone(node);
@@ -281,12 +301,12 @@ export function createMockPlatform(): PlatformAdapters {
       },
     },
     tabs: {
+      // The mock never navigates away so dev sessions and tests keep their state.
       async open(url, options) {
-        const background = Boolean(options?.background);
-        window.__tesseraOpenedTabs ??= [];
-        window.__tesseraOpenedTabs.push({ url, background });
-        // The mock never navigates away so dev sessions and tests keep their state.
-        console.info(`[mock] open ${background ? "background tab" : "current tab"}: ${url}`);
+        logOpened(url, options?.background ? "background" : "current");
+      },
+      async openMany(urls, target) {
+        for (const url of urls) logOpened(url, target);
       },
     },
   };

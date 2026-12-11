@@ -26,6 +26,7 @@ export function BookmarkGrid({ items }: { items: BookmarkNode[] }) {
         columnGap: layout.columnGap,
         rowGap: layout.rowGap,
         maxWidth: gridMaxWidth(layout, tile.width),
+        ["--column-gap" as string]: `${layout.columnGap}px`,
       }}
     >
       {items.map((node) => (

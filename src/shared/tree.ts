@@ -46,3 +46,24 @@ export function sanitizePath(index: NodeIndex, path: string[]): string[] {
   }
   return valid;
 }
+
+/** True when `candidateId` is `ancestorId` itself or lies anywhere beneath it. */
+export function isSelfOrDescendant(index: NodeIndex, ancestorId: string, candidateId: string) {
+  let node = index.get(candidateId);
+  while (node) {
+    if (node.id === ancestorId) return true;
+    node = node.parentId === undefined ? undefined : index.get(node.parentId);
+  }
+  return false;
+}
+
+/** Folder titles from the top-level folder down to the node's parent. */
+export function folderTrail(index: NodeIndex, node: BookmarkNode): string[] {
+  const trail: string[] = [];
+  let parent = node.parentId === undefined ? undefined : index.get(node.parentId);
+  while (parent && parent.parentId !== undefined) {
+    trail.unshift(parent.title);
+    parent = index.get(parent.parentId);
+  }
+  return trail;
+}

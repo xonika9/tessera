@@ -1,13 +1,10 @@
 import { ChevronRight, Search } from "lucide-react";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
+import { useUiStore } from "#app/newtab/state/ui-store";
 import { getRootFolders } from "#app/shared/tree";
 
-interface TopBarProps {
-  /** Stage 2 hook: opens the instant search overlay. */
-  onSearch?: () => void;
-}
-
-export function TopBar({ onSearch }: TopBarProps) {
+export function TopBar() {
+  const openSearch = useUiStore((s) => s.openSearch);
   const tree = useBookmarksStore((s) => s.tree);
   const index = useBookmarksStore((s) => s.index);
   const path = useBookmarksStore((s) => s.path);
@@ -25,6 +22,7 @@ export function TopBar({ onSearch }: TopBarProps) {
             type="button"
             className="topbar-item topbar-root"
             aria-current={root.id === path[0] ? "page" : undefined}
+            data-drop-folder={root.id}
             onClick={() => openRoot(root.id)}
           >
             {root.title}
@@ -47,6 +45,7 @@ export function TopBar({ onSearch }: TopBarProps) {
                   <button
                     type="button"
                     className="topbar-item breadcrumb-link"
+                    data-drop-folder={node.id}
                     onClick={() => goTo(node.id)}
                   >
                     {node.title}
@@ -63,8 +62,8 @@ export function TopBar({ onSearch }: TopBarProps) {
         className="topbar-item topbar-search"
         aria-label="Search bookmarks"
         title="Search bookmarks"
-        disabled={!onSearch}
-        onClick={onSearch}
+        data-testid="search-button"
+        onClick={() => openSearch()}
       >
         <Search aria-hidden />
       </button>

@@ -24,7 +24,8 @@ export type ThemeVar =
   | "--theme-dock-box-shadow"
   | "--theme-icon-folder-color"
   | "--theme-icon-folder-background-color"
-  | "--theme-focus-ring-color";
+  | "--theme-focus-ring-color"
+  | "--theme-selection-color";
 
 const LIGHT_BASE: Record<ThemeVar, string> = {
   "--theme-background-color": "#ffffff",
@@ -40,6 +41,7 @@ const LIGHT_BASE: Record<ThemeVar, string> = {
   "--theme-icon-folder-color": "#ffffff",
   "--theme-icon-folder-background-color": "#e91e63",
   "--theme-focus-ring-color": "#3367d6",
+  "--theme-selection-color": "rgba(51, 103, 214, 0.16)",
 };
 
 const DARK_BASE: Record<ThemeVar, string> = {
@@ -51,6 +53,7 @@ const DARK_BASE: Record<ThemeVar, string> = {
   "--theme-overlay-color-hover": "rgba(255, 255, 255, 0.12)",
   "--theme-dock-background-color": "rgba(34, 44, 63, 0.12)",
   "--theme-focus-ring-color": "#8ab4f8",
+  "--theme-selection-color": "rgba(138, 180, 248, 0.26)",
 };
 
 export const BUILTIN_THEMES: ThemeDefinition[] = [

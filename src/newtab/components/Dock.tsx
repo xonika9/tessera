@@ -1,5 +1,6 @@
 import type { MouseEvent } from "react";
 import { Tile } from "#app/newtab/components/Tile";
+import { openContextMenu } from "#app/newtab/interaction";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { withOpacity } from "#app/shared/color";
@@ -34,6 +35,8 @@ export function Dock() {
       title={dock.doubleClickOpensFolder ? `Double-click to open “${folder.title}”` : undefined}
       style={{ background }}
       onDoubleClick={onDoubleClick}
+      onContextMenu={(event) => openContextMenu(event, folder.id)}
+      data-drop-container={folder.id}
     >
       {items.length === 0 ? (
         <p className="dock-empty">Dock folder “{folder.title}” is empty</p>

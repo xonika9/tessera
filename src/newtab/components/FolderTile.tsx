@@ -1,4 +1,6 @@
 import { Folder } from "lucide-react";
+import { useTileInteraction } from "#app/newtab/components/tile-interaction";
+import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
 import { useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
@@ -11,8 +13,16 @@ interface FolderTileProps {
   variant?: "grid" | "dock";
 }
 
-function MiniBookmark({ url }: { url: string }) {
+function MiniBookmark({ id, url }: { id: string; url: string }) {
   const visual = useFaviconVisual(url);
+  const custom = useCustomIcon(id);
+  if (custom) {
+    return (
+      <span className="mini-cell mini-custom">
+        <img className="custom-icon-img" src={custom} alt="" draggable={false} />
+      </span>
+    );
+  }
   return (
     <span
       className="mini-cell mini-bookmark"
@@ -49,7 +59,7 @@ function FolderPreview({ node }: { node: BookmarkNode }) {
               <Folder fill="currentColor" strokeWidth={0} aria-hidden />
             </span>
           ) : (
-            <MiniBookmark key={child.id} url={child.url} />
+            <MiniBookmark key={child.id} id={child.id} url={child.url} />
           ),
         )
       )}
@@ -60,16 +70,22 @@ function FolderPreview({ node }: { node: BookmarkNode }) {
 export function FolderTile({ node, variant = "grid" }: FolderTileProps) {
   const preview = useConfigStore((s) => s.config.icons.previewFolderContents);
   const openFolder = useBookmarksStore((s) => s.openFolder);
+  const interaction = useTileInteraction(node);
 
   return (
     <button
       type="button"
-      className={`tile tile--${variant}`}
+      className={`tile tile--${variant} ${interaction.className}`}
       title={node.title}
+      data-selected={interaction.selected || undefined}
       data-testid="bookmark-tile"
       data-kind="folder"
       data-node-id={node.id}
-      onClick={() => openFolder(node.id)}
+      onPointerDown={interaction.onPointerDown}
+      onClick={(event) => {
+        if (interaction.handleClick(event)) return;
+        openFolder(node.id);
+      }}
     >
       {preview ? (
         <FolderPreview node={node} />

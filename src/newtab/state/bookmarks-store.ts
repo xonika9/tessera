@@ -55,14 +55,23 @@ export const useBookmarksStore = create<BookmarksState>((set, get) => ({
   },
 }));
 
+/** `#folder=<id>` opens a specific folder (used by "Open in new tab/window" on folders). */
+function folderFromHash(index: NodeIndex): string[] | null {
+  if (typeof window === "undefined") return null;
+  const id = new URLSearchParams(window.location.hash.slice(1)).get("folder");
+  return id ? pathToFolder(index, id) : null;
+}
+
 export function startBookmarksSync(): () => void {
   const { bookmarks } = getPlatform();
   const load = async () => {
     const tree = await bookmarks.getTree();
     const index = indexTree(tree);
     const roots = getRootFolders(tree);
-    const current = sanitizePath(index, useBookmarksStore.getState().path);
-    const path = current.length > 0 ? current : roots[0] ? [roots[0].id] : [];
+    const state = useBookmarksStore.getState();
+    const current = sanitizePath(index, state.path);
+    const fromHash = state.loaded ? null : folderFromHash(index);
+    const path = fromHash ?? (current.length > 0 ? current : roots[0] ? [roots[0].id] : []);
     useBookmarksStore.setState({ tree, index, path, loaded: true });
   };
   void load();

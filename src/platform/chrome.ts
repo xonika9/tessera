@@ -90,6 +90,14 @@ export function createChromePlatform(): PlatformAdapters {
           window.location.assign(url);
         }
       },
+      async openMany(urls, target) {
+        if (urls.length === 0) return;
+        if (target === "tab") {
+          for (const url of urls) await chrome.tabs.create({ url, active: false });
+          return;
+        }
+        await chrome.windows.create({ url: urls, incognito: target === "incognito" });
+      },
     },
   };
 }

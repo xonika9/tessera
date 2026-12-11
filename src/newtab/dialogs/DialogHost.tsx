@@ -1,0 +1,21 @@
+import { BookmarkDialog } from "#app/newtab/dialogs/BookmarkDialog";
+import { DeleteDialog } from "#app/newtab/dialogs/DeleteDialog";
+import { FolderDialog } from "#app/newtab/dialogs/FolderDialog";
+import { IconDialog } from "#app/newtab/dialogs/IconDialog";
+import { useUiStore } from "#app/newtab/state/ui-store";
+
+export function DialogHost() {
+  const dialog = useUiStore((s) => s.dialog);
+  const closeDialog = useUiStore((s) => s.closeDialog);
+  if (!dialog) return null;
+  switch (dialog.kind) {
+    case "bookmark":
+      return <BookmarkDialog dialog={dialog} onClose={closeDialog} />;
+    case "folder":
+      return <FolderDialog dialog={dialog} onClose={closeDialog} />;
+    case "delete":
+      return <DeleteDialog ids={dialog.ids} onClose={closeDialog} />;
+    case "icon":
+      return <IconDialog id={dialog.id} onClose={closeDialog} />;
+  }
+}

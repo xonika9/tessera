@@ -15,6 +15,7 @@
   --theme-icon-folder-color: #ffffff;
   --theme-icon-folder-background-color: #e91e63;
   --theme-focus-ring-color: #8ab4f8;
+  --theme-selection-color: rgba(138, 180, 248, 0.26);
   --bookmark-icon-size: 80px;
   --tile-placeholder: rgba(128, 128, 128, 0.22);
 }
@@ -82,6 +83,7 @@ body {
   display: flex;
   flex-shrink: 0;
   align-items: center;
+  justify-content: center;
   gap: 24px;
   height: 56px;
   padding: 0 25px;
@@ -154,11 +156,7 @@ body {
 }
 
 .topbar-search {
-  margin-left: auto;
-}
-
-.topbar-search:disabled {
-  cursor: default;
+  flex-shrink: 0;
 }
 
 .topbar-search svg {
@@ -185,6 +183,7 @@ body {
 /* ---------- Tiles (docs/DESIGN_TOKENS.md → Bookmark Tile Geometry) ---------- */
 
 .tile {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -231,7 +230,7 @@ body {
   width: 55%;
   height: 55%;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.6);
 }
 
 .tile-favicon {
@@ -370,4 +369,469 @@ body {
   font-size: 12px;
   text-align: center;
   opacity: 0.75;
+}
+
+/* ---------- Selection, cut, drag-and-drop ---------- */
+
+.tile--selected,
+.tile--selected:hover {
+  background-color: var(--theme-selection-color);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-focus-ring-color) 55%, transparent);
+}
+
+.tile--cut .tile-icon {
+  opacity: 0.45;
+}
+
+.tile--dragged {
+  opacity: 0.35;
+}
+
+.tile--drop-into .tile-icon {
+  outline: 3px solid var(--theme-focus-ring-color);
+  outline-offset: 2px;
+  transform: scale(1.06);
+  transition: transform 120ms ease;
+}
+
+.tile--drop-before::before,
+.tile--drop-after::before {
+  position: absolute;
+  top: 8px;
+  width: 3px;
+  height: var(--bookmark-icon-size);
+  border-radius: 2px;
+  background: var(--theme-focus-ring-color);
+  content: "";
+}
+
+.tile--drop-before::before {
+  left: calc(var(--column-gap, 16px) / -2 - 1.5px);
+}
+
+.tile--drop-after::before {
+  right: calc(var(--column-gap, 16px) / -2 - 1.5px);
+}
+
+body.is-dragging,
+body.is-dragging .tile,
+body.is-dragging .topbar-item {
+  cursor: grabbing;
+}
+
+body.is-dragging .tile:not(.tile--selected):hover {
+  background-color: transparent;
+}
+
+.dock-row {
+  --column-gap: 16px;
+}
+
+.marquee {
+  position: fixed;
+  z-index: 20;
+  border: 1px solid var(--theme-focus-ring-color);
+  background: color-mix(in srgb, var(--theme-focus-ring-color) 18%, transparent);
+  pointer-events: none;
+}
+
+.drag-ghost {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: #ffffff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  color: #202124;
+  font-size: 12px;
+  line-height: 18px;
+  pointer-events: none;
+}
+
+.drag-ghost-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drag-ghost-count {
+  flex-shrink: 0;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #3367d6;
+  color: #ffffff;
+  font-size: 11px;
+  text-align: center;
+}
+
+/* ---------- Custom icons ---------- */
+
+.tile-icon--custom {
+  background: var(--tile-placeholder);
+}
+
+.custom-icon-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ---------- Context menu (docs/DESIGN_TOKENS.md → Context Menu) ---------- */
+
+.context-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 180px;
+  padding: 10px 0;
+  border-radius: 2px;
+  background: #ffffff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  color: #000000;
+  font-size: 13px;
+  line-height: 200%;
+  outline: none;
+}
+
+.context-menu-item {
+  display: block;
+  width: 100%;
+  padding: 0 40px 0 19px;
+  color: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.context-menu-item[data-active] {
+  background: #f0f0f0;
+}
+
+.context-menu-item:disabled {
+  color: #9e9e9e;
+}
+
+.context-menu-item:active:not(:disabled) {
+  background: #e0e0e0;
+}
+
+.context-menu-divider {
+  margin: 6px 0;
+  border: 0;
+  border-top: 1px solid #eeeeee;
+}
+
+/* ---------- Dialogs (docs/DESIGN_TOKENS.md → Dialogs) ---------- */
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.dialog {
+  width: 420px;
+  min-width: 340px;
+  max-width: 100%;
+  border-top: 7px solid #3367d6;
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: 7px 7px 5px rgba(0, 0, 0, 0.3);
+  color: #202124;
+  font-size: 13px;
+  outline: none;
+  user-select: text;
+}
+
+.dialog-title {
+  padding: 20px 24px 4px;
+  font-size: 20px;
+  font-weight: 300;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+
+.dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px 24px 8px;
+}
+
+.dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dialog-label {
+  color: #5f6368;
+  font-size: 12px;
+}
+
+.dialog-input {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid #dadce0;
+  border-radius: 3px;
+  color: #202124;
+  font-size: 13px;
+  outline: none;
+}
+
+.dialog-input:focus {
+  border-color: #3367d6;
+  box-shadow: 0 0 0 1px #3367d6;
+}
+
+.dialog-error {
+  color: #d93025;
+  font-size: 12px;
+}
+
+.dialog-text {
+  color: #3c4043;
+  line-height: 18px;
+}
+
+.dialog-list {
+  padding-left: 18px;
+  color: #3c4043;
+  line-height: 20px;
+  list-style: disc;
+}
+
+.dialog-list li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 16px 24px 20px;
+}
+
+.dialog-button {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 4px;
+  color: #3367d6;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.dialog-button:hover {
+  background: rgba(51, 103, 214, 0.08);
+}
+
+.dialog-button:focus-visible {
+  outline: 2px solid #3367d6;
+  outline-offset: 2px;
+}
+
+.dialog-button--primary {
+  background: #3367d6;
+  color: #ffffff;
+}
+
+.dialog-button--primary:hover {
+  background: #4267d6;
+}
+
+.dialog-button--danger {
+  background: #d93025;
+}
+
+.dialog-button--danger:hover {
+  background: #c5221f;
+}
+
+.dialog-button--outline {
+  border: 1px solid #dadce0;
+}
+
+.icon-dialog {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.icon-dialog-preview {
+  --bookmark-icon-size: 80px;
+  --theme-icon-border-radius: 5px;
+  display: flex;
+  flex-shrink: 0;
+  padding: 10px;
+  border-radius: 6px;
+  background: #f1f3f4;
+}
+
+.icon-dialog-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* ---------- Search overlay ---------- */
+
+.search-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  justify-content: center;
+  padding: 72px 16px 16px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.search-panel {
+  display: flex;
+  flex-direction: column;
+  width: 600px;
+  max-width: 100%;
+  max-height: min(560px, 100%);
+  overflow: hidden;
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  color: #202124;
+}
+
+.search-field {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 18px;
+  border-bottom: 1px solid #eeeeee;
+}
+
+.search-field-icon {
+  width: 18px;
+  height: 18px;
+  color: #5f6368;
+}
+
+.search-input {
+  flex: 1;
+  height: 100%;
+  color: #202124;
+  font-size: 16px;
+  outline: none;
+}
+
+.search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.search-results {
+  overflow-y: auto;
+  padding: 6px 0;
+}
+
+.search-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 18px;
+  cursor: pointer;
+  outline: none;
+}
+
+.search-result[aria-selected="true"] {
+  background: #e8f0fe;
+}
+
+.search-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+.search-icon-img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.search-icon-cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.search-icon--folder {
+  color: #e91e63;
+}
+
+.search-icon--folder svg {
+  width: 24px;
+  height: 24px;
+}
+
+.search-icon-letter {
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.search-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.search-title,
+.search-url,
+.search-trail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-title {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.search-url {
+  color: #5f6368;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.search-trail {
+  flex-shrink: 1;
+  max-width: 35%;
+  color: #80868b;
+  font-size: 12px;
+}
+
+.search-empty {
+  padding: 18px;
+  color: #5f6368;
+  font-size: 13px;
+  text-align: center;
 }
