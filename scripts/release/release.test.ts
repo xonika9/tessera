@@ -132,6 +132,10 @@ describe("changelog", () => {
       validateDevelopmentChangelog(CHANGELOG, ["docs/SPEC.md", "tests/a.spec.ts"]),
     ).not.toThrow();
     expect(() => validateDevelopmentChangelog(WITH_ENTRY, ["public/manifest.json"])).not.toThrow();
+    // Every root-level page is a Vite entry point that ships to users.
+    expect(() => validateDevelopmentChangelog(CHANGELOG, ["settings.html"])).toThrow(
+      /settings\.html/,
+    );
   });
 });
 

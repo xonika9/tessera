@@ -11,9 +11,9 @@ export const REQUIRED_SECTIONS = [
 
 /** Paths whose changes ship to users and therefore need an `Unreleased` entry. */
 const RELEASE_RELEVANT_PREFIXES = ["src/", "public/", "scripts/release/", ".github/workflows/"];
+/** Root-level pages (`newtab.html`, `popup.html`, `settings.html`, …) are Vite entry points. */
+const RELEASE_RELEVANT_PAGE = /^[^/]+\.html$/;
 const RELEASE_RELEVANT_FILES = new Set([
-  "newtab.html",
-  "popup.html",
   "vite.config.ts",
   "package.json",
   "bun.lock",
@@ -106,7 +106,9 @@ export function validateNewRelease(changelog: string, notes: string): void {
 
 export function isReleaseRelevant(path: string): boolean {
   return (
-    RELEASE_RELEVANT_FILES.has(path) || RELEASE_RELEVANT_PREFIXES.some((p) => path.startsWith(p))
+    RELEASE_RELEVANT_FILES.has(path) ||
+    RELEASE_RELEVANT_PAGE.test(path) ||
+    RELEASE_RELEVANT_PREFIXES.some((p) => path.startsWith(p))
   );
 }
 
