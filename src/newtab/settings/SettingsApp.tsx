@@ -142,7 +142,7 @@ export function SettingsApp() {
                   onClick={() => setSection(item)}
                 >
                   <Icon data-icon="inline-start" aria-hidden />
-                  {t(`settings.nav.${item}` as MessageKey)}
+                  {t(`settings.nav.${item}`)}
                 </Button>
               );
             })}

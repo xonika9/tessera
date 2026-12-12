@@ -5,7 +5,6 @@ import { useT } from "#app/newtab/i18n";
 import {
   Button,
   ColorField,
-  ColorInput,
   Group,
   Hint,
   Row,
@@ -473,18 +472,13 @@ export function BackgroundSection() {
             {theme.backgroundFileName ?? t("background.noFile")}
           </span>
         </Row>
-        <Row label={t("background.color")}>
-          <ColorInput
-            label={t("background.color")}
-            value={theme.backgroundColor}
-            onChange={(backgroundColor) =>
-              patch("theme", { backgroundSource: "color", backgroundColor })
-            }
-          />
-          <span className="font-mono text-muted-foreground text-xs">
-            {theme.backgroundColor.toUpperCase()}
-          </span>
-        </Row>
+        <ColorField
+          label={t("background.color")}
+          value={theme.backgroundColor}
+          onChange={(backgroundColor) =>
+            patch("theme", { backgroundSource: "color", backgroundColor })
+          }
+        />
         {error && (
           <p className="text-destructive text-sm" role="alert">
             {error}
@@ -510,7 +504,7 @@ export function BackgroundSection() {
             value={theme.textColorMode}
             options={TextColorModeSchema.options.map((mode) => ({
               value: mode,
-              label: t(`background.text.${mode}` as MessageKey),
+              label: t(`background.text.${mode}`),
             }))}
             onChange={(textColorMode) => patch("theme", { textColorMode })}
           />
@@ -545,7 +539,7 @@ export function BackgroundSection() {
           disabled={!theme.filterActive}
           options={BlendModeSchema.options.map((mode) => ({
             value: mode,
-            label: t(`blend.${mode}` as MessageKey),
+            label: t(`blend.${mode}`),
           }))}
           onChange={(filterBlendMode) => patch("theme", { filterBlendMode })}
         />
