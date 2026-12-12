@@ -35,6 +35,18 @@ export function pathToFolder(index: NodeIndex, id: string): string[] | null {
   return null;
 }
 
+/**
+ * The current path to the deepest folder of a saved `path` that still exists, wherever
+ * it lives now (folders may have been moved or deleted since the path was saved).
+ */
+export function currentPathTo(index: NodeIndex, path: readonly string[]): string[] | null {
+  for (let i = path.length - 1; i >= 0; i--) {
+    const node = index.get(path[i] ?? "");
+    if (node && isFolder(node)) return pathToFolder(index, node.id);
+  }
+  return null;
+}
+
 /** Drops path entries that no longer exist or are no longer nested under their predecessor. */
 export function sanitizePath(index: NodeIndex, path: string[]): string[] {
   const valid: string[] = [];

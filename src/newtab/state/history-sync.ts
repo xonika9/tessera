@@ -1,4 +1,5 @@
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
+import { currentPathTo } from "#app/shared/tree";
 
 interface HistoryEntry {
   tesseraPath: string[];
@@ -79,9 +80,9 @@ export function startHistorySync(): () => void {
     if (!entry?.tesseraPath || entry.tesseraIndex === undefined) return;
     position = entry.tesseraIndex;
     const { index } = useBookmarksStore.getState();
-    // Folders deleted meanwhile: keep the part of the path that still exists.
-    const path = entry.tesseraPath.filter((id) => index.has(id));
-    if (path.length === 0) return;
+    // The folder may have been moved or deleted since: rebuild its current trail.
+    const path = currentPathTo(index, entry.tesseraPath);
+    if (!path) return;
     restoring = !sameRoute(useBookmarksStore.getState().path, path);
     useBookmarksStore.setState({ path });
   };

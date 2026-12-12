@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { createMockPlatform } from "#app/platform/mock";
 import type { BookmarkNode } from "#app/platform/types";
 import { gridMaxWidth, tileMetrics } from "#app/shared/layout";
-import { getRootFolders, indexTree, pathToFolder, sanitizePath } from "#app/shared/tree";
+import {
+  currentPathTo,
+  getRootFolders,
+  indexTree,
+  pathToFolder,
+  sanitizePath,
+} from "#app/shared/tree";
 import { getDomainStem, getHostKey, getPublicHost } from "#app/shared/url";
 
 describe("url helpers", () => {
@@ -95,6 +101,22 @@ describe("tree helpers", () => {
     const dev = [...index.values()].find((n) => n.title === "Development");
     expect(sanitizePath(index, ["1", dev?.id ?? "", "missing"])).toEqual(["1", dev?.id]);
     expect(sanitizePath(index, ["2", dev?.id ?? ""])).toEqual(["2"]);
+  });
+
+  it("rebuilds a saved path from where its deepest surviving folder lives now", async () => {
+    const tree = await load();
+    const index = indexTree(tree);
+    const byTitle = (title: string) => [...index.values()].find((n) => n.title === title)?.id ?? "";
+    const [dev, frontend] = [byTitle("Development"), byTitle("Frontend")];
+    // Frontend moved from Bookmarks Bar › Development to Other Bookmarks.
+    const node = index.get(frontend);
+    if (!node) throw new Error("fixture has no Frontend folder");
+    const moved = indexTree(tree);
+    moved.set(frontend, { ...node, parentId: "2" });
+    expect(currentPathTo(moved, ["1", dev, frontend])).toEqual(["2", frontend]);
+    // Deleted folders fall back to the deepest one that still exists.
+    expect(currentPathTo(index, ["1", dev, "missing"])).toEqual(["1", dev]);
+    expect(currentPathTo(index, ["missing"])).toBeNull();
   });
 
   it("fixture has a folder with more than nine children for the 3x3 preview", async () => {
