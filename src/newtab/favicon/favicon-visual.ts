@@ -67,6 +67,13 @@ const MISSING_FAVICON_PROBE = "https://tessera-missing-favicon.invalid/";
 
 const memory = new Map<string, FaviconVisual>();
 const pending = new Map<string, Promise<FaviconVisual>>();
+/**
+ * Bumped whenever results are forgotten (all hosts, or one host), so an analysis that
+ * was already running then cannot write its now-outdated result back afterwards.
+ */
+let generation = 0;
+const hostGenerations = new Map<string, number>();
+const generationOf = (host: string) => `${generation}:${hostGenerations.get(host) ?? 0}`;
 /** Bumped per host by `refreshFaviconVisual` so mounted tiles re-resolve. */
 const faviconRevision = create<{
   all: number;
@@ -97,6 +104,7 @@ export function startFaviconConfigSync(): () => void {
   void whenCacheReady();
   return useConfigStore.subscribe((state, prev) => {
     if (state.config.icons.fetchMissingOnline === prev.config.icons.fetchMissingOnline) return;
+    generation += 1;
     memory.clear();
     pending.clear();
     faviconRevision.getState().bumpAll();
@@ -293,6 +301,7 @@ function whenCacheReady(): Promise<unknown> {
 }
 
 async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
+  const startedAt = generationOf(host);
   await whenCacheReady();
   const kv = getKeyValueStore();
   const cacheKey = `${KV_KEYS.faviconPrefix}${host}`;
@@ -337,6 +346,7 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
   const visual = found?.visual ?? textTile;
   const { remoteFavicon, localFavicon } = found ?? {};
 
+  if (generationOf(host) !== startedAt) return visual;
   storedVisuals.invalidate(cacheKey);
   await kv
     .set<CachedVisual>(cacheKey, {
@@ -359,11 +369,16 @@ function resolveFaviconVisual(pageUrl: string): Promise<FaviconVisual> {
   if (known) return Promise.resolve(known);
   let promise = pending.get(host);
   if (!promise) {
-    promise = analyze(pageUrl, host).then((visual) => {
-      memory.set(host, visual);
-      pending.delete(host);
-      return visual;
-    });
+    const startedAt = generationOf(host);
+    const analysis: Promise<FaviconVisual> = analyze(pageUrl, host)
+      .then((visual) => {
+        if (generationOf(host) === startedAt) memory.set(host, visual);
+        return visual;
+      })
+      .finally(() => {
+        if (pending.get(host) === analysis) pending.delete(host);
+      });
+    promise = analysis;
     pending.set(host, promise);
   }
   return promise;
@@ -397,6 +412,7 @@ export function useFaviconVisual(pageUrl: string): FaviconVisual | null {
 
 /** Drops this page's in-memory results and its snapshot of the stored cache. */
 function dropMemory(): void {
+  generation += 1;
   memory.clear();
   pending.clear();
   missingSignature = null;
@@ -417,6 +433,7 @@ export async function clearFaviconCache(): Promise<void> {
 
 /** Forgets this page's in-memory result for one host and re-resolves its tiles. */
 export function forgetFaviconHost(host: string): void {
+  hostGenerations.set(host, (hostGenerations.get(host) ?? 0) + 1);
   memory.delete(host);
   pending.delete(host);
   storedVisuals.invalidate(`${KV_KEYS.faviconPrefix}${host}`);
