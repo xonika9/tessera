@@ -22,6 +22,7 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 - Restoring a damaged backup file no longer deletes the current wallpaper and custom icons: they stay as they were and the error is shown.
 - Importing many bookmarks or moving a large selection no longer makes every open New Tab page re-read the whole bookmark tree once per change.
 - Cancelling a drag with Escape no longer swallows the next click on a tile.
+- Add/edit dialogs and the toolbar popup ignore a second click while saving (no duplicate bookmarks) and show an error when saving fails.
 
 ### Install / update
 

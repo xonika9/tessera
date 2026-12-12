@@ -29,7 +29,14 @@ export function IconDialog({ id, onClose }: { id: string; onClose: () => void })
   const [color, setColor] = useState<string | null>(null);
   const [glyph, setGlyph] = useState<Glyph | null>(null);
   const [emoji, setEmoji] = useState("");
+  /** Icon writes run one after another, so the last pick (or Reset) is what stays. */
+  const writes = useRef<Promise<void>>(Promise.resolve());
   const t = useT();
+  const enqueue = (write: () => Promise<void>) => {
+    const next = writes.current.catch(() => undefined).then(write);
+    writes.current = next;
+    return next;
+  };
 
   if (!node?.url) return null;
   const url = node.url;
@@ -45,7 +52,9 @@ export function IconDialog({ id, onClose }: { id: string; onClose: () => void })
     setGlyph(nextGlyph);
     try {
       setError(null);
-      await setCustomIcon(id, await renderGlyphIcon(nextColor, nextGlyph), { prepared: true });
+      await enqueue(async () =>
+        setCustomIcon(id, await renderGlyphIcon(nextColor, nextGlyph), { prepared: true }),
+      );
     } catch {
       setError(t("icon.unreadable"));
     }
@@ -60,7 +69,7 @@ export function IconDialog({ id, onClose }: { id: string; onClose: () => void })
     }
     try {
       setError(null);
-      await setCustomIcon(id, file);
+      await enqueue(() => setCustomIcon(id, file));
     } catch {
       setError(t("icon.unreadable"));
     }
@@ -89,8 +98,13 @@ export function IconDialog({ id, onClose }: { id: string; onClose: () => void })
             type="button"
             variant="ghost"
             onClick={() => {
-              void deleteCustomIcon(id);
-              void refreshFaviconVisual(url);
+              setColor(null);
+              setGlyph(null);
+              setError(null);
+              void enqueue(async () => {
+                await deleteCustomIcon(id);
+                await refreshFaviconVisual(url);
+              });
             }}
           >
             <RotateCcw data-icon="inline-start" aria-hidden />

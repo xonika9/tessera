@@ -31,6 +31,7 @@ export function PopupApp() {
   const [title, setTitle] = useState("");
   const [folderId, setFolderId] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const t = useT();
   useDocumentLanguage();
 
@@ -65,16 +66,28 @@ export function PopupApp() {
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (view.kind !== "form") return;
-    await platform.bookmarks.create({
-      parentId: folderId,
-      title: title.trim() || view.tab.url,
-      url: view.tab.url,
-    });
-    // Through the config store: validated, and applied to the latest config (not a copy
-    // read when the popup opened), so changes made meanwhile elsewhere are kept.
-    await useConfigStore.getState().patchConfig((config) => ({ ...config, popup: { folderId } }));
-    setView({ kind: "saved", folder: folders.find((f) => f.id === folderId)?.title ?? "" });
+    if (view.kind !== "form" || saving || !folderId) return;
+    setSaving(true);
+    try {
+      await platform.bookmarks.create({
+        parentId: folderId,
+        title: title.trim() || view.tab.url,
+        url: view.tab.url,
+      });
+      // Through the config store: validated, and applied to the latest config (not a copy
+      // read when the popup opened), so changes made meanwhile elsewhere are kept.
+      await useConfigStore.getState().patchConfig((config) => ({ ...config, popup: { folderId } }));
+      setError(null);
+      setView({ kind: "saved", folder: folders.find((f) => f.id === folderId)?.title ?? "" });
+    } catch (failure) {
+      setError(
+        t("dialog.failed", {
+          detail: failure instanceof Error ? failure.message : String(failure),
+        }),
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   if (!loaded) return <div className="w-[280px] p-2" />;
@@ -123,11 +136,18 @@ export function PopupApp() {
             </SelectContent>
           </Select>
         </div>
+        {error && (
+          <p className="text-destructive text-sm" role="alert">
+            {error}
+          </p>
+        )}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={() => setView({ kind: "menu" })}>
             {t("popup.cancel")}
           </Button>
-          <Button type="submit">{t("popup.save")}</Button>
+          <Button type="submit" disabled={saving || !folderId}>
+            {t("popup.save")}
+          </Button>
         </div>
       </form>
     );

@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useId, useRef } from "react";
+import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import { Button } from "#app/components/ui/button";
 import {
   DialogContent,
@@ -17,7 +17,8 @@ interface DialogProps {
   danger?: boolean;
   cancelLabel?: string;
   /** Without it there is no primary button (e.g. the icon dialog applies changes immediately). */
-  onSubmit?: () => void;
+  /** May be async: further submits are ignored until it settles (no double-create). */
+  onSubmit?: () => void | Promise<void>;
   onClose: () => void;
   children: ReactNode;
   testId?: string;
@@ -36,10 +37,20 @@ export function Dialog({
 }: DialogProps) {
   const t = useT();
   const formRef = useRef<HTMLFormElement>(null);
+  const busyRef = useRef(false);
+  const [busy, setBusy] = useState(false);
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    onSubmit?.();
+    if (!onSubmit || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await onSubmit();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   };
 
   /** First text field (selected, ready to retype), otherwise the primary button. */
@@ -71,7 +82,11 @@ export function Dialog({
         className="sm:max-w-md"
         onContextMenu={(event) => event.preventDefault()}
       >
-        <form ref={formRef} className="flex flex-col gap-4" onSubmit={handleSubmit}>
+        <form
+          ref={formRef}
+          className="flex flex-col gap-4"
+          onSubmit={(event) => void handleSubmit(event)}
+        >
           <DialogHeader>
             <DialogTitle className="truncate">{title}</DialogTitle>
           </DialogHeader>
@@ -81,7 +96,7 @@ export function Dialog({
               {cancelLabel ?? t("dialog.cancel")}
             </Button>
             {onSubmit && (
-              <Button type="submit" variant={danger ? "destructive" : "default"}>
+              <Button type="submit" variant={danger ? "destructive" : "default"} disabled={busy}>
                 {submitLabel ?? t("dialog.save")}
               </Button>
             )}

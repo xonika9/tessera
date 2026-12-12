@@ -43,6 +43,7 @@ const en = {
 
   "dialog.cancel": "Cancel",
   "dialog.save": "Save",
+  "dialog.failed": "Could not save ({detail}).",
   "dialog.add": "Add",
   "dialog.done": "Done",
   "dialog.delete": "Delete",
@@ -249,6 +250,7 @@ const ru: Record<MessageKey, Message> = {
 
   "dialog.cancel": "Отмена",
   "dialog.save": "Сохранить",
+  "dialog.failed": "Не удалось сохранить ({detail}).",
   "dialog.add": "Добавить",
   "dialog.done": "Готово",
   "dialog.delete": "Удалить",

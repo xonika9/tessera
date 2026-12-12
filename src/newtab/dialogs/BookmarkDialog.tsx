@@ -26,10 +26,19 @@ export function BookmarkDialog({ dialog, onClose }: Props) {
     }
     const finalTitle = title.trim() || getDomainStem(normalized);
     const { bookmarks } = getPlatform();
-    if (dialog.mode === "add") {
-      await bookmarks.create({ parentId: dialog.parentId, title: finalTitle, url: normalized });
-    } else {
-      await bookmarks.update(dialog.id, { title: finalTitle, url: normalized });
+    try {
+      if (dialog.mode === "add") {
+        await bookmarks.create({ parentId: dialog.parentId, title: finalTitle, url: normalized });
+      } else {
+        await bookmarks.update(dialog.id, { title: finalTitle, url: normalized });
+      }
+    } catch (failure) {
+      setError(
+        t("dialog.failed", {
+          detail: failure instanceof Error ? failure.message : String(failure),
+        }),
+      );
+      return;
     }
     onClose();
   };
@@ -38,7 +47,7 @@ export function BookmarkDialog({ dialog, onClose }: Props) {
     <Dialog
       title={t(dialog.mode === "add" ? "bookmark.addTitle" : "bookmark.editTitle")}
       submitLabel={t(dialog.mode === "add" ? "dialog.add" : "dialog.save")}
-      onSubmit={() => void submit()}
+      onSubmit={submit}
       onClose={onClose}
       testId="bookmark-dialog"
     >

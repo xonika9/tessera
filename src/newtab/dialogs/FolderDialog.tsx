@@ -23,8 +23,17 @@ export function FolderDialog({ dialog, onClose }: Props) {
       return;
     }
     const { bookmarks } = getPlatform();
-    if (dialog.mode === "add") await bookmarks.create({ parentId: dialog.parentId, title: name });
-    else await bookmarks.update(dialog.id, { title: name });
+    try {
+      if (dialog.mode === "add") await bookmarks.create({ parentId: dialog.parentId, title: name });
+      else await bookmarks.update(dialog.id, { title: name });
+    } catch (failure) {
+      setError(
+        t("dialog.failed", {
+          detail: failure instanceof Error ? failure.message : String(failure),
+        }),
+      );
+      return;
+    }
     onClose();
   };
 
@@ -32,7 +41,7 @@ export function FolderDialog({ dialog, onClose }: Props) {
     <Dialog
       title={t(dialog.mode === "add" ? "folder.addTitle" : "folder.renameTitle")}
       submitLabel={t(dialog.mode === "add" ? "dialog.add" : "dialog.save")}
-      onSubmit={() => void submit()}
+      onSubmit={submit}
       onClose={onClose}
       testId="folder-dialog"
     >
