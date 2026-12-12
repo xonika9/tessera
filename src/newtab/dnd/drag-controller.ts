@@ -37,6 +37,14 @@ export function consumeSuppressedClick(): boolean {
   return value;
 }
 
+/** Swallows the click fired by the current pointer release, but nothing after it. */
+function suppressClickUntilAfterUp() {
+  suppressClick = true;
+  setTimeout(() => {
+    suppressClick = false;
+  }, 0);
+}
+
 function orderIds(ids: string[]): string[] {
   const { index } = useBookmarksStore.getState();
   return [...ids].sort((a, b) => {
@@ -135,15 +143,13 @@ export function beginTilePointer(event: ReactPointerEvent, nodeId: string) {
     window.removeEventListener("pointerup", onUp);
     window.removeEventListener("pointercancel", onCancel);
     window.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("blur", onCancel);
   };
 
   const onUp = () => {
     cleanup();
     if (!dragging) return;
-    suppressClick = true;
-    setTimeout(() => {
-      suppressClick = false;
-    }, 0);
+    suppressClickUntilAfterUp();
     const { ids, target } = useDragStore.getState();
     finish();
     if (target) void dropNodes(ids, target);
@@ -158,14 +164,17 @@ export function beginTilePointer(event: ReactPointerEvent, nodeId: string) {
     if (ev.key !== "Escape" || !dragging) return;
     ev.preventDefault();
     ev.stopPropagation();
-    suppressClick = true;
     onCancel();
+    // The button is still down: swallow the click its release may fire, then forget it.
+    suppressClick = true;
+    window.addEventListener("pointerup", suppressClickUntilAfterUp, { once: true });
   };
 
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
   window.addEventListener("pointercancel", onCancel);
   window.addEventListener("keydown", onKey, true);
+  window.addEventListener("blur", onCancel);
 }
 
 /** Per-tile drop indicator as a primitive so only affected tiles re-render. */

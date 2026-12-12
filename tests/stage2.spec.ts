@@ -380,6 +380,9 @@ test.describe("drag and drop", () => {
     await page.mouse.up();
     await expect(tile("web.dev")).toBeVisible();
     await expect(page.getByTestId("breadcrumbs")).toContainText("Frontend");
+    // The cancelled drag must not swallow the next real click.
+    await tile("web.dev").click();
+    await expect.poll(async () => (await opened()).length).toBe(1);
   });
 });
 
