@@ -613,11 +613,12 @@ export function BackupSection() {
   const t = useT();
   const { config } = useConfig();
   const updateConfig = useConfigStore((s) => s.updateConfig);
+  const tree = useBookmarksStore((s) => s.tree);
   const fileRef = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   const backup = async () => {
-    const payload = await createBackup(config, getKeyValueStore());
+    const payload = await createBackup(config, getKeyValueStore(), tree);
     download(backupFileName(), JSON.stringify(payload, null, 2));
     setStatus({ ok: true, text: t("backup.saved") });
   };
@@ -626,7 +627,7 @@ export function BackupSection() {
     if (!file) return;
     try {
       const payload = readBackup(await file.text());
-      const next = await restoreBackup(payload, getKeyValueStore());
+      const next = await restoreBackup(payload, getKeyValueStore(), tree);
       await updateConfig(next);
       broadcast({ type: "wallpaper-changed" });
       broadcast({ type: "custom-icons-changed" });

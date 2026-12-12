@@ -141,6 +141,11 @@ export const BackupPayloadSchema = z.object({
       z.string().regex(/^data:image\/[\w.+-]+;base64,/, "icons must be base64 image data URLs"),
     )
     .optional(),
+  /**
+   * Bookmark URL of each custom icon (same keys as `customIcons`). Restore matches by
+   * URL first, so icons survive a move to another browser where bookmark ids differ.
+   */
+  customIconUrls: z.record(z.string(), z.string()).optional(),
 });
 
 export type BackupPayload = z.infer<typeof BackupPayloadSchema>;

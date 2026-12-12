@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { BookmarkNode } from "#app/platform/types";
 import {
   BackupError,
   blobToDataUrl,
@@ -17,6 +18,22 @@ const png = () => new Blob([PNG_BYTES], { type: "image/png" });
 async function bytes(blob: Blob | undefined) {
   return blob ? [...new Uint8Array(await blob.arrayBuffer())] : null;
 }
+
+/** Minimal bookmark tree: root → bar (`1`) with the given bookmarks. */
+const treeWith = (bookmarks: { id: string; url: string }[]): BookmarkNode[] => [
+  {
+    id: "0",
+    title: "",
+    children: [
+      {
+        id: "1",
+        parentId: "0",
+        title: "Bar",
+        children: bookmarks.map((b) => ({ ...b, parentId: "1", title: b.id })),
+      },
+    ],
+  },
+];
 
 describe("backup", () => {
   it("round-trips config, wallpaper, and custom icons", async () => {
@@ -37,14 +54,16 @@ describe("backup", () => {
       language: "ru",
     });
 
-    const payload = await createBackup(config, source, new Date("2026-12-11T10:00:00Z"));
+    const tree = treeWith([{ id: "1-1", url: "https://github.com/" }]);
+    const payload = await createBackup(config, source, tree, new Date("2026-12-11T10:00:00Z"));
     expect(payload.exportedAt).toBe("2026-12-11T10:00:00.000Z");
     expect(payload.backgroundDataUrl).toMatch(/^data:image\/png;base64,/);
     expect(Object.keys(payload.customIcons ?? {})).toEqual(["1-1"]);
+    expect(payload.customIconUrls).toEqual({ "1-1": "https://github.com/" });
 
     const target = createMemoryStore();
     await target.set(`${KV_KEYS.iconPrefix}stale`, png());
-    const restored = await restoreBackup(readBackup(JSON.stringify(payload)), target);
+    const restored = await restoreBackup(readBackup(JSON.stringify(payload)), target, tree);
 
     expect(restored).toEqual(config);
     expect(await bytes(await target.get<Blob>(KV_KEYS.wallpaper))).toEqual([...PNG_BYTES]);
@@ -53,11 +72,54 @@ describe("backup", () => {
     expect(await target.get(`${KV_KEYS.iconPrefix}stale`)).toBeUndefined();
   });
 
+  it("matches custom icons by bookmark URL when ids differ in another browser", async () => {
+    const source = createMemoryStore();
+    const icon = new Blob([new Uint8Array([7, 7])], { type: "image/png" });
+    await source.set(`${KV_KEYS.iconPrefix}10`, icon);
+    await source.set(`${KV_KEYS.iconPrefix}11`, icon);
+    await source.set(`${KV_KEYS.iconPrefix}gone`, icon);
+    const payload = await createBackup(
+      DEFAULT_CONFIG,
+      source,
+      treeWith([
+        { id: "10", url: "https://www.GitHub.com/" },
+        { id: "11", url: "http://192.168.1.1/admin/" },
+      ]),
+    );
+    // An icon whose bookmark no longer exists is not exported.
+    expect(Object.keys(payload.customIcons ?? {}).sort()).toEqual(["10", "11"]);
+
+    const target = createMemoryStore();
+    // New ids, slightly different spelling of the same URLs, and id `10` now means another site.
+    const restoredTree = treeWith([
+      { id: "10", url: "https://example.org/" },
+      { id: "500", url: "https://github.com" },
+      { id: "501", url: "http://192.168.1.1/admin#status" },
+    ]);
+    await restoreBackup(readBackup(JSON.stringify(payload)), target, restoredTree);
+    expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}500`))).toEqual([7, 7]);
+    expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}501`))).toEqual([7, 7]);
+    expect(await target.get(`${KV_KEYS.iconPrefix}10`)).toBeUndefined();
+  });
+
+  it("restores old backups without URLs by bookmark id", async () => {
+    const target = createMemoryStore();
+    const raw = JSON.stringify({
+      app: "tessera",
+      exportedAt: "x",
+      config: {},
+      customIcons: { "1-1": "data:image/png;base64,AQID", missing: "data:image/png;base64,AQID" },
+    });
+    await restoreBackup(readBackup(raw), target, treeWith([{ id: "1-1", url: "https://a.b/" }]));
+    expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}1-1`))).toEqual([1, 2, 3]);
+    expect(await target.get(`${KV_KEYS.iconPrefix}missing`)).toBeUndefined();
+  });
+
   it("restores a backup without assets and clears existing ones", async () => {
     const target = createMemoryStore();
     await target.set(KV_KEYS.wallpaper, png());
     const raw = JSON.stringify({ app: "tessera", exportedAt: "x", config: {} });
-    const restored = await restoreBackup(readBackup(raw), target);
+    const restored = await restoreBackup(readBackup(raw), target, []);
     expect(restored).toEqual(DEFAULT_CONFIG);
     expect(await target.get(KV_KEYS.wallpaper)).toBeUndefined();
   });

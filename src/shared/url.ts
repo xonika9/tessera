@@ -29,6 +29,23 @@ export function getDomainStem(rawUrl: string): string {
   return secondLevel;
 }
 
+/**
+ * Key that identifies "the same bookmark" across browsers and profiles (where
+ * `chrome.bookmarks` ids differ): host without `www.` in lowercase, path without a
+ * trailing slash, and query; scheme (`http`/`https`) and `#hash` are ignored.
+ */
+export function bookmarkUrlKey(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl);
+    if (!url.host) return url.href;
+    const host = url.host.toLowerCase().replace(/^www\./, "");
+    const path = url.pathname.replace(/\/+$/, "");
+    return `${host}${path}${url.search}`;
+  } catch {
+    return rawUrl.trim();
+  }
+}
+
 /** Accepts `example.com` as `https://example.com`; keeps explicit schemes (`chrome://`, `file:`). */
 export function normalizeUrl(raw: string): string | null {
   const value = raw.trim();
