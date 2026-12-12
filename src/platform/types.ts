@@ -38,9 +38,10 @@ export interface FaviconAdapter {
   /**
    * Downloads a favicon for a public `host` from an online favicon service and
    * returns it as a `data:` URL, or `null` when none is available. Callers must
-   * pass only hosts accepted by `getPublicHost` (`src/shared/url.ts`).
+   * pass only hosts accepted by `getPublicHost` (`src/shared/url.ts`). With
+   * `minSize`, returns only an icon at least that many pixels wide (or `null`).
    */
-  fetchRemoteFavicon(host: string): Promise<string | null>;
+  fetchRemoteFavicon(host: string, options?: { minSize?: number }): Promise<string | null>;
 }
 
 export type OpenTarget =

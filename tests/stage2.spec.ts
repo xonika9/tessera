@@ -217,6 +217,39 @@ test.describe("dialogs", () => {
     await page.keyboard.press("Escape");
     await expect(tile("GitHub").locator(".tile-favicon")).toBeVisible();
   });
+  test("custom tile from a color and a Lucide icon or emoji", async () => {
+    await tile("Router admin").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Icon…" }).click();
+    const dialog = page.getByTestId("icon-dialog");
+    const designer = dialog.getByTestId("icon-designer");
+    // Two clicks: a color, then a symbol.
+    await designer.locator('[data-color="#16a34a"]').click();
+    await designer.locator('[data-glyph="router"]').click();
+    await expect(designer.locator('[data-glyph="router"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(dialog.getByText("Using a custom image.")).toBeVisible();
+    const img = tile("Router admin").locator(".tile-icon--custom img");
+    await expect(img).toBeVisible();
+    // The generated image is the green tile color with a light symbol in the middle.
+    const pixels = await img.evaluate(async (el: HTMLImageElement) => {
+      await el.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = el.naturalWidth;
+      canvas.height = el.naturalHeight;
+      const ctx = canvas.getContext("2d");
+      ctx?.drawImage(el, 0, 0);
+      const at = (x: number, y: number) => [...(ctx?.getImageData(x, y, 1, 1).data ?? [])];
+      return { corner: at(4, 4), size: canvas.width };
+    });
+    expect(pixels.corner.slice(0, 3)).toEqual([0x16, 0xa3, 0x4a]);
+    expect(pixels.size).toBe(192);
+
+    const before = await img.getAttribute("src");
+    await designer.getByRole("textbox", { name: "Emoji" }).fill("🏠");
+    await designer.getByRole("button", { name: "Use emoji" }).click();
+    await expect.poll(() => img.getAttribute("src")).not.toBe(before);
+    await page.keyboard.press("Escape");
+    await expect(img).toBeVisible();
+  });
 });
 
 test.describe("clipboard and selection", () => {

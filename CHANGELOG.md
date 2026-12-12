@@ -8,6 +8,10 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 ### Highlights
 
 - Settings open in their own small browser window, so the grid and dock stay visible and usable while you tweak them; there is one settings window at a time, and changes apply live to every open New Tab page.
+- Sharper icons: a high-resolution version from Google's favicon service replaces the browser's small favicon when one exists, and small favicons scale smoothly instead of in blocky pixels (also on Retina screens).
+- Settings → Icons → "Icon look": large icons on their own plate fill the whole tile like app icons, the rest sit on a white tile ("Large ones fill"), or every favicon sits on white ("On white"); folder previews also offer "Always fill".
+- Settings → Theme → "Icon shape": tile shape (from theme, square, rounded with an adjustable corner radius, or circle) and the shape of the folder icon in folder previews.
+- The Icon… dialog makes a tile icon in two clicks from a tile color plus a symbol, an emoji, or a letter.
 
 ### Install / update
 

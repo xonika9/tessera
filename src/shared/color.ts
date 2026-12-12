@@ -216,6 +216,38 @@ export function pickTileStyle(data: ArrayLike<number>): TileStyle | null {
   return { tone: "light", color: LIGHT_TILE_COLOR };
 }
 
+/** Points just inside each straight edge (fractions of the side), outside a full circle. */
+const EDGE_PROBES: [number, number][] = [
+  [0.3, 0.06],
+  [0.7, 0.06],
+  [0.94, 0.3],
+  [0.94, 0.7],
+  [0.3, 0.94],
+  [0.7, 0.94],
+  [0.06, 0.3],
+  [0.06, 0.7],
+];
+
+/**
+ * Background color of an icon that fills its whole square with an opaque plate
+ * (app-icon style, possibly with rounded corners), or `null` for icons with a
+ * transparent backdrop, circles, or glyphs. `data` is RGBA for `size`×`size`.
+ */
+export function opaquePlateColor(data: ArrayLike<number>, size: number): string | null {
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  for (const [fx, fy] of EDGE_PROBES) {
+    const i = (Math.round(fy * (size - 1)) * size + Math.round(fx * (size - 1))) * 4;
+    if ((data[i + 3] ?? 0) < 230) return null;
+    r += data[i] ?? 0;
+    g += data[i + 1] ?? 0;
+    b += data[i + 2] ?? 0;
+  }
+  const n = EDGE_PROBES.length;
+  return rgbToHex({ r: Math.round(r / n), g: Math.round(g / n), b: Math.round(b / n) });
+}
+
 /**
  * Adjusts an extracted favicon color into a tile background: lightness is
  * clamped so the light favicon disc and white text stay visible on top of it.

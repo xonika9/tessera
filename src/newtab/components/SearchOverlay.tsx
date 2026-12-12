@@ -9,8 +9,9 @@ import {
   CommandList,
 } from "#app/components/ui/command";
 import { Dialog, DialogContent, DialogTitle } from "#app/components/ui/dialog";
+import { PLAIN_TILE } from "#app/newtab/components/BookmarkTile";
 import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
-import { useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
+import { faviconLayout, useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
 import { useT } from "#app/newtab/i18n";
 import { claimEscape } from "#app/newtab/interaction";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
@@ -37,6 +38,7 @@ function ResultIcon({ node }: { node: BookmarkNode }) {
 function BookmarkResultIcon({ id, url }: { id: string; url: string }) {
   const visual = useFaviconVisual(url);
   const custom = useCustomIcon(id);
+  const tileStyle = useConfigStore((s) => s.config.icons.tileStyle);
   if (custom) {
     return (
       <span className={ICON_BOX}>
@@ -44,14 +46,22 @@ function BookmarkResultIcon({ id, url }: { id: string; url: string }) {
       </span>
     );
   }
-  const tone = visual?.faviconUrl ? visual.tone : undefined;
+  // Same look as the grid tiles (`icons.tileStyle`).
+  const layout = visual?.faviconUrl ? faviconLayout(visual, tileStyle) : undefined;
   return (
     <span
-      className={`${ICON_BOX} ${tone === "light" ? "ring-1 ring-foreground/10 ring-inset" : ""}`}
-      style={{ backgroundColor: visual?.color ?? "#dadce0" }}
+      className={`${ICON_BOX} ${layout === "plain" ? "ring-1 ring-foreground/10 ring-inset" : ""}`}
+      style={{
+        backgroundColor: layout === "plain" ? PLAIN_TILE : (visual?.color ?? "#dadce0"),
+      }}
+      data-layout={layout}
     >
       {visual?.faviconUrl ? (
-        <img className="size-[18px] object-contain" src={visual.faviconUrl} alt="" />
+        <img
+          className={layout === "full" ? "size-full object-cover" : "size-[18px] object-contain"}
+          src={visual.faviconUrl}
+          alt=""
+        />
       ) : (
         <span className="font-semibold text-[13px] text-white uppercase">
           {getDomainStem(url).charAt(0)}

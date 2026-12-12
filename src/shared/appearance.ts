@@ -26,5 +26,29 @@ export function resolveRootVars(config: TesseraConfig): Record<string, string> {
       config.theme.backgroundSource === "theme" ? "none" : LIGHT_TEXT_SHADOW;
   }
   vars["--bookmark-icon-size"] = `${ICON_SIZES[config.icons.size]}px`;
+  Object.assign(vars, shapeVars(config.icons));
+  return vars;
+}
+
+const FOLDER_GLYPH_RADIUS: Record<TesseraConfig["icons"]["folderGlyphShape"], string> = {
+  circle: "50%",
+  rounded: "28%",
+  square: "8%",
+};
+
+/**
+ * User overrides of the theme's tile shape. Radii are percentages so they scale with
+ * the icon size; folder previews of circle tiles stay rounded squares (a 3×3 grid
+ * would be clipped by a circle), like the built-in circle themes.
+ */
+function shapeVars(icons: TesseraConfig["icons"]): Record<string, string> {
+  const vars: Record<string, string> = {
+    "--folder-glyph-radius": FOLDER_GLYPH_RADIUS[icons.folderGlyphShape],
+  };
+  if (icons.tileShape === "theme") return vars;
+  const radius = { square: "0%", rounded: `${icons.tileRadius}%`, circle: "50%" }[icons.tileShape];
+  vars["--theme-icon-border-radius" satisfies ThemeVar] = radius;
+  vars["--theme-folder-border-radius" satisfies ThemeVar] =
+    icons.tileShape === "circle" ? "28%" : radius;
   return vars;
 }

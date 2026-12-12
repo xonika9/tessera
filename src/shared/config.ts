@@ -38,6 +38,19 @@ export const TesseraConfigSchema = z.object({
       folderBackgroundOpacity: z.number().min(0).max(1).default(0.85),
       /** Ask a public favicon service for sites the browser has no icon for (public hosts only). */
       fetchMissingOnline: z.boolean().default(true),
+      /** Tile outline: the theme's own, or forced square / rounded (`tileRadius`) / circle. */
+      tileShape: z.enum(["theme", "square", "rounded", "circle"]).default("theme"),
+      /** Corner radius of `rounded` tiles, in percent of the tile size. */
+      tileRadius: z.number().min(0).max(40).default(22),
+      /** Shape of the folder glyph that stands for a nested folder in folder previews. */
+      folderGlyphShape: z.enum(["circle", "rounded", "square"]).default("circle"),
+      /**
+       * Favicon tiles: `plain` — the favicon on a white tile; `adaptive` — large icons on
+       * their own opaque plate fill the whole tile, the rest sit on a white tile.
+       */
+      tileStyle: z.enum(["plain", "adaptive"]).default("adaptive"),
+      /** Favicons in folder previews: `full` cell, on a `plain` white cell, or `adaptive`. */
+      miniStyle: z.enum(["full", "plain", "adaptive"]).default("adaptive"),
     })
     .default({
       size: "medium",
@@ -46,11 +59,17 @@ export const TesseraConfigSchema = z.object({
       folderBackgroundColor: "#ffffff",
       folderBackgroundOpacity: 0.85,
       fetchMissingOnline: true,
+      tileShape: "theme",
+      tileRadius: 22,
+      folderGlyphShape: "circle",
+      tileStyle: "adaptive",
+      miniStyle: "adaptive",
     }),
   dock: z
     .object({
       enabled: z.boolean().default(true),
       folderId: z.string().default("2"),
+      align: z.enum(["center", "left"]).default("center"),
       doubleClickOpensFolder: z.boolean().default(true),
       backgroundSource: z.enum(["theme", "color"]).default("theme"),
       backgroundColor: z.string().default("#222c3f"),
@@ -59,6 +78,7 @@ export const TesseraConfigSchema = z.object({
     .default({
       enabled: true,
       folderId: "2",
+      align: "center",
       doubleClickOpensFolder: true,
       backgroundSource: "theme",
       backgroundColor: "#222c3f",

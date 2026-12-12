@@ -6,6 +6,7 @@ const distPath = resolve(import.meta.dirname, "../dist");
 export async function launchExtension(
   viewport = { width: 1440, height: 900 },
   locale = "en-US",
+  deviceScaleFactor = 1,
 ): Promise<{ context: BrowserContext; extensionId: string; serviceWorker: Worker }> {
   // Pin the UI language so "auto" localization is deterministic on any host.
   const context = await chromium.launchPersistentContext("", {
@@ -13,6 +14,7 @@ export async function launchExtension(
     headless: true,
     viewport,
     locale,
+    deviceScaleFactor,
     args: [
       `--disable-extensions-except=${distPath}`,
       `--load-extension=${distPath}`,

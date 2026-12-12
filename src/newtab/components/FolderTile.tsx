@@ -1,8 +1,9 @@
 import { Folder } from "lucide-react";
 import { folderPageUrl } from "#app/newtab/actions";
+import { PLAIN_TILE } from "#app/newtab/components/BookmarkTile";
 import { useTileInteraction } from "#app/newtab/components/tile-interaction";
 import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
-import { useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
+import { faviconLayout, useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
 import { isBackgroundOpen, openBookmark } from "#app/newtab/open-bookmark";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
@@ -18,6 +19,7 @@ interface FolderTileProps {
 function MiniBookmark({ id, url }: { id: string; url: string }) {
   const visual = useFaviconVisual(url);
   const custom = useCustomIcon(id);
+  const miniStyle = useConfigStore((s) => s.config.icons.miniStyle);
   if (custom) {
     return (
       <span className="mini-cell mini-custom">
@@ -25,12 +27,22 @@ function MiniBookmark({ id, url }: { id: string; url: string }) {
       </span>
     );
   }
+  const layout = visual?.faviconUrl ? faviconLayout(visual, miniStyle) : undefined;
+  const background =
+    layout === "full"
+      ? visual?.fullBleed
+        ? visual.color
+        : "transparent"
+      : layout === "plain"
+        ? PLAIN_TILE
+        : (visual?.color ?? "var(--tile-placeholder)");
   return (
     <span
       className="mini-cell mini-bookmark"
       data-state={visual ? "ready" : "loading"}
       data-tone={visual?.faviconUrl ? visual.tone : undefined}
-      style={{ backgroundColor: visual?.color ?? "var(--tile-placeholder)" }}
+      data-layout={layout}
+      style={{ backgroundColor: background }}
     >
       {visual?.faviconUrl ? (
         <img src={visual.faviconUrl} alt="" draggable={false} />

@@ -106,7 +106,7 @@ export const KV_KEYS = {
  * `ensureCacheSchema` drops the stale entries, so users never need "Clear cache".
  * User data (wallpaper, custom icons) is never touched.
  */
-export const CACHE_SCHEMA_VERSION = 3;
+export const CACHE_SCHEMA_VERSION = 6;
 
 /** Clears the derived caches when they were written by another cache schema version. */
 export async function ensureCacheSchema(

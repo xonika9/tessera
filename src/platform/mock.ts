@@ -127,10 +127,12 @@ interface MockFavicon {
   /** Central circle with a white play triangle. */
   center?: string;
   online?: boolean;
+  /** The (mocked) online service also has a large version of this known icon. */
+  hires?: boolean;
 }
 
 const MOCK_FAVICONS: Record<string, MockFavicon> = {
-  "github.com": { bg: "transparent", fg: "#1b1f24", mark: "G", shape: "circle" },
+  "github.com": { bg: "transparent", fg: "#1b1f24", mark: "G", shape: "circle", hires: true },
   "wikipedia.org": { bg: "#ffffff", fg: "#202122", mark: "W" },
   "developer.mozilla.org": { bg: "#1b1b1b", fg: "#ffffff", mark: "M" },
   "typescriptlang.org": { bg: "#3178c6", fg: "#ffffff", mark: "TS" },
@@ -350,10 +352,11 @@ export function createMockPlatform(): PlatformAdapters {
       getFaviconUrl(pageUrl: string) {
         return mockFaviconDataUrl(pageUrl);
       },
-      async fetchRemoteFavicon(host) {
+      async fetchRemoteFavicon(host, options) {
         window.__tesseraRemoteFaviconHosts ??= [];
         window.__tesseraRemoteFaviconHosts.push(host);
         const spec = MOCK_FAVICONS[host.replace(/^www\./, "")];
+        if (options?.minSize) return spec?.hires ? mockFaviconSvg(spec) : null;
         return spec?.online ? mockFaviconSvg(spec) : null;
       },
     },

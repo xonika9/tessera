@@ -1,11 +1,20 @@
 import { ImageUp, RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "#app/components/ui/button";
+import { Input } from "#app/components/ui/input";
+import { Label } from "#app/components/ui/label";
 import { BookmarkIcon } from "#app/newtab/components/BookmarkTile";
 import { Dialog } from "#app/newtab/dialogs/Dialog";
 import { deleteCustomIcon, setCustomIcon, useCustomIcon } from "#app/newtab/favicon/custom-icons";
-import { refreshFaviconVisual } from "#app/newtab/favicon/favicon-visual";
+import { refreshFaviconVisual, useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
+import {
+  GLYPH_COLORS,
+  GLYPH_ICONS,
+  type Glyph,
+  renderGlyphIcon,
+} from "#app/newtab/favicon/glyph-icon";
 import { useT } from "#app/newtab/i18n";
+import { ColorInput } from "#app/newtab/settings/controls";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { getDomainStem } from "#app/shared/url";
 
@@ -16,10 +25,32 @@ export function IconDialog({ id, onClose }: { id: string; onClose: () => void })
   const custom = useCustomIcon(id);
   const fileRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const visual = useFaviconVisual(node?.url ?? "");
+  const [color, setColor] = useState<string | null>(null);
+  const [glyph, setGlyph] = useState<Glyph | null>(null);
+  const [emoji, setEmoji] = useState("");
   const t = useT();
 
   if (!node?.url) return null;
   const url = node.url;
+  const tileColor = color ?? visual?.color ?? GLYPH_COLORS[2] ?? "#2563eb";
+  const letter: Glyph = {
+    kind: "letter",
+    value: (node.title || getDomainStem(url)).trim().charAt(0).toUpperCase() || "•",
+  };
+
+  /** Any color or symbol pick immediately replaces the tile with a generated image. */
+  const design = async (nextColor: string, nextGlyph: Glyph) => {
+    setColor(nextColor);
+    setGlyph(nextGlyph);
+    try {
+      setError(null);
+      await setCustomIcon(id, await renderGlyphIcon(nextColor, nextGlyph));
+    } catch {
+      setError(t("icon.unreadable"));
+    }
+  };
+  const isIcon = (name: string) => glyph?.kind === "icon" && glyph.name === name;
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
@@ -82,6 +113,79 @@ export function IconDialog({ id, onClose }: { id: string; onClose: () => void })
               e.target.value = "";
             }}
           />
+        </div>
+      </div>
+      <div className="flex flex-col gap-3 border-t pt-4" data-testid="icon-designer">
+        <Label className="text-muted-foreground text-xs">{t("icon.color")}</Label>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {GLYPH_COLORS.map((swatch) => (
+            <button
+              key={swatch}
+              type="button"
+              className="size-6 rounded-md ring-1 ring-foreground/10 ring-inset aria-pressed:outline-2 aria-pressed:outline-ring aria-pressed:outline-offset-2"
+              style={{ backgroundColor: swatch }}
+              aria-label={swatch}
+              aria-pressed={glyph !== null && tileColor === swatch}
+              data-color={swatch}
+              onClick={() => void design(swatch, glyph ?? letter)}
+            />
+          ))}
+          <ColorInput
+            label={t("icon.customColor")}
+            value={tileColor}
+            onChange={(value) => void design(value, glyph ?? letter)}
+          />
+        </div>
+        <Label className="text-muted-foreground text-xs">{t("icon.symbol")}</Label>
+        <div className="flex flex-wrap gap-1">
+          <Button
+            type="button"
+            variant={glyph?.kind === "letter" ? "secondary" : "ghost"}
+            size="icon-sm"
+            aria-label={t("icon.letter")}
+            aria-pressed={glyph?.kind === "letter"}
+            onClick={() => void design(tileColor, letter)}
+          >
+            <span className="font-semibold">{letter.value}</span>
+          </Button>
+          {Object.entries(GLYPH_ICONS).map(([name, Icon]) => (
+            <Button
+              key={name}
+              type="button"
+              variant={isIcon(name) ? "secondary" : "ghost"}
+              size="icon-sm"
+              aria-label={name}
+              aria-pressed={isIcon(name)}
+              data-glyph={name}
+              onClick={() => void design(tileColor, { kind: "icon", name })}
+            >
+              <Icon aria-hidden />
+            </Button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2">
+          <Input
+            className="w-36"
+            data-skip-autofocus
+            aria-label={t("icon.emoji")}
+            placeholder={t("icon.emojiPlaceholder")}
+            value={emoji}
+            maxLength={16}
+            onChange={(event) => setEmoji(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              if (emoji.trim()) void design(tileColor, { kind: "emoji", value: emoji.trim() });
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!emoji.trim()}
+            onClick={() => void design(tileColor, { kind: "emoji", value: emoji.trim() })}
+          >
+            {t("icon.useEmoji")}
+          </Button>
         </div>
       </div>
     </Dialog>

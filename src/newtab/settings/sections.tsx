@@ -140,6 +140,34 @@ export function IconsSection() {
           />
         </div>
       </Group>
+      <Group title={t("icons.look")}>
+        <Row label={t("icons.tileStyle")}>
+          <Segmented
+            label={t("icons.tileStyle")}
+            testId="tile-style"
+            value={icons.tileStyle}
+            options={[
+              { value: "adaptive", label: t("icons.styleAdaptive") },
+              { value: "plain", label: t("icons.stylePlain") },
+            ]}
+            onChange={(tileStyle) => patch("icons", { tileStyle })}
+          />
+        </Row>
+        <Row label={t("icons.miniStyle")}>
+          <Segmented
+            label={t("icons.miniStyle")}
+            testId="mini-style"
+            value={icons.miniStyle}
+            options={[
+              { value: "adaptive", label: t("icons.styleAdaptive") },
+              { value: "plain", label: t("icons.stylePlain") },
+              { value: "full", label: t("icons.styleFull") },
+            ]}
+            onChange={(miniStyle) => patch("icons", { miniStyle })}
+          />
+        </Row>
+        <Hint>{t("icons.styleHint")}</Hint>
+      </Group>
       <Group title={t("icons.favicons")}>
         <Toggle
           label={t("icons.fetchOnline")}
@@ -344,6 +372,47 @@ export function ThemeSection() {
           />
         ))}
       </div>
+      <Group title={t("shape.title")}>
+        <Row label={t("shape.tiles")}>
+          <Segmented
+            label={t("shape.tiles")}
+            testId="tile-shape"
+            value={config.icons.tileShape}
+            options={[
+              { value: "theme", label: t("shape.fromTheme") },
+              { value: "square", label: t("shape.square") },
+              { value: "rounded", label: t("shape.rounded") },
+              { value: "circle", label: t("shape.circle") },
+            ]}
+            onChange={(tileShape) => patch("icons", { tileShape })}
+          />
+        </Row>
+        <Slider
+          label={t("shape.radius")}
+          testId="slider-tileRadius"
+          value={config.icons.tileRadius}
+          min={0}
+          max={40}
+          step={1}
+          format={(value) => `${value}%`}
+          disabled={config.icons.tileShape !== "rounded"}
+          onChange={(tileRadius) => patch("icons", { tileRadius })}
+        />
+        <Row label={t("shape.folderGlyph")}>
+          <Segmented
+            label={t("shape.folderGlyph")}
+            testId="folder-glyph-shape"
+            value={config.icons.folderGlyphShape}
+            options={[
+              { value: "circle", label: t("shape.circle") },
+              { value: "rounded", label: t("shape.rounded") },
+              { value: "square", label: t("shape.square") },
+            ]}
+            onChange={(folderGlyphShape) => patch("icons", { folderGlyphShape })}
+          />
+        </Row>
+        <Hint>{t("shape.hint")}</Hint>
+      </Group>
     </>
   );
 }

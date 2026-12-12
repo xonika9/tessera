@@ -19,9 +19,9 @@ test.afterEach(async () => {
 const grid = () => page.getByTestId("main");
 const dock = () => page.getByTestId("dock");
 
-test("renders the root grid, favicon badges, text fallbacks, and the dock", async () => {
+test("renders the root grid, favicons, text fallbacks, and the dock", async () => {
   await expect(grid().getByTestId("bookmark-tile")).toHaveCount(25);
-  await expect(grid().locator(".tile-badge").first()).toBeVisible();
+  await expect(grid().locator(".tile-favicon").first()).toBeVisible();
   await expect(grid().locator(".tile-stem", { hasText: "localhost" })).toBeVisible();
   await expect(grid().locator(".tile-stem", { hasText: "wiki" })).toBeVisible();
   await expect(grid().locator('[data-kind="folder"] .mini-cell').first()).toBeVisible();
@@ -98,29 +98,48 @@ test("applies layout, icon size, preview mode, and theme from config", async () 
   expect(bg.trim()).toBe("#1e5f8c");
 });
 
-test("tile tones: dark icons get graphite, light/monochrome ones white, accents never win", async () => {
-  const tone = (label: string) =>
+test("tile looks: large icons on their own plate fill the tile, the rest sit on white", async () => {
+  const look = (label: string) =>
     grid()
       .getByRole("link", { name: label, exact: true })
       .locator(".tile-icon")
       .evaluate((el) => ({
+        layout: el.getAttribute("data-layout"),
         tone: el.getAttribute("data-tone"),
         background: getComputedStyle(el).backgroundColor,
-        bare: el.querySelector(".tile-favicon--bare") !== null,
       }));
-  // Black icon with a small red dot → graphite tile, favicon without the light disc.
-  expect(await tone("X")).toMatchObject({ tone: "dark", bare: true });
-  // Blue icon with a red center → stays blue.
-  const vk = await tone("VK");
-  expect(vk.tone).toBe("color");
+  // Black square icon with a small red dot → fills the tile; the tile shows the plate color.
+  expect(await look("X")).toMatchObject({
+    layout: "full",
+    tone: "dark",
+    background: "rgb(10, 10, 10)",
+  });
+  // Blue plate with a red center → fills the tile in its blue, accents never win.
+  const vk = await look("VK");
+  expect(vk.layout).toBe("full");
   const [r, , b] = (vk.background.match(/\d+/g) ?? []).map(Number);
   expect(b).toBeGreaterThan(r ?? 255);
-  // White square with a dark letter → clean white tile.
-  expect(await tone("Wikipedia")).toMatchObject({
-    tone: "light",
+  // A round logo has no square plate → favicon on a white tile.
+  expect(await look("GitHub")).toMatchObject({
+    layout: "plain",
     background: "rgb(255, 255, 255)",
-    bare: true,
   });
+
+  // "On white" puts every favicon on a white tile.
+  await setMockConfig(page, { icons: { tileStyle: "plain" } });
+  expect(await look("X")).toMatchObject({ layout: "plain", background: "rgb(255, 255, 255)" });
+
+  // Folder previews: "Always fill" covers every cell, "On white" none.
+  const cells = grid().getByRole("button", { name: "Development" }).locator(".mini-bookmark");
+  await setMockConfig(page, { icons: { miniStyle: "full" } });
+  await expect(cells.first()).toHaveAttribute("data-layout", "full");
+  expect(await cells.evaluateAll((els) => els.every((el) => el.dataset.layout === "full"))).toBe(
+    true,
+  );
+  await setMockConfig(page, { icons: { miniStyle: "plain" } });
+  expect(await cells.evaluateAll((els) => els.every((el) => el.dataset.layout === "plain"))).toBe(
+    true,
+  );
 });
 
 test("online favicon fallback fills missing icons for public hosts only", async () => {
@@ -134,7 +153,8 @@ test("online favicon fallback fills missing icons for public hosts only", async 
     "light",
   );
   const asked = await page.evaluate(() => window.__tesseraRemoteFaviconHosts ?? []);
-  expect(asked).toEqual(expect.arrayContaining(["kick.com", "chatgpt.com"]));
+  // GitHub has a browser favicon too, but a sharp online version is still requested.
+  expect(asked).toEqual(expect.arrayContaining(["kick.com", "chatgpt.com", "github.com"]));
   for (const host of asked) {
     expect(host).not.toMatch(/localhost|^192\.168\.|\.internal$|^127\.|^10\./);
   }

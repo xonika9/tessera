@@ -240,6 +240,30 @@ test("Theme gallery, background sources, and filter apply live", async () => {
   await expect(page.locator(".background-image")).toHaveAttribute("data-source", "theme");
 });
 
+test("Icon shape: tile shape, corner radius, and folder icon shape override the theme", async () => {
+  await openSettings("theme");
+  const icon = tile("GitHub").locator(".tile-icon");
+  const glyph = tile("Development").locator(".mini-folder-disc").first();
+  await expect(glyph).toHaveCSS("border-radius", "50%");
+  const themeRadius = await icon.evaluate((el) => getComputedStyle(el).borderRadius);
+  await expect(settings().getByTestId("slider-tileRadius").getByRole("slider")).toBeDisabled();
+
+  await settings().getByTestId("tile-shape").getByRole("tab", { name: "Circle" }).click();
+  await expect(icon).toHaveCSS("border-radius", "50%");
+  // Folder previews stay rounded squares under circle tiles so the grid is not clipped.
+  await expect(tile("Development").locator(".tile-icon")).toHaveCSS("border-radius", "28%");
+
+  await settings().getByTestId("tile-shape").getByRole("tab", { name: "Rounded" }).click();
+  await slide("slider-tileRadius", 10);
+  await expect(icon).toHaveCSS("border-radius", "10%");
+
+  await settings().getByTestId("folder-glyph-shape").getByRole("tab", { name: "Square" }).click();
+  await expect(glyph).toHaveCSS("border-radius", "8%");
+
+  await settings().getByTestId("tile-shape").getByRole("tab", { name: "From theme" }).click();
+  await expect(icon).toHaveCSS("border-radius", themeRadius);
+});
+
 test("Text color comes from the theme on any wallpaper and can be forced light or dark", async () => {
   await openSettings("background");
   await settings()

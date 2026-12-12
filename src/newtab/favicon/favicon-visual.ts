@@ -2,7 +2,12 @@ import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { getPlatform } from "#app/platform/index";
-import { fallbackColorForHost, pickTileStyle, type TileTone } from "#app/shared/color";
+import {
+  fallbackColorForHost,
+  opaquePlateColor,
+  pickTileStyle,
+  type TileTone,
+} from "#app/shared/color";
 import { CACHE_SCHEMA_VERSION, ensureCacheSchema, getKeyValueStore, KV_KEYS } from "#app/shared/kv";
 import { getHostKey, getPublicHost } from "#app/shared/url";
 
@@ -13,6 +18,11 @@ export interface FaviconVisual {
   tone: TileTone;
   /** `null` when the site has no favicon → render the domain text badge instead. */
   faviconUrl: string | null;
+  /**
+   * Large icon (≥ 64 px or vector) on its own opaque plate: can fill the whole tile like
+   * an app icon. `color` is then the plate's edge color, shown behind its rounded corners.
+   */
+  fullBleed: boolean;
 }
 
 interface CachedVisual {
@@ -24,12 +34,27 @@ interface CachedVisual {
   remoteFavicon?: string;
   /** The online fallback already ran for this host (found or not). */
   onlineTried: boolean;
+  /** The browser's own favicon at its real pixel size (`data:` URL), see `nativeFavicon`. */
+  localFavicon?: string;
+  fullBleed?: boolean;
 }
 
 /** Parallel downloads from the online favicon service. */
 const REMOTE_CONCURRENCY = 4;
-const FAVICON_SIZE = 64;
+/**
+ * Requested size of the browser's favicon. Chrome stores favicons at 16/32 px and serves
+ * larger requests (or the same request on a Retina screen) as a blocky nearest-neighbor
+ * upscale; `nativeFavicon` undoes that so the page can scale the real pixels smoothly.
+ */
+const FAVICON_SIZE = 32;
+/**
+ * An online icon replaces the browser's own favicon when it is at least this many times
+ * larger (16 → 24+, 32 → 48+); tiles draw icons at ~45 CSS px (~90 device px on Retina).
+ */
+const HIRES_FACTOR = 1.5;
 const SAMPLE_SIZE = 32;
+/** Smaller favicons would look blurry stretched over the whole tile. */
+const FULL_BLEED_MIN_SIZE = 64;
 /** Unresolvable host: whatever the browser returns for it is its generic placeholder icon. */
 const MISSING_FAVICON_PROBE = "https://tessera-missing-favicon.invalid/";
 
@@ -72,13 +97,16 @@ export function startFaviconConfigSync(): () => void {
 let activeDownloads = 0;
 const downloadQueue: (() => void)[] = [];
 
-async function fetchRemoteLimited(host: string): Promise<string | null> {
+async function fetchRemoteLimited(
+  host: string,
+  options?: { minSize?: number },
+): Promise<string | null> {
   if (activeDownloads >= REMOTE_CONCURRENCY) {
     await new Promise<void>((resume) => downloadQueue.push(resume));
   }
   activeDownloads += 1;
   try {
-    return await getPlatform().favicon.fetchRemoteFavicon(host);
+    return await getPlatform().favicon.fetchRemoteFavicon(host, options);
   } finally {
     activeDownloads -= 1;
     downloadQueue.shift()?.();
@@ -103,6 +131,51 @@ function samplePixels(img: HTMLImageElement, size: number): Uint8ClampedArray {
   if (!ctx) return new Uint8ClampedArray();
   ctx.drawImage(img, 0, 0, size, size);
   return ctx.getImageData(0, 0, size, size).data;
+}
+
+/** Every `block`×`block` square of the image is a single color (a nearest-neighbor upscale). */
+function isBlockUpscale(pixels: Uint8ClampedArray, width: number, block: number): boolean {
+  const at = (x: number, y: number, c: number) => pixels[(y * width + x) * 4 + c] ?? 0;
+  for (let y = 0; y < width; y += block) {
+    for (let x = 0; x < width; x += block) {
+      for (let dy = 0; dy < block; dy++) {
+        for (let dx = 0; dx < block; dx++) {
+          for (let c = 0; c < 4; c++) {
+            if (Math.abs(at(x + dx, y + dy, c) - at(x, y, c)) > 2) return false;
+          }
+        }
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * The browser's favicon at its real resolution. Chrome may hand back a 16/32 px icon
+ * blown up 2×/4× with hard pixel blocks (always on Retina screens); such an image is
+ * shrunk back to the original pixels (`data:` URL) so the tile scales it smoothly and
+ * its true size decides whether it is large enough to fill a tile.
+ */
+async function nativeFavicon(src: string): Promise<{ url: string; size: number }> {
+  const img = await loadImage(src);
+  const width = img.naturalWidth;
+  if (src.startsWith("data:image/svg") || width === 0 || width !== img.naturalHeight) {
+    return { url: src, size: FAVICON_SIZE };
+  }
+  const pixels = samplePixels(img, width);
+  const block = [8, 4, 2].find(
+    (k) => width % k === 0 && width / k >= 16 && isBlockUpscale(pixels, width, k),
+  );
+  if (!block) return { url: src, size: width };
+  const size = width / block;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return { url: src, size: width };
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, 0, 0, size, size);
+  return { url: canvas.toDataURL("image/png"), size };
 }
 
 function getMissingSignature(): Promise<Uint8ClampedArray | null> {
@@ -132,8 +205,29 @@ async function styleFor(src: string, checkPlaceholder: boolean): Promise<Favicon
     const placeholder = await getMissingSignature();
     if (placeholder && isSameImage(samplePixels(img, 16), placeholder)) return null;
   }
-  const style = pickTileStyle(samplePixels(img, SAMPLE_SIZE));
-  return style ? { ...style, faviconUrl: src } : null;
+  const pixels = samplePixels(img, SAMPLE_SIZE);
+  const style = pickTileStyle(pixels);
+  if (!style) return null;
+  // Vector images report their declared size; Chrome's own favicons are at most 32 px.
+  const large = img.naturalWidth >= FULL_BLEED_MIN_SIZE || src.startsWith("data:image/svg");
+  const plate = large ? opaquePlateColor(pixels, SAMPLE_SIZE) : null;
+  return plate
+    ? { ...style, color: plate, faviconUrl: src, fullBleed: true }
+    : { ...style, faviconUrl: src, fullBleed: false };
+}
+
+/**
+ * How a favicon is drawn: `full` covers the whole tile/cell (large icons on their own
+ * opaque plate, or every icon in the `full` style), `plain` sits on a white surface.
+ */
+export type FaviconLayout = "full" | "plain";
+
+export function faviconLayout(
+  visual: FaviconVisual,
+  style: "full" | "plain" | "adaptive",
+): FaviconLayout {
+  if (style === "adaptive") return visual.fullBleed ? "full" : "plain";
+  return style;
 }
 
 let cacheSchemaReady: Promise<unknown> | null = null;
@@ -148,12 +242,14 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
   await whenCacheReady();
   const kv = getKeyValueStore();
   const cacheKey = `${KV_KEYS.faviconPrefix}${host}`;
-  const faviconUrl = getPlatform().favicon.getFaviconUrl(pageUrl, FAVICON_SIZE) || null;
+  const favicon = getPlatform().favicon;
+  const faviconUrl = favicon.getFaviconUrl(pageUrl, FAVICON_SIZE) || null;
   const publicHost = onlineFallback ? getPublicHost(pageUrl) : null;
   const textTile: FaviconVisual = {
     color: fallbackColorForHost(host),
     tone: "color",
     faviconUrl: null,
+    fullBleed: false,
   };
 
   const cached = await kv.get<CachedVisual>(cacheKey).catch(() => undefined);
@@ -165,15 +261,34 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
     return {
       color: cached.color,
       tone: cached.tone,
-      faviconUrl: cached.remoteFavicon ?? faviconUrl,
+      fullBleed: cached.fullBleed ?? false,
+      faviconUrl: cached.remoteFavicon ?? cached.localFavicon ?? faviconUrl,
     };
   }
 
   let visual: FaviconVisual | null = null;
   let remoteFavicon: string | undefined;
+  let localFavicon: string | undefined;
+  let localSize = FAVICON_SIZE;
   if (faviconUrl) {
-    visual = await styleFor(faviconUrl, true).catch(() => null);
+    const local = await nativeFavicon(faviconUrl).catch(() => null);
+    if (local) {
+      visual = await styleFor(local.url, true).catch(() => null);
+      localSize = local.size;
+      if (local.url !== faviconUrl) localFavicon = local.url;
+    }
   }
+  if (visual && publicHost) {
+    // The browser's favicon is at most 32 px: swap in a sharper online version when one exists.
+    const minSize = Math.ceil(localSize * HIRES_FACTOR);
+    const hires = await fetchRemoteLimited(publicHost, { minSize }).catch(() => null);
+    const sharp = hires ? await styleFor(hires, false).catch(() => null) : null;
+    if (sharp) {
+      visual = sharp;
+      remoteFavicon = hires ?? undefined;
+    }
+  }
+  if (remoteFavicon) localFavicon = undefined;
   if (!visual && publicHost) {
     // The browser has no icon for this site (e.g. never visited in this profile): ask online once.
     const remote = await fetchRemoteLimited(publicHost).catch(() => null);
@@ -190,7 +305,9 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
       color: visual.color,
       tone: visual.tone,
       hasFavicon: visual.faviconUrl !== null,
+      fullBleed: visual.fullBleed,
       remoteFavicon,
+      localFavicon,
       onlineTried: publicHost !== null,
     })
     .catch(() => undefined);

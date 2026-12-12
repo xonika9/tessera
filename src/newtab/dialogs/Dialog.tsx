@@ -47,7 +47,9 @@ export function Dialog({
   /** First text field (selected, ready to retype), otherwise the primary button. */
   const initialFocus = () => {
     const form = formRef.current;
-    const field = form?.querySelector<HTMLInputElement>("input:not([type=file]):not([hidden])");
+    const field = form?.querySelector<HTMLInputElement>(
+      "input:not([type=file]):not([type=color]):not([hidden]):not([data-skip-autofocus])",
+    );
     if (field) {
       queueMicrotask(() => field.select());
       return field;

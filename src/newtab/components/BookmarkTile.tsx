@@ -1,8 +1,9 @@
 import type { CSSProperties } from "react";
 import { useTileInteraction } from "#app/newtab/components/tile-interaction";
 import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
-import { useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
+import { faviconLayout, useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
 import { openBookmark } from "#app/newtab/open-bookmark";
+import { useConfigStore } from "#app/newtab/state/config-store";
 import type { BookmarkNode } from "#app/platform/types";
 import { getDomainStem } from "#app/shared/url";
 
@@ -18,7 +19,13 @@ function stemFontSize(stem: string, iconSize: number): number {
   return Math.round(Math.max(iconSize * 0.14, Math.min(iconSize * 0.24, fit)));
 }
 
-/** Tile artwork: custom image, favicon badge on the dominant color, or domain text. */
+/** Surface behind favicons that do not fill the tile. */
+export const PLAIN_TILE = "#ffffff";
+
+/**
+ * Tile artwork: custom image, the favicon (filling the tile or on a white tile, see
+ * `faviconLayout`), or the domain as text on a color derived from the host.
+ */
 export function BookmarkIcon({
   node,
   iconSize,
@@ -28,6 +35,7 @@ export function BookmarkIcon({
 }) {
   const visual = useFaviconVisual(node.url);
   const custom = useCustomIcon(node.id);
+  const tileStyle = useConfigStore((s) => s.config.icons.tileStyle);
   const stem = getDomainStem(node.url);
 
   if (custom) {
@@ -37,26 +45,25 @@ export function BookmarkIcon({
       </span>
     );
   }
-  const style: CSSProperties = { backgroundColor: visual?.color ?? "var(--tile-placeholder)" };
+  const layout = visual?.faviconUrl ? faviconLayout(visual, tileStyle) : undefined;
+  const style: CSSProperties = {
+    backgroundColor: layout === "plain" ? PLAIN_TILE : (visual?.color ?? "var(--tile-placeholder)"),
+  };
   return (
     <span
       className="tile-icon"
       style={style}
       data-state={visual ? "ready" : "loading"}
       data-tone={visual?.faviconUrl ? visual.tone : undefined}
+      data-layout={layout}
     >
-      {visual?.faviconUrl && visual.tone !== "color" ? (
-        // Graphite/white tiles already contrast with the favicon: no light disc.
+      {visual?.faviconUrl ? (
         <img
-          className="tile-favicon tile-favicon--bare"
+          className={`tile-favicon tile-favicon--${layout}`}
           src={visual.faviconUrl}
           alt=""
           draggable={false}
         />
-      ) : visual?.faviconUrl ? (
-        <span className="tile-badge">
-          <img className="tile-favicon" src={visual.faviconUrl} alt="" draggable={false} />
-        </span>
       ) : visual ? (
         <span className="tile-stem" style={{ fontSize: stemFontSize(stem, iconSize) }}>
           {stem}
