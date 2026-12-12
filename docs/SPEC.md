@@ -18,14 +18,15 @@
 - **Top bar (56 px):**
   - Root bookmark folders switcher (`Bookmarks Bar`, `Other Bookmarks`, `Mobile Bookmarks` — dynamic from `chrome.bookmarks.getTree()`).
   - Breadcrumb trail when inside a subfolder, with click-to-navigate up.
+  - Folder navigation is recorded in browser history (`#folder=<id>`), so Back/Forward and the macOS trackpad swipe step between folders instead of leaving the page.
   - Search button (`🔍`) opening instant bookmark search.
 - **Bookmark Grid:**
   - Centered responsive grid controlled by `Layout` settings (`maxColumns`, `columnGap`, `rowGap`).
-  - **Bookmark tiles:** rounded square styled from the favicon (via MV3 `/_favicon/`, online fallback, area-based color analysis + `IndexedDB` cache): a colored tile in the icon's dominant color by area with a centered circular favicon badge; a graphite tile (`#0e0e0e`–`#1a1a1a`) with the bare favicon for mostly-black icons; a clean white tile with the bare favicon for light square icons and dark monochrome logos on a transparent/white backdrop. Clean domain-text tile when no favicon exists; 2-line centered label underneath with ellipsis.
+  - **Bookmark tiles:** rounded square styled from the favicon (via MV3 `/_favicon/`; Chrome's blocky nearest-neighbor upscale — always on Retina screens — is shrunk back to the real 16/32 px so the page scales it smoothly and its true size decides whether it may fill a tile, a high-resolution online icon when available, online fallback, pixel analysis + `IndexedDB` cache). `Icons → Icon look`: `Large ones fill` (default) — a large icon (≥ 64 px or vector) on its own opaque plate fills the whole tile like an app icon, with the plate color behind its rounded corners; every other favicon sits at 60% on a white tile; `On white` — every favicon on a white tile. Folder previews have the same choice plus `Always fill`. Clean domain-text tile on a host-derived color when no favicon exists; 2-line centered label underneath with ellipsis.
   - **Folder tiles:** configurable `3x3` (or `2x2`) mini-grid preview of child favicons and nested folders (folder-colored disc with a white folder glyph) on a translucent background (`folderBackgroundColor` + `folderBackgroundOpacity`), or plain folder icon when preview is disabled.
   - **Interactions:** click to open, `Cmd/Ctrl+Click` or middle-click to open in background tab, `Esc` to go up/close overlays, multi-select (`Shift+Click` toggles a tile, or marquee; `Shift`+marquee extends), drag-and-drop to reorder tiles and drop tiles _into_ folders.
 - **Bottom Dock (optional):**
-  - Bound to a chosen bookmark folder (`dock.folderId`), optional double-click on dock background to open that folder, background from theme or custom color + opacity.
+  - Bound to a chosen bookmark folder (`dock.folderId`), one row of at most `layout.maxColumns` icons laid out on the grid's own columns (same tile width, gap, and max width; no horizontal scroll), centered or left-aligned under the grid's first column (`dock.align`), optional double-click on dock background to open that folder, background from theme or custom color + opacity.
 
 ### 2. Context Menus
 

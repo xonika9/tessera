@@ -18,6 +18,7 @@ import {
   useCurrentFolder,
 } from "#app/newtab/state/bookmarks-store";
 import { startConfigSync, useConfigStore } from "#app/newtab/state/config-store";
+import { startHistorySync } from "#app/newtab/state/history-sync";
 import { hasOverlay, useUiStore } from "#app/newtab/state/ui-store";
 import { useApplyTheme } from "#app/newtab/theme/useApplyTheme";
 import { onBroadcast } from "#app/shared/broadcast";
@@ -66,7 +67,9 @@ export function App() {
     const stopFavicons = startFaviconConfigSync();
     const stopConfig = startConfigSync();
     const stopBookmarks = startBookmarksSync();
+    const stopHistory = startHistorySync();
     return () => {
+      stopHistory();
       stopFavicons();
       stopConfig();
       stopBookmarks();

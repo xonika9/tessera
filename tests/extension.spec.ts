@@ -35,13 +35,40 @@ test("folder navigation with breadcrumbs and Escape", async () => {
   await expect(crumbs).toContainText("Bookmarks Bar");
   await expect(crumbs).toContainText("Development");
   await expect(crumbs.locator('[aria-current="location"]')).toHaveText("Frontend");
+  // Inside a folder only the trail is shown, not the root tabs.
+  await expect(page.locator(".topbar-root")).toHaveCount(0);
 
   await crumbs.getByRole("button", { name: "Development" }).click();
   await expect(crumbs.locator('[aria-current="location"]')).toHaveText("Development");
 
   await page.keyboard.press("Escape");
   await expect(crumbs).toHaveCount(0);
+  await expect(page.locator(".topbar-root")).toHaveCount(3);
   await expect(grid().getByTestId("bookmark-tile")).toHaveCount(25);
+});
+
+test("browser Back/Forward (and the trackpad swipe) move between folders, not away from the page", async () => {
+  const folderId = () => grid().getAttribute("data-folder-id");
+  await grid().getByRole("button", { name: "Development" }).click();
+  const development = await folderId();
+  await grid().getByRole("button", { name: "Frontend" }).click();
+  const frontend = await folderId();
+  expect(page.url()).toMatch(new RegExp(`newtab\\.html\\?mock=1#folder=${frontend}$`));
+
+  await page.goBack();
+  await expect(grid()).toHaveAttribute("data-folder-id", development ?? "");
+  await page.goBack();
+  await expect(grid()).toHaveAttribute("data-folder-id", "1");
+  expect(page.url()).toMatch(/newtab\.html\?mock=1$/);
+  await page.goForward();
+  await expect(grid()).toHaveAttribute("data-folder-id", development ?? "");
+
+  // Escape to the previous folder steps back in history instead of adding an entry,
+  // so Forward re-enters the folder and one more Back still stays on the New Tab page.
+  await page.keyboard.press("Escape");
+  await expect(grid()).toHaveAttribute("data-folder-id", "1");
+  await page.goForward();
+  await expect(grid()).toHaveAttribute("data-folder-id", development ?? "");
 });
 
 test("opens bookmarks in place, and in a background tab on Cmd/Ctrl+click or middle click", async () => {

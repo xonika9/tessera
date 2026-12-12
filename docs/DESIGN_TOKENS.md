@@ -38,7 +38,7 @@ The page has two layers:
 ## Top Navigation Bar
 
 - **Height:** `56px`, horizontal padding `25px`, centered inline-flex items (`height: 20px`, `line-height: 20px`, `font-weight: 500`), translucent background `var(--theme-overlay-color)`, separator `var(--theme-topbar-box-shadow)`, optional frosted glass `var(--theme-topbar-backdrop-filter)`, `text-shadow: var(--theme-text-shadow)`.
-- **Active vs inactive root tab:** active `font-weight: 600`, opacity `1`; inactive opacity `0.78` (hover `1`). The current breadcrumb is `600`. Root tabs reserve their bold width so switching does not shift the row.
+- **Active vs inactive root tab:** active `font-weight: 600`, opacity `1`; inactive opacity `0.78` (hover `1`). Inside a folder the root tabs are hidden and only the breadcrumb trail (root › … › current) is shown; the current breadcrumb is `600`. Root tabs reserve their bold width so switching does not shift the row.
 
 ## Bottom Dock
 

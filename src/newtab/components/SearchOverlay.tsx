@@ -147,7 +147,8 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
                     <CommandItem
                       key={result.node.id}
                       value={result.node.id}
-                      className="gap-3"
+                      // No trailing check mark: it would reserve empty space on the right.
+                      className="gap-3 [&>svg:last-child]:hidden"
                       onPointerDown={(event) => {
                         background.current = event.metaKey || event.ctrlKey;
                       }}

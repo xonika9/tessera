@@ -16,26 +16,30 @@ export function TopBar() {
   const goTo = useBookmarksStore((s) => s.goTo);
   const roots = getRootFolders(tree);
   const crumbs = path.map((id) => index.get(id)).filter((n) => n !== undefined);
+  // Inside a folder the trail replaces the root tabs; its first crumb leads back to the root.
+  const inFolder = crumbs.length > 1;
 
   return (
     <header className="topbar" data-testid="topbar">
-      <nav className="topbar-roots" aria-label={t("app.rootFolders")}>
-        {roots.map((root) => (
-          <button
-            key={root.id}
-            type="button"
-            className="topbar-item topbar-root"
-            aria-current={root.id === path[0] ? "page" : undefined}
-            data-label={root.title}
-            data-drop-folder={root.id}
-            onClick={() => openRoot(root.id)}
-          >
-            {root.title}
-          </button>
-        ))}
-      </nav>
+      {!inFolder && (
+        <nav className="topbar-roots" aria-label={t("app.rootFolders")}>
+          {roots.map((root) => (
+            <button
+              key={root.id}
+              type="button"
+              className="topbar-item topbar-root"
+              aria-current={root.id === path[0] ? "page" : undefined}
+              data-label={root.title}
+              data-drop-folder={root.id}
+              onClick={() => openRoot(root.id)}
+            >
+              {root.title}
+            </button>
+          ))}
+        </nav>
+      )}
 
-      {crumbs.length > 1 && (
+      {inFolder && (
         <nav className="breadcrumbs" aria-label={t("app.breadcrumb")} data-testid="breadcrumbs">
           {crumbs.map((node, i) => {
             const isLast = i === crumbs.length - 1;

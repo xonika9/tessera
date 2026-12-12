@@ -1,0 +1,95 @@
+import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
+
+interface HistoryEntry {
+  tesseraPath: string[];
+  /** Position of this entry among the entries this page created (0 = first). */
+  tesseraIndex: number;
+}
+
+const sameRoute = (a: string[] | undefined, b: string[]) =>
+  a !== undefined && a.length === b.length && a.every((id, i) => id === b[i]);
+
+/** `#folder=<id>` for a subfolder (same format as "Open in new tab"), no hash at a root. */
+function urlFor(path: string[]): string {
+  const base = `${window.location.pathname}${window.location.search}`;
+  return path.length > 1 ? `${base}#folder=${path[path.length - 1]}` : base;
+}
+
+/**
+ * Makes folder navigation part of the browser history, so Back — including the
+ * trackpad swipe on macOS — returns to the previous folder instead of leaving the
+ * New Tab page, and Forward re-enters it. Going up to exactly the previous folder
+ * (Escape, a breadcrumb) steps back in history instead of adding an entry.
+ * Bookmark changes that only clean up the path replace the current entry.
+ */
+export function startHistorySync(): () => void {
+  /** Paths of the entries this page created, indexed by `tesseraIndex`. */
+  let stack: string[][] = [];
+  let position = 0;
+  /** Set while a path change comes from Back/Forward (or a step back we triggered). */
+  let restoring = false;
+
+  const record = (path: string[], mode: "push" | "replace") => {
+    if (mode === "push") {
+      stack = [...stack.slice(0, position + 1), path];
+      position = stack.length - 1;
+    } else {
+      stack[position] = path;
+    }
+    const entry: HistoryEntry = { tesseraPath: path, tesseraIndex: position };
+    if (mode === "push") history.pushState(entry, "", urlFor(path));
+    else history.replaceState(entry, "", urlFor(path));
+  };
+
+  const start = () => {
+    const { path } = useBookmarksStore.getState();
+    stack = [path];
+    position = 0;
+    record(path, "replace");
+  };
+
+  const stopStore = useBookmarksStore.subscribe((state, prev) => {
+    if (!state.loaded) return;
+    if (!prev.loaded) {
+      start();
+      return;
+    }
+    if (sameRoute(prev.path, state.path)) return;
+    if (restoring) {
+      restoring = false;
+      return;
+    }
+    // A bookmarks reload (new index) only repairs the path: no new history step.
+    if (state.index !== prev.index) {
+      record(state.path, "replace");
+      return;
+    }
+    if (position > 0 && sameRoute(stack[position - 1], state.path)) {
+      // Undo the store change and let Back apply it, so history stays a clean stack.
+      restoring = true;
+      useBookmarksStore.setState({ path: prev.path });
+      history.back();
+      return;
+    }
+    record(state.path, "push");
+  });
+
+  const onPopState = (event: PopStateEvent) => {
+    const entry = event.state as Partial<HistoryEntry> | null;
+    if (!entry?.tesseraPath || entry.tesseraIndex === undefined) return;
+    position = entry.tesseraIndex;
+    const { index } = useBookmarksStore.getState();
+    // Folders deleted meanwhile: keep the part of the path that still exists.
+    const path = entry.tesseraPath.filter((id) => index.has(id));
+    if (path.length === 0) return;
+    restoring = !sameRoute(useBookmarksStore.getState().path, path);
+    useBookmarksStore.setState({ path });
+  };
+  window.addEventListener("popstate", onPopState);
+
+  if (useBookmarksStore.getState().loaded) start();
+  return () => {
+    stopStore();
+    window.removeEventListener("popstate", onPopState);
+  };
+}

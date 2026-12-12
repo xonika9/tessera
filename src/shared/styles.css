@@ -188,8 +188,6 @@ body {
   display: flex;
   align-items: center;
   min-width: 0;
-  padding-left: 24px;
-  border-left: 1px solid color-mix(in srgb, currentColor 28%, transparent);
   overflow: hidden;
 }
 
@@ -259,11 +257,6 @@ body {
   color: inherit;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 120ms ease;
-}
-
-.tile:hover {
-  background-color: var(--theme-overlay-color-hover);
 }
 
 .tile:focus-visible {
@@ -443,17 +436,25 @@ body {
   position: relative;
   flex-shrink: 0;
   padding: 6px 25px 4px;
-  overflow-x: auto;
   box-shadow: var(--theme-dock-box-shadow);
   backdrop-filter: var(--theme-dock-backdrop-filter);
 }
 
-/* Gap comes from the grid's `columnGap` (Dock.tsx) so dock and grid share one rhythm. */
+/*
+ * The dock row copies the grid's geometry (Dock.tsx: same columns, gap, and max width),
+ * so left-aligned dock icons sit exactly under the grid's columns. It is one row tall:
+ * icons that do not fit the current width wrap out of view instead of scrolling.
+ */
 .dock-row {
-  display: flex;
-  gap: var(--column-gap, 16px);
-  width: max-content;
+  display: grid;
+  justify-content: center;
   margin: 0 auto;
+  overflow: hidden;
+}
+
+.dock[data-align="center"] .dock-row {
+  display: flex;
+  flex-wrap: wrap;
 }
 
 .dock-empty {
@@ -466,8 +467,7 @@ body {
 
 /* ---------- Selection, cut, drag-and-drop ---------- */
 
-.tile--selected,
-.tile--selected:hover {
+.tile--selected {
   background-color: var(--theme-selection-color);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-focus-ring-color) 55%, transparent);
 }
@@ -510,10 +510,6 @@ body.is-dragging,
 body.is-dragging .tile,
 body.is-dragging .topbar-item {
   cursor: grabbing;
-}
-
-body.is-dragging .tile:not(.tile--selected):hover {
-  background-color: transparent;
 }
 
 .marquee {

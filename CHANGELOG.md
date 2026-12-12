@@ -12,6 +12,9 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 - Settings → Icons → "Icon look": large icons on their own plate fill the whole tile like app icons, the rest sit on a white tile ("Large ones fill"), or every favicon sits on white ("On white"); folder previews also offer "Always fill".
 - Settings → Theme → "Icon shape": tile shape (from theme, square, rounded with an adjustable corner radius, or circle) and the shape of the folder icon in folder previews.
 - The Icon… dialog makes a tile icon in two clicks from a tile color plus a symbol, an emoji, or a letter.
+- The dock follows the grid: same columns and width, at most "Max columns" icons, no horizontal scrolling, and a new "Alignment" setting (centered or left).
+- Inside a folder the top bar shows only the breadcrumb trail; Back/Forward and the macOS trackpad swipe step between folders instead of leaving the page.
+- Tiles no longer get a gray frame on hover; search has even padding.
 
 ### Install / update
 

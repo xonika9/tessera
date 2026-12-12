@@ -198,10 +198,28 @@ test("Dock settings: hide, change folder, alignment, custom background", async (
     "Ars Technica",
     "Reuters",
   ]);
+  const firstX = async (locator: Locator) =>
+    Math.round((await locator.locator(".tile").first().boundingBox())?.x ?? 0);
+  const gridX = await firstX(page.getByTestId("bookmark-grid"));
+  expect(await firstX(dock)).toBeGreaterThan(gridX);
+  await settings().getByRole("tab", { name: "Left" }).click();
+  await expect(dock).toHaveAttribute("data-align", "left");
+  // Left-aligned dock icons sit under the grid's columns, not at the window edge.
+  await expect.poll(() => firstX(dock)).toBe(gridX);
+  const secondX = async (locator: Locator) =>
+    Math.round((await locator.locator(".tile").nth(1).boundingBox())?.x ?? 0);
+  expect(await secondX(dock)).toBe(await secondX(page.getByTestId("bookmark-grid")));
+  // The dock shows at most as many icons as the grid has columns, without scrolling.
+  await settings().locator('[data-section="layout"]').click();
+  await slide("slider-maxColumns", 3);
+  await expect(dock.locator(".tile")).toHaveCount(3);
+  await expect(dock).toHaveJSProperty("scrollWidth", await dock.evaluate((el) => el.clientWidth));
+  await settings().locator('[data-section="dock"]').click();
   await settings().getByRole("tab", { name: "Color" }).click();
   await expect(dock).toHaveCSS("background-color", "rgba(34, 44, 63, 0.25)");
   await settings().getByRole("switch", { name: "Double-click on dock opens folder" }).click();
-  await page.keyboard.press("Escape");
+  // The hint title disappears once the New Tab page received the change.
+  await expect(dock).not.toHaveAttribute("title");
   const box = await dock.boundingBox();
   await page.mouse.dblclick((box?.x ?? 0) + 8, (box?.y ?? 0) + 20);
   await expect(main()).toHaveAttribute("data-folder-id", "1");

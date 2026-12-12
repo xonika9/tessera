@@ -223,6 +223,18 @@ export function DockSection() {
           options={folders.map((f) => ({ value: f.id, label: f.title, depth: f.depth }))}
           onChange={(folderId) => patch("dock", { folderId })}
         />
+        <Row label={t("dock.align")}>
+          <Segmented
+            label={t("dock.align")}
+            value={dock.align}
+            disabled={!dock.enabled}
+            options={[
+              { value: "center", label: t("dock.alignCenter") },
+              { value: "left", label: t("dock.alignLeft") },
+            ]}
+            onChange={(align) => patch("dock", { align })}
+          />
+        </Row>
         <Toggle
           label={t("dock.doubleClick")}
           checked={dock.doubleClickOpensFolder}
