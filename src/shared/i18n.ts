@@ -205,6 +205,7 @@ const en = {
   "backup.saved": "Backup downloaded",
   "backup.errorJson": "This file is not valid JSON.",
   "backup.errorFormat": "This file is not a Tessera backup ({detail}).",
+  "backup.errorRestore": "Could not restore the backup ({detail}).",
 
   "popup.openNewTab": "Open New Tab",
   "popup.bookmarkTab": "Bookmark current tab",
@@ -414,6 +415,7 @@ const ru: Record<MessageKey, Message> = {
   "backup.saved": "Копия скачана",
   "backup.errorJson": "Файл не является корректным JSON.",
   "backup.errorFormat": "Это не резервная копия Tessera ({detail}).",
+  "backup.errorRestore": "Не удалось восстановить копию ({detail}).",
 
   "popup.openNewTab": "Открыть новую вкладку",
   "popup.bookmarkTab": "Добавить вкладку в закладки",

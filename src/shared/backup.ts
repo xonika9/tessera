@@ -29,7 +29,12 @@ export async function blobToDataUrl(blob: Blob): Promise<string> {
 function dataUrlToBlob(dataUrl: string): Blob {
   const match = /^data:([^;,]+);base64,(.*)$/s.exec(dataUrl);
   if (!match) throw new BackupError("format", "invalid data URL");
-  const binary = atob(match[2] ?? "");
+  let binary: string;
+  try {
+    binary = atob(match[2] ?? "");
+  } catch {
+    throw new BackupError("format", "invalid base64 data");
+  }
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return new Blob([bytes], { type: match[1] });
@@ -128,15 +133,18 @@ export async function restoreBackup(
     if (ids) ids.push(node.id);
     else byUrl.set(key, [node.id]);
   }
-  await Promise.all([kv.delete(KV_KEYS.wallpaper), kv.deleteByPrefix(KV_KEYS.iconPrefix)]);
+  // Decode everything first: a broken file must leave the current assets untouched.
   const wallpaper = payload.backgroundDataUrl ? dataUrlToBlob(payload.backgroundDataUrl) : null;
+  const urls = payload.customIconUrls ?? {};
   const icons = Object.entries(payload.customIcons ?? {}).flatMap(([id, dataUrl]) => {
     const blob = dataUrlToBlob(dataUrl);
-    return restoreTargets(id, payload.customIconUrls?.[id], byUrl, index).map((target) => ({
+    const url = Object.hasOwn(urls, id) ? urls[id] : undefined;
+    return restoreTargets(id, url, byUrl, index).map((target) => ({
       key: `${KV_KEYS.iconPrefix}${target}`,
       blob,
     }));
   });
+  await Promise.all([kv.delete(KV_KEYS.wallpaper), kv.deleteByPrefix(KV_KEYS.iconPrefix)]);
   await Promise.all([
     wallpaper ? kv.set(KV_KEYS.wallpaper, wallpaper) : undefined,
     ...icons.map(({ key, blob }) => kv.set(key, blob)),

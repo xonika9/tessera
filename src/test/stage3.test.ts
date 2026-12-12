@@ -149,6 +149,31 @@ describe("backup", () => {
     );
     expect((badImage as BackupError).detail).toMatch(/customIcons\.a/);
   });
+
+  it("keeps the current assets when the backup's image data is broken", async () => {
+    const target = createMemoryStore();
+    const wallpaper = png();
+    await target.set(KV_KEYS.wallpaper, wallpaper);
+    await target.set(`${KV_KEYS.iconPrefix}1-1`, png());
+    const payload = readBackup(
+      JSON.stringify({
+        app: "tessera",
+        exportedAt: "x",
+        config: {},
+        backgroundDataUrl: "data:image/png;base64,AAAA",
+        customIcons: { "1-1": "data:image/png;base64,%%%not-base64%%%" },
+      }),
+    );
+
+    const error = await restoreBackup(
+      payload,
+      target,
+      treeWith([{ id: "1-1", url: "https://a.b/" }]),
+    ).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(BackupError);
+    expect(await target.get(KV_KEYS.wallpaper)).toBe(wallpaper);
+    expect(await target.get(`${KV_KEYS.iconPrefix}1-1`)).toBeInstanceOf(Blob);
+  });
 });
 
 describe("i18n", () => {

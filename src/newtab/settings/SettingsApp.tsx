@@ -22,7 +22,7 @@ import {
   SearchSection,
   ThemeSection,
 } from "#app/newtab/settings/sections";
-import { startBookmarksSync } from "#app/newtab/state/bookmarks-store";
+import { startBookmarksSync, useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { startConfigSync, useConfigStore } from "#app/newtab/state/config-store";
 import { onBroadcast } from "#app/shared/broadcast";
 import type { MessageKey } from "#app/shared/i18n";
@@ -75,7 +75,10 @@ const hasOpenPopup = () => document.querySelector('[aria-expanded="true"]') !== 
  */
 export function SettingsApp() {
   const t = useT();
-  const loaded = useConfigStore((s) => s.loaded);
+  // Backup reads the bookmark tree (icons are saved and matched by URL): wait for both.
+  const configLoaded = useConfigStore((s) => s.loaded);
+  const bookmarksLoaded = useBookmarksStore((s) => s.loaded);
+  const loaded = configLoaded && bookmarksLoaded;
   const [section, setSectionState] = useState<SettingsSection>(sectionFromHash);
   useDocumentLanguage();
 

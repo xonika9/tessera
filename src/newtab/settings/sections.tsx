@@ -627,14 +627,17 @@ export function BackupSection() {
       broadcast({ type: "custom-icons-changed" });
       setStatus({ ok: true, text: t("backup.restored") });
     } catch (error) {
-      if (!(error instanceof BackupError)) throw error;
-      setStatus({
-        ok: false,
-        text:
-          error.kind === "json"
-            ? t("backup.errorJson")
-            : t("backup.errorFormat", { detail: error.detail }),
-      });
+      let text: string;
+      if (!(error instanceof BackupError)) {
+        text = t("backup.errorRestore", {
+          detail: error instanceof Error ? error.message : String(error),
+        });
+      } else if (error.kind === "json") {
+        text = t("backup.errorJson");
+      } else {
+        text = t("backup.errorFormat", { detail: error.detail });
+      }
+      setStatus({ ok: false, text });
     }
   };
 
