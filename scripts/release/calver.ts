@@ -1,7 +1,7 @@
 /** Calendar release versions: `YY.M.D.N`, dated in Europe/Moscow. */
 
 const CALVER = /^(\d{2})\.([1-9]\d?)\.([1-9]\d?)\.([1-9]\d*)$/;
-export const RELEASE_TIME_ZONE = "Europe/Moscow";
+const RELEASE_TIME_ZONE = "Europe/Moscow";
 
 export interface CalendarDay {
   year: number;

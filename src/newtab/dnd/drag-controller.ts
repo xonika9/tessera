@@ -69,7 +69,7 @@ function reorderTarget(container: HTMLElement, x: number, y: number): DropTarget
   };
 }
 
-export function hitTest(x: number, y: number, ids: string[]): DropTarget | null {
+function hitTest(x: number, y: number, ids: string[]): DropTarget | null {
   const el = document.elementFromPoint(x, y);
   if (!el) return null;
 

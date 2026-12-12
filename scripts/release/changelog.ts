@@ -50,7 +50,7 @@ export function unreleasedSection(changelog: string): string {
   return section.body;
 }
 
-export function hasUnreleasedEntries(changelog: string): boolean {
+function hasUnreleasedEntries(changelog: string): boolean {
   const unreleased = unreleasedSection(changelog);
   return REQUIRED_SECTIONS.some((heading) => sectionBody(unreleased, heading) !== "");
 }
@@ -104,7 +104,7 @@ export function validateNewRelease(changelog: string, notes: string): void {
   }
 }
 
-export function isReleaseRelevant(path: string): boolean {
+function isReleaseRelevant(path: string): boolean {
   return (
     RELEASE_RELEVANT_FILES.has(path) ||
     RELEASE_RELEVANT_PAGE.test(path) ||

@@ -353,7 +353,7 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
   return visual;
 }
 
-export function resolveFaviconVisual(pageUrl: string): Promise<FaviconVisual> {
+function resolveFaviconVisual(pageUrl: string): Promise<FaviconVisual> {
   const host = getHostKey(pageUrl);
   const known = memory.get(host);
   if (known) return Promise.resolve(known);
