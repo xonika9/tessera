@@ -436,6 +436,11 @@ test("toolbar popup bookmarks the active tab into the chosen folder and opens se
   );
   const popup = await popupPromise;
   await popup.waitForURL(/popup\.html/);
+  await expect(popup.getByRole("button", { name: "Bookmark current tab" })).toBeVisible();
+  // A setting changed elsewhere while the popup is open must survive its save.
+  await serviceWorker.evaluate(() =>
+    chrome.storage.local.set({ config: { layout: { maxColumns: 5 } } }),
+  );
   await popup.getByRole("button", { name: "Bookmark current tab" }).click();
   const form = popup.getByTestId("popup-form");
   await expect(form.getByLabel("Name")).toHaveValue("Tessera test article");
@@ -456,11 +461,13 @@ test("toolbar popup bookmarks the active tab into the chosen folder and opens se
       title: node?.title,
       parent: parent?.title,
       popupFolder: (config as { popup: { folderId: string } }).popup.folderId,
+      maxColumns: (config as { layout: { maxColumns: number } }).layout.maxColumns,
     };
   });
   expect(saved.title).toBe("Tessera test article");
   expect(saved.parent).toBe(otherTitle);
   expect(saved.popupFolder).toBe("2");
+  expect(saved.maxColumns).toBe(5);
 
   // Settings open in their own window (the real chrome.windows path), only once.
   const opened = context.waitForEvent("page");

@@ -1,5 +1,5 @@
 import { BookmarkPlus, Check, ExternalLink, Settings } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "#app/components/ui/button";
 import { Input } from "#app/components/ui/input";
 import { Label } from "#app/components/ui/label";
@@ -12,10 +12,10 @@ import {
   SelectValue,
 } from "#app/components/ui/select";
 import { Separator } from "#app/components/ui/separator";
+import { useDocumentLanguage, useT } from "#app/newtab/i18n";
+import { startConfigSync, useConfigStore } from "#app/newtab/state/config-store";
 import { getPlatform } from "#app/platform/index";
 import type { ActiveTab } from "#app/platform/types";
-import { CONFIG_STORAGE_KEY, parseStoredConfig, type TesseraConfig } from "#app/shared/config";
-import { createTranslator, resolveLocale } from "#app/shared/i18n";
 import { type FolderOption, listFolders } from "#app/shared/tree";
 
 type View = { kind: "menu" } | { kind: "form"; tab: ActiveTab } | { kind: "saved"; folder: string };
@@ -25,37 +25,26 @@ const isBookmarkable = (url: string) => /^(https?|file|ftp):/i.test(url);
 
 export function PopupApp() {
   const platform = getPlatform();
-  const [config, setConfig] = useState<TesseraConfig | null>(null);
+  const loaded = useConfigStore((s) => s.loaded);
   const [folders, setFolders] = useState<FolderOption[]>([]);
   const [view, setView] = useState<View>({ kind: "menu" });
   const [title, setTitle] = useState("");
   const [folderId, setFolderId] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
+  useDocumentLanguage();
+
+  useEffect(() => startConfigSync(), []);
 
   useEffect(() => {
-    void (async () => {
-      const loaded = parseStoredConfig(await platform.storage.get(CONFIG_STORAGE_KEY));
-      const list = listFolders(await platform.bookmarks.getTree());
-      setConfig(loaded);
+    if (!loaded) return;
+    void platform.bookmarks.getTree().then((tree) => {
+      const list = listFolders(tree);
+      const remembered = useConfigStore.getState().config.popup.folderId;
       setFolders(list);
-      setFolderId(
-        list.some((f) => f.id === loaded.popup.folderId)
-          ? loaded.popup.folderId
-          : (list[0]?.id ?? ""),
-      );
-    })();
-  }, [platform]);
-
-  const t = useMemo(
-    () =>
-      createTranslator(resolveLocale(config?.language ?? "auto", platform.i18n.getUILanguage())),
-    [config?.language, platform],
-  );
-
-  useEffect(() => {
-    if (config)
-      document.documentElement.lang = resolveLocale(config.language, platform.i18n.getUILanguage());
-  }, [config, platform]);
+      setFolderId(list.some((f) => f.id === remembered) ? remembered : (list[0]?.id ?? ""));
+    });
+  }, [loaded, platform]);
 
   const openPage = (path: string) => {
     void platform.tabs.openExtensionPage(path).then(() => {
@@ -76,19 +65,19 @@ export function PopupApp() {
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (view.kind !== "form" || !config) return;
+    if (view.kind !== "form") return;
     await platform.bookmarks.create({
       parentId: folderId,
       title: title.trim() || view.tab.url,
       url: view.tab.url,
     });
-    const next = { ...config, popup: { folderId } };
-    await platform.storage.set(CONFIG_STORAGE_KEY, next);
-    setConfig(next);
+    // Through the config store: validated, and applied to the latest config (not a copy
+    // read when the popup opened), so changes made meanwhile elsewhere are kept.
+    await useConfigStore.getState().patchConfig((config) => ({ ...config, popup: { folderId } }));
     setView({ kind: "saved", folder: folders.find((f) => f.id === folderId)?.title ?? "" });
   };
 
-  if (!config) return <div className="w-[280px] p-2" />;
+  if (!loaded) return <div className="w-[280px] p-2" />;
 
   if (view.kind === "form") {
     return (
