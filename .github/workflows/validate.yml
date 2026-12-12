@@ -31,3 +31,9 @@ jobs:
 
       - name: Typecheck, lint, unit tests, build
         run: bun run verify
+
+      - name: Install Chromium for end-to-end tests
+        run: bunx playwright install --with-deps chromium
+
+      - name: End-to-end tests against the built extension
+        run: bunx playwright test
