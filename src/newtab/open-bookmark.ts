@@ -8,5 +8,5 @@ export function isBackgroundOpen(event: Pick<MouseEvent, "button" | "metaKey" | 
 
 export function openBookmark(url: string, event: MouseEvent) {
   event.preventDefault();
-  void getPlatform().tabs.open(url, { background: isBackgroundOpen(event) });
+  void getPlatform().tabs.open(url, isBackgroundOpen(event) ? "background" : "current");
 }

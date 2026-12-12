@@ -26,7 +26,7 @@ export function hexToRgb(hex: string): Rgb | null {
   return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
 }
 
-export function rgbToHex({ r, g, b }: Rgb): string {
+function rgbToHex({ r, g, b }: Rgb): string {
   const part = (v: number) =>
     Math.round(clamp(v, 0, 255))
       .toString(16)
@@ -51,7 +51,7 @@ export function rgbToHsl({ r, g, b }: Rgb): Hsl {
   return { h: h * 60, s, l };
 }
 
-export function hslToRgb({ h, s, l }: Hsl): Rgb {
+function hslToRgb({ h, s, l }: Hsl): Rgb {
   const c = (1 - Math.abs(2 * l - 1)) * s;
   const hp = (((h % 360) + 360) % 360) / 60;
   const x = c * (1 - Math.abs((hp % 2) - 1));
@@ -72,7 +72,7 @@ export function withOpacity(hex: string, opacity: number): string {
   return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${clamp(opacity, 0, 1)})`;
 }
 
-export function relativeLuminance({ r, g, b }: Rgb): number {
+function relativeLuminance({ r, g, b }: Rgb): number {
   const channel = (v: number) => {
     const c = v / 255;
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -153,12 +153,11 @@ export function pickDominantColor(data: ArrayLike<number>): string | null {
 }
 
 /**
- * How a bookmark tile presents its favicon:
- * - `color`: tile painted with the favicon's dominant color, favicon on a light disc;
- * - `dark`: graphite tile for icons that are mostly black (dark app-style squares);
- * - `light`: clean white tile for white/light square icons and dark monochrome
- *   logos on a transparent or white background.
- * `dark` and `light` tiles show the favicon without the disc.
+ * Which color a favicon's tile gets:
+ * - `color`: the favicon's dominant color;
+ * - `dark`: graphite, for icons that are mostly black (dark app-style squares);
+ * - `light`: white, for white/light square icons and dark monochrome logos on a
+ *   transparent or white background.
  */
 export type TileTone = "color" | "dark" | "light";
 
@@ -168,7 +167,7 @@ export interface TileStyle {
 }
 
 /** Graphite range for `dark` tiles: the icon's own black is matched so its edges blend in. */
-export const DARK_TILE_RANGE = [0x0e, 0x1a] as const;
+const DARK_TILE_RANGE = [0x0e, 0x1a] as const;
 export const LIGHT_TILE_COLOR = "#ffffff";
 
 /** Share of opaque pixels that must be colored before the favicon's color paints the tile. */
@@ -250,7 +249,7 @@ export function opaquePlateColor(data: ArrayLike<number>, size: number): string 
 
 /**
  * Adjusts an extracted favicon color into a tile background: lightness is
- * clamped so the light favicon disc and white text stay visible on top of it.
+ * clamped so the favicon and white text stay visible on top of it.
  */
 export function normalizeTileColor(hex: string): string {
   const rgb = hexToRgb(hex);
@@ -277,7 +276,7 @@ export const FALLBACK_TILE_COLORS = [
   "#4e6b2c",
 ] as const;
 
-export function hashString(value: string): number {
+function hashString(value: string): number {
   let hash = 2166136261;
   for (let i = 0; i < value.length; i++) {
     hash ^= value.charCodeAt(i);
@@ -289,43 +288,4 @@ export function hashString(value: string): number {
 export function fallbackColorForHost(host: string): string {
   const palette = FALLBACK_TILE_COLORS;
   return palette[hashString(host) % palette.length] as string;
-}
-
-/** Mean color of the opaque pixels in RGBA data, or `null` when nothing is opaque. */
-export function averageColor(data: ArrayLike<number>): string | null {
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  let count = 0;
-  for (let i = 0; i + 3 < data.length; i += 4) {
-    if ((data[i + 3] ?? 0) < 128) continue;
-    r += data[i] ?? 0;
-    g += data[i + 1] ?? 0;
-    b += data[i + 2] ?? 0;
-    count += 1;
-  }
-  return count === 0 ? null : rgbToHex({ r: r / count, g: g / count, b: b / count });
-}
-
-export type BlendMode = "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten";
-
-/** Approximates a `mix-blend-mode` color layer at `opacity` over a flat `base` color. */
-export function blendColors(base: string, top: string, mode: BlendMode, opacity: number): string {
-  const a = hexToRgb(base);
-  const b = hexToRgb(top);
-  if (!a || !b) return base;
-  const channel = (x: number, y: number) => {
-    const cb = x / 255;
-    const cs = y / 255;
-    let mixed: number;
-    if (mode === "multiply") mixed = cb * cs;
-    else if (mode === "screen") mixed = cb + cs - cb * cs;
-    else if (mode === "darken") mixed = Math.min(cb, cs);
-    else if (mode === "lighten") mixed = Math.max(cb, cs);
-    else if (mode === "overlay") mixed = cb <= 0.5 ? 2 * cb * cs : 1 - 2 * (1 - cb) * (1 - cs);
-    else mixed = cs;
-    const o = clamp(opacity, 0, 1);
-    return (cb * (1 - o) + mixed * o) * 255;
-  };
-  return rgbToHex({ r: channel(a.r, b.r), g: channel(a.g, b.g), b: channel(a.b, b.b) });
 }

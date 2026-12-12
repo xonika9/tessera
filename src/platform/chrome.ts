@@ -80,9 +80,9 @@ export function createChromePlatform(): PlatformAdapters {
       fetchRemoteFavicon,
     },
     tabs: {
-      async open(url, options) {
-        if (options?.background || options?.newTab) {
-          await chrome.tabs.create({ url, active: !options.background });
+      async open(url, placement = "current") {
+        if (placement !== "current") {
+          await chrome.tabs.create({ url, active: placement === "foreground" });
           return;
         }
         // `chrome://` and `file://` URLs cannot be opened via plain navigation.

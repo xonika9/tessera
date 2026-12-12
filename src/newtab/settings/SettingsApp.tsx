@@ -24,9 +24,9 @@ import {
 } from "#app/newtab/settings/sections";
 import { startBookmarksSync } from "#app/newtab/state/bookmarks-store";
 import { startConfigSync, useConfigStore } from "#app/newtab/state/config-store";
-import { SETTINGS_SECTIONS, type SettingsSection } from "#app/newtab/state/ui-store";
 import { onBroadcast } from "#app/shared/broadcast";
 import type { MessageKey } from "#app/shared/i18n";
+import { SETTINGS_SECTIONS, type SettingsSection } from "#app/shared/settings-sections";
 
 const NAV: { group: MessageKey; items: SettingsSection[] }[] = [
   { group: "settings.group.favorites", items: ["layout", "icons", "dock"] },

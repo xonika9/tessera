@@ -4,6 +4,7 @@ import {
   type PlatformAdapters,
   SETTINGS_WINDOW,
 } from "#app/platform/types";
+import { getHostKey } from "#app/shared/url";
 
 type FixtureNode = { title: string; url?: string; children?: FixtureNode[] };
 
@@ -194,13 +195,7 @@ function mockFaviconSvg(spec: MockFavicon): string {
 }
 
 function mockFaviconDataUrl(pageUrl: string): string {
-  let host: string;
-  try {
-    host = new URL(pageUrl).hostname.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-  const spec = MOCK_FAVICONS[host];
+  const spec = MOCK_FAVICONS[getHostKey(pageUrl)];
   return spec && !spec.online ? mockFaviconSvg(spec) : "";
 }
 
@@ -362,11 +357,8 @@ export function createMockPlatform(): PlatformAdapters {
     },
     tabs: {
       // The mock never navigates away so dev sessions and tests keep their state.
-      async open(url, options) {
-        logOpened(
-          url,
-          options?.background ? "background" : options?.newTab ? "foreground" : "current",
-        );
+      async open(url, placement = "current") {
+        logOpened(url, placement);
       },
       async openMany(urls, target) {
         for (const url of urls) logOpened(url, target);

@@ -2,7 +2,7 @@ import { ZodError } from "zod";
 import type { BookmarkNode } from "#app/platform/types";
 import { type BackupPayload, parseBackupJson, type TesseraConfig } from "#app/shared/config";
 import { type KeyValueStore, KV_KEYS } from "#app/shared/kv";
-import { indexTree } from "#app/shared/tree";
+import { indexTree, type NodeIndex } from "#app/shared/tree";
 import { bookmarkUrlKey } from "#app/shared/url";
 
 /** Raised by `readBackup`; `kind` selects the localized message. */
@@ -45,25 +45,32 @@ export async function createBackup(
   tree: BookmarkNode[],
   now = new Date(),
 ): Promise<BackupPayload> {
-  const wallpaper = await kv.get<Blob>(KV_KEYS.wallpaper);
-  const icons = await kv.entries<Blob>(KV_KEYS.iconPrefix);
+  const [wallpaper, icons] = await Promise.all([
+    kv.get<Blob>(KV_KEYS.wallpaper),
+    kv.entries<Blob>(KV_KEYS.iconPrefix),
+  ]);
   const index = indexTree(tree);
-  const customIcons: Record<string, string> = {};
-  const customIconUrls: Record<string, string> = {};
-  for (const [key, blob] of icons) {
-    if (!(blob instanceof Blob)) continue;
+  const kept = icons.flatMap(([key, blob]) => {
     const id = key.slice(KV_KEYS.iconPrefix.length);
     const url = index.get(id)?.url;
     // An icon whose bookmark is gone would only ever restore onto an unrelated id.
-    if (!url) continue;
-    customIcons[id] = await blobToDataUrl(blob);
+    return blob instanceof Blob && url ? [{ id, url, blob }] : [];
+  });
+  const [backgroundDataUrl, ...iconDataUrls] = await Promise.all([
+    wallpaper instanceof Blob ? blobToDataUrl(wallpaper) : null,
+    ...kept.map(({ blob }) => blobToDataUrl(blob)),
+  ]);
+  const customIcons: Record<string, string> = {};
+  const customIconUrls: Record<string, string> = {};
+  kept.forEach(({ id, url }, i) => {
+    customIcons[id] = iconDataUrls[i] as string;
     customIconUrls[id] = url;
-  }
+  });
   return {
     app: "tessera",
     exportedAt: now.toISOString(),
     config,
-    backgroundDataUrl: wallpaper instanceof Blob ? await blobToDataUrl(wallpaper) : null,
+    backgroundDataUrl,
     customIcons,
     customIconUrls,
   };
@@ -78,10 +85,10 @@ function restoreTargets(
   id: string,
   url: string | undefined,
   byUrl: Map<string, string[]>,
-  ids: Set<string>,
+  index: NodeIndex,
 ): string[] {
   if (url) return byUrl.get(bookmarkUrlKey(url)) ?? [];
-  return ids.has(id) ? [id] : [];
+  return index.has(id) ? [id] : [];
 }
 
 export function backupFileName(now = new Date()): string {
@@ -112,24 +119,27 @@ export async function restoreBackup(
   kv: KeyValueStore,
   tree: BookmarkNode[],
 ): Promise<TesseraConfig> {
+  const index = indexTree(tree);
   const byUrl = new Map<string, string[]>();
-  const ids = new Set<string>();
-  for (const node of indexTree(tree).values()) {
-    ids.add(node.id);
+  for (const node of index.values()) {
     if (!node.url) continue;
     const key = bookmarkUrlKey(node.url);
-    byUrl.set(key, [...(byUrl.get(key) ?? []), node.id]);
+    const ids = byUrl.get(key);
+    if (ids) ids.push(node.id);
+    else byUrl.set(key, [node.id]);
   }
-  await kv.delete(KV_KEYS.wallpaper);
-  await kv.deleteByPrefix(KV_KEYS.iconPrefix);
-  if (payload.backgroundDataUrl) {
-    await kv.set(KV_KEYS.wallpaper, dataUrlToBlob(payload.backgroundDataUrl));
-  }
-  for (const [id, dataUrl] of Object.entries(payload.customIcons ?? {})) {
+  await Promise.all([kv.delete(KV_KEYS.wallpaper), kv.deleteByPrefix(KV_KEYS.iconPrefix)]);
+  const wallpaper = payload.backgroundDataUrl ? dataUrlToBlob(payload.backgroundDataUrl) : null;
+  const icons = Object.entries(payload.customIcons ?? {}).flatMap(([id, dataUrl]) => {
     const blob = dataUrlToBlob(dataUrl);
-    for (const target of restoreTargets(id, payload.customIconUrls?.[id], byUrl, ids)) {
-      await kv.set(`${KV_KEYS.iconPrefix}${target}`, blob);
-    }
-  }
+    return restoreTargets(id, payload.customIconUrls?.[id], byUrl, index).map((target) => ({
+      key: `${KV_KEYS.iconPrefix}${target}`,
+      blob,
+    }));
+  });
+  await Promise.all([
+    wallpaper ? kv.set(KV_KEYS.wallpaper, wallpaper) : undefined,
+    ...icons.map(({ key, blob }) => kv.set(key, blob)),
+  ]);
   return payload.config;
 }

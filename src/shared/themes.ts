@@ -39,7 +39,7 @@ export type ThemeVar =
   | "--theme-focus-ring-color"
   | "--theme-selection-color";
 
-const WHITE_TEXT_SHADOW = "0 1px 2px rgba(0, 0, 0, 0.45), 0 0 8px rgba(0, 0, 0, 0.28)";
+export const WHITE_TEXT_SHADOW = "0 1px 2px rgba(0, 0, 0, 0.45), 0 0 8px rgba(0, 0, 0, 0.28)";
 
 const LIGHT_BASE: Record<ThemeVar, string> = {
   "--theme-background-color": "#ffffff",

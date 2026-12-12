@@ -1,6 +1,6 @@
 /**
  * Tiny IndexedDB key-value store for binary/large assets (favicon color cache,
- * uploaded wallpaper, later custom icons). Falls back to memory when IndexedDB
+ * uploaded wallpaper, custom icons). Falls back to memory when IndexedDB
  * is unavailable (unit tests, privacy modes).
  */
 const DB_NAME = "tessera";
@@ -77,9 +77,11 @@ function createIdbStore(): KeyValueStore {
     },
     async entries<T>(prefix: string) {
       const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+      // One transaction, so keys and values come from the same snapshot.
+      const s = (await open()).transaction(STORE, "readonly").objectStore(STORE);
       const [keys, values] = await Promise.all([
-        withStore("readonly", (s) => s.getAllKeys(range)),
-        withStore("readonly", (s) => s.getAll(range)),
+        promisify(s.getAllKeys(range)),
+        promisify(s.getAll(range)),
       ]);
       return keys.map((key, i) => [String(key), values[i] as T] as [string, T]);
     },

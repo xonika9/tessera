@@ -87,7 +87,7 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
   const [query, setQuery] = useState(initialQuery);
   const [selected, setSelected] = useState("");
   /** Cmd/Ctrl held on the Enter or click that picked the result → open it in the background. */
-  const background = useRef(false);
+  const openInBackground = useRef(false);
   const results = useMemo(() => searchBookmarks(index, query), [index, query]);
 
   const choose = (result: SearchResult | undefined) => {
@@ -98,11 +98,13 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
       closeSearch();
       return;
     }
-    void getPlatform().tabs.open(node.url, {
-      background: background.current,
-      newTab: openInNewTab,
-    });
-    if (!background.current) closeSearch();
+    const placement = openInBackground.current
+      ? "background"
+      : openInNewTab
+        ? "foreground"
+        : "current";
+    void getPlatform().tabs.open(node.url, placement);
+    if (!openInBackground.current) closeSearch();
   };
 
   return (
@@ -126,7 +128,7 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
           value={selected}
           onValueChange={setSelected}
           onKeyDown={(event) => {
-            background.current = event.metaKey || event.ctrlKey;
+            openInBackground.current = event.metaKey || event.ctrlKey;
           }}
           className="rounded-none!"
         >
@@ -150,7 +152,7 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
                       // No trailing check mark: it would reserve empty space on the right.
                       className="gap-3 [&>svg:last-child]:hidden"
                       onPointerDown={(event) => {
-                        background.current = event.metaKey || event.ctrlKey;
+                        openInBackground.current = event.metaKey || event.ctrlKey;
                       }}
                       onSelect={() => choose(result)}
                     >

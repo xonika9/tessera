@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { ClipboardState } from "#app/newtab/state/clipboard";
 import { EMPTY_SELECTION, type Selection, toggleSelection } from "#app/newtab/state/selection";
 import { getPlatform } from "#app/platform/index";
+import type { SettingsSection } from "#app/shared/settings-sections";
 
 export type MenuState =
   | { kind: "empty"; x: number; y: number; folderId: string }
@@ -14,19 +15,6 @@ export type DialogState =
   | { kind: "folder"; mode: "edit"; id: string }
   | { kind: "delete"; ids: string[] }
   | { kind: "icon"; id: string };
-
-export const SETTINGS_SECTIONS = [
-  "layout",
-  "icons",
-  "dock",
-  "theme",
-  "background",
-  "search",
-  "language",
-  "backup",
-] as const;
-
-export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 interface UiState {
   menu: MenuState | null;

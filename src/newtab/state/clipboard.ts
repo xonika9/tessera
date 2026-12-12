@@ -1,6 +1,6 @@
 import { anchorFor, canMoveInto, planMoves } from "#app/newtab/dnd/plan";
 import type { BookmarkNode, BookmarksAdapter } from "#app/platform/types";
-import type { NodeIndex } from "#app/shared/tree";
+import { isFolder, type NodeIndex } from "#app/shared/tree";
 
 export interface ClipboardState {
   mode: "cut" | "copy";
@@ -37,7 +37,7 @@ export async function pasteClipboard(
   target: PasteTarget,
 ): Promise<boolean> {
   const parent = index.get(target.parentId);
-  if (!parent || parent.url !== undefined) return false;
+  if (!parent || !isFolder(parent)) return false;
   const nodes = clipboard.ids
     .map((id) => index.get(id))
     .filter((n): n is BookmarkNode => n !== undefined);

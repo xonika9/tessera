@@ -1,4 +1,4 @@
-import { isSelfOrDescendant, type NodeIndex } from "#app/shared/tree";
+import { isFolder, isSelfOrDescendant, type NodeIndex } from "#app/shared/tree";
 
 export interface PlannedMove {
   id: string;
@@ -54,6 +54,6 @@ export function planMoves(
 /** A folder can't receive itself or one of its ancestors. */
 export function canMoveInto(index: NodeIndex, movingIds: string[], folderId: string): boolean {
   const folder = index.get(folderId);
-  if (!folder || folder.url !== undefined) return false;
+  if (!folder || !isFolder(folder)) return false;
   return movingIds.every((id) => !isSelfOrDescendant(index, id, folderId));
 }

@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { DEFAULT_THEME_ID } from "#app/shared/themes";
 
-export const IconSizeSchema = z.enum(["small", "medium", "large"]);
+const IconSizeSchema = z.enum(["small", "medium", "large"]);
 
-export const BackgroundSourceSchema = z.enum(["theme", "file", "color"]);
+const BackgroundSourceSchema = z.enum(["theme", "file", "color"]);
 
 export const BlendModeSchema = z.enum([
   "normal",
@@ -28,7 +29,7 @@ export const TesseraConfigSchema = z.object({
       columnGap: z.number().int().min(0).max(120).default(46),
       rowGap: z.number().int().min(0).max(120).default(16),
     })
-    .default({ maxColumns: 9, columnGap: 46, rowGap: 16 }),
+    .prefault({}),
   icons: z
     .object({
       size: IconSizeSchema.default("medium"),
@@ -52,19 +53,7 @@ export const TesseraConfigSchema = z.object({
       /** Favicons in folder previews: `full` cell, on a `plain` white cell, or `adaptive`. */
       miniStyle: z.enum(["full", "plain", "adaptive"]).default("adaptive"),
     })
-    .default({
-      size: "medium",
-      previewFolderContents: true,
-      folderGrid: "3x3",
-      folderBackgroundColor: "#ffffff",
-      folderBackgroundOpacity: 0.85,
-      fetchMissingOnline: true,
-      tileShape: "theme",
-      tileRadius: 22,
-      folderGlyphShape: "circle",
-      tileStyle: "adaptive",
-      miniStyle: "adaptive",
-    }),
+    .prefault({}),
   dock: z
     .object({
       enabled: z.boolean().default(true),
@@ -75,18 +64,10 @@ export const TesseraConfigSchema = z.object({
       backgroundColor: z.string().default("#222c3f"),
       backgroundOpacity: z.number().min(0).max(1).default(0.25),
     })
-    .default({
-      enabled: true,
-      folderId: "2",
-      align: "center",
-      doubleClickOpensFolder: true,
-      backgroundSource: "theme",
-      backgroundColor: "#222c3f",
-      backgroundOpacity: 0.25,
-    }),
+    .prefault({}),
   theme: z
     .object({
-      id: z.string().default("default-dark"),
+      id: z.string().default(DEFAULT_THEME_ID),
       backgroundSource: BackgroundSourceSchema.default("theme"),
       backgroundColor: z.string().default("#5f6368"),
       backgroundFileName: z.string().nullable().default(null),
@@ -96,23 +77,13 @@ export const TesseraConfigSchema = z.object({
       filterBlendMode: BlendModeSchema.default("normal"),
       textColorMode: TextColorModeSchema.default("theme"),
     })
-    .default({
-      id: "default-dark",
-      backgroundSource: "theme",
-      backgroundColor: "#5f6368",
-      backgroundFileName: null,
-      filterActive: false,
-      filterColor: "#000000",
-      filterOpacity: 0.25,
-      filterBlendMode: "normal",
-      textColorMode: "theme",
-    }),
+    .prefault({}),
   search: z
     .object({
       enabled: z.boolean().default(true),
       openInNewTab: z.boolean().default(false),
     })
-    .default({ enabled: true, openInNewTab: false }),
+    .prefault({}),
   /** `auto` follows the browser UI language (RU → Russian, anything else → English). */
   language: z.enum(["auto", "en", "ru"]).default("auto"),
   popup: z
@@ -120,7 +91,7 @@ export const TesseraConfigSchema = z.object({
       /** Folder that "Bookmark current tab" saves into (last used). */
       folderId: z.string().default("1"),
     })
-    .default({ folderId: "1" }),
+    .prefault({}),
 });
 
 export type TesseraConfig = z.infer<typeof TesseraConfigSchema>;

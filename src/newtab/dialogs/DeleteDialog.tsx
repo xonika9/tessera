@@ -3,6 +3,7 @@ import { Dialog } from "#app/newtab/dialogs/Dialog";
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import type { BookmarkNode } from "#app/platform/types";
+import { isFolder } from "#app/shared/tree";
 
 function countBookmarks(node: BookmarkNode): number {
   if (node.url !== undefined) return 1;
@@ -13,7 +14,7 @@ export function DeleteDialog({ ids, onClose }: { ids: string[]; onClose: () => v
   const index = useBookmarksStore((s) => s.index);
   const nodes = ids.map((id) => index.get(id)).filter((n): n is BookmarkNode => n !== undefined);
   const first = nodes[0];
-  const folders = nodes.filter((n) => n.url === undefined);
+  const folders = nodes.filter(isFolder);
   const nested = folders.reduce((sum, f) => sum + countBookmarks(f), 0);
 
   const t = useT();

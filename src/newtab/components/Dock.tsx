@@ -6,6 +6,7 @@ import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { withOpacity } from "#app/shared/color";
 import { gridMaxWidth, tileMetrics } from "#app/shared/layout";
+import { isFolder } from "#app/shared/tree";
 
 /** Dock tiles are `icon + 38px` tall (`.tile--dock`). */
 const DOCK_TILE_EXTRA_HEIGHT = 38;
@@ -18,7 +19,7 @@ export function Dock() {
   const openFolder = useBookmarksStore((s) => s.openFolder);
   const t = useT();
 
-  if (!dock.enabled || !folder || folder.url !== undefined) return null;
+  if (!dock.enabled || !folder || !isFolder(folder)) return null;
 
   const tile = tileMetrics(size);
   // At most one grid row of icons: as many as the grid has columns.

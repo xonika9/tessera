@@ -1,10 +1,9 @@
 import type { TesseraConfig } from "#app/shared/config";
 import { ICON_SIZES } from "#app/shared/layout";
-import { getTheme, type ThemeVar } from "#app/shared/themes";
+import { getTheme, type ThemeVar, WHITE_TEXT_SHADOW } from "#app/shared/themes";
 
-export const LIGHT_TEXT = "#ffffff";
-export const DARK_TEXT = "#202124";
-const DARK_TEXT_SHADOW = "0 1px 2px rgba(0, 0, 0, 0.45), 0 0 8px rgba(0, 0, 0, 0.28)";
+const LIGHT_TEXT = "#ffffff";
+const DARK_TEXT = "#202124";
 /** Soft light halo that lifts dark text off busy wallpapers without a visible outline. */
 const LIGHT_TEXT_SHADOW = "0 0 6px rgba(255, 255, 255, 0.7), 0 0 2px rgba(255, 255, 255, 0.5)";
 
@@ -19,7 +18,7 @@ export function resolveRootVars(config: TesseraConfig): Record<string, string> {
   const mode = config.theme.textColorMode;
   if (mode === "light") {
     vars["--theme-text-color" satisfies ThemeVar] = LIGHT_TEXT;
-    vars["--theme-text-shadow" satisfies ThemeVar] = DARK_TEXT_SHADOW;
+    vars["--theme-text-shadow" satisfies ThemeVar] = WHITE_TEXT_SHADOW;
   } else if (mode === "dark") {
     vars["--theme-text-color" satisfies ThemeVar] = DARK_TEXT;
     vars["--theme-text-shadow" satisfies ThemeVar] =

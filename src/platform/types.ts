@@ -1,3 +1,5 @@
+import type { SettingsSection } from "#app/shared/settings-sections";
+
 export interface BookmarkNode {
   id: string;
   parentId?: string;
@@ -44,30 +46,22 @@ export interface FaviconAdapter {
   fetchRemoteFavicon(host: string, options?: { minSize?: number }): Promise<string | null>;
 }
 
-export type OpenTarget =
-  | "current"
-  | "background"
-  | "foreground"
-  | "tab"
-  | "window"
-  | "incognito"
-  | "extension";
+/** Where a single link opens: in place, or in a new inactive/active tab. */
+export type OpenPlacement = "current" | "background" | "foreground";
+
+export type OpenTarget = OpenPlacement | "tab" | "window" | "incognito" | "extension";
 
 export interface TabsAdapter {
-  /**
-   * Opens `url` in the current tab; `background` → new inactive tab,
-   * `newTab` → new active tab.
-   */
-  open(url: string, options?: { background?: boolean; newTab?: boolean }): Promise<void>;
+  open(url: string, placement?: OpenPlacement): Promise<void>;
   /** Opens several URLs: as inactive tabs, or together in one new (incognito) window. */
   openMany(urls: string[], target: "tab" | "window" | "incognito"): Promise<void>;
-  /** Opens a page of this extension (e.g. `newtab.html#settings`) in a new active tab. */
+  /** Opens a page of this extension (e.g. `newtab.html`) in a new active tab. */
   openExtensionPage(path: string): Promise<void>;
   /**
    * Opens the settings window (a separate small browser window), or focuses the one
    * already open and switches it to `section`.
    */
-  openSettings(section?: string): Promise<void>;
+  openSettings(section?: SettingsSection): Promise<void>;
   /** The tab the user is looking at (for the toolbar popup), or `null` if unavailable. */
   getActive(): Promise<ActiveTab | null>;
 }

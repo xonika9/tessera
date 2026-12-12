@@ -85,7 +85,6 @@ export const en = {
   "search.folder": "Folder",
 
   "settings.title": "Settings",
-  "settings.close": "Close settings",
   "settings.group.favorites": "Favorites",
   "settings.group.appearance": "Appearance",
   "settings.group.general": "General",
@@ -295,7 +294,6 @@ export const ru: Record<MessageKey, Message> = {
   "search.folder": "Папка",
 
   "settings.title": "Настройки",
-  "settings.close": "Закрыть настройки",
   "settings.group.favorites": "Закладки",
   "settings.group.appearance": "Оформление",
   "settings.group.general": "Общие",

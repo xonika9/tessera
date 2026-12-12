@@ -15,6 +15,8 @@ export function indexTree(tree: BookmarkNode[]): NodeIndex {
 }
 
 export const isFolder = (node: BookmarkNode) => node.url === undefined;
+export const isBookmark = (node: BookmarkNode): node is BookmarkNode & { url: string } =>
+  node.url !== undefined;
 
 /** Top-level folders under the invisible root (`Bookmarks Bar`, `Other Bookmarks`, …). */
 export function getRootFolders(tree: BookmarkNode[]): BookmarkNode[] {
@@ -91,7 +93,7 @@ export function listFolders(tree: BookmarkNode[]): FolderOption[] {
   const out: FolderOption[] = [];
   const walk = (nodes: BookmarkNode[], depth: number) => {
     for (const node of nodes) {
-      if (node.url !== undefined) continue;
+      if (!isFolder(node)) continue;
       out.push({ id: node.id, title: node.title, depth });
       walk(node.children ?? [], depth + 1);
     }

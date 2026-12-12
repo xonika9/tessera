@@ -1,11 +1,6 @@
+import { blobToDataUrl } from "#app/shared/backup";
 import { getPublicHost } from "#app/shared/url";
 
-/**
- * Online favicon sources, tried in order. Both answer `404` (with a generic
- * placeholder body) when they know no icon for the host, so only `2xx` image
- * responses count. Their origins are listed in `host_permissions`, which lets
- * extension pages read the bytes despite missing CORS headers.
- */
 /**
  * Asked by the site's `https://` root (just the origin, never the bookmark's path): Google
  * then finds large icons that a bare-domain lookup misses (e.g. 64 px for keep.google.com,
@@ -14,7 +9,13 @@ import { getPublicHost } from "#app/shared/url";
 const googleSource = (host: string) =>
   `https://www.google.com/s2/favicons?domain_url=${encodeURIComponent(`https://${host}/`)}&sz=${HIRES_REQUEST_SIZE}`;
 
-export const REMOTE_FAVICON_SOURCES: ((host: string) => string)[] = [
+/**
+ * Online favicon sources, tried in order. Both answer `404` (with a generic
+ * placeholder body) when they know no icon for the host, so only `2xx` image
+ * responses count. Their origins are listed in `host_permissions`, which lets
+ * extension pages read the bytes despite missing CORS headers.
+ */
+const REMOTE_FAVICON_SOURCES: ((host: string) => string)[] = [
   googleSource,
   (host) => `https://icons.duckduckgo.com/ip3/${encodeURIComponent(host)}.ico`,
 ];
@@ -29,16 +30,7 @@ const TIMEOUT_MS = 6000;
 const MIN_BYTES = 64;
 const MAX_BYTES = 256 * 1024;
 
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-}
-
-/** Pixel width of a raster image; `Infinity` for SVG and formats `createImageBitmap` cannot size. */
+/** Pixel width of a raster image: `Infinity` for SVG, `0` when `createImageBitmap` cannot decode it. */
 async function imageWidth(blob: Blob, type: string): Promise<number> {
   if (type.includes("svg")) return Number.POSITIVE_INFINITY;
   try {
