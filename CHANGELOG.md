@@ -16,6 +16,7 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 - Inside a folder the top bar shows only the breadcrumb trail; Back/Forward and the macOS trackpad swipe step between folders instead of leaving the page.
 - Tiles no longer get a gray frame on hover; search has even padding.
 - Backups record custom icons by bookmark URL, so they come back after a restore in another browser or profile where bookmark ids differ.
+- New brand icon (a glazed mosaic); the New Tab tab itself shows the browser's default tab icon.
 
 ### Install / update
 

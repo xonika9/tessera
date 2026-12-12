@@ -86,6 +86,7 @@ async function captureInteractions(page: Page, shoot: Shoot) {
   await closeAll();
 
   await page.getByTestId("search-button").click();
+  await shoot(page, "newtab-search-empty.png", { parkPointer: false });
   await page.getByRole("combobox").fill("dev");
   await page.keyboard.press("ArrowDown");
   await waitForTiles(page);
@@ -118,7 +119,7 @@ async function captureInteractions(page: Page, shoot: Shoot) {
 }
 
 async function main() {
-  mkdirSync(outDir, { recursive: true });
+  mkdirSync(resolve(outDir, "store"), { recursive: true });
   const { context, extensionId } = await launchExtension();
   const saved: string[] = [];
   const shoot: Shoot = async (page, name, options) => {
