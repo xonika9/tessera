@@ -46,34 +46,55 @@ export function createMemoryStore(): KeyValueStore {
 function createIdbStore(): KeyValueStore {
   let dbPromise: Promise<IDBDatabase> | null = null;
   const open = () => {
-    dbPromise ??= new Promise((resolve, reject) => {
+    dbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, 1);
       request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        // A closed connection (or a failed open below) is not cached: the next call reopens.
+        db.onclose = () => {
+          dbPromise = null;
+        };
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = null;
+        };
+        resolve(db);
+      };
+      request.onerror = () => {
+        dbPromise = null;
+        reject(request.error);
+      };
     });
     return dbPromise;
   };
-  const withStore = async <T>(
-    mode: IDBTransactionMode,
-    fn: (store: IDBObjectStore) => IDBRequest<T>,
-  ) => {
+  const read = async <T>(fn: (store: IDBObjectStore) => IDBRequest<T>) => {
     const db = await open();
-    return promisify(fn(db.transaction(STORE, mode).objectStore(STORE)));
+    return promisify(fn(db.transaction(STORE, "readonly").objectStore(STORE)));
+  };
+  /** Resolves once the transaction commits, not on the request's success (it may still abort). */
+  const write = async (fn: (store: IDBObjectStore) => IDBRequest) => {
+    const tx = (await open()).transaction(STORE, "readwrite");
+    fn(tx.objectStore(STORE));
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new DOMException("Transaction aborted", "AbortError"));
+    });
   };
   return {
     async get<T>(key: string) {
-      return (await withStore("readonly", (s) => s.get(key))) as T | undefined;
+      return (await read((s) => s.get(key))) as T | undefined;
     },
     async set(key, value) {
-      await withStore("readwrite", (s) => s.put(value, key));
+      await write((s) => s.put(value, key));
     },
     async delete(key) {
-      await withStore("readwrite", (s) => s.delete(key));
+      await write((s) => s.delete(key));
     },
     async deleteByPrefix(prefix) {
       const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
-      await withStore("readwrite", (s) => s.delete(range));
+      await write((s) => s.delete(range));
     },
     async entries<T>(prefix: string) {
       const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
