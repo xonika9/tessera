@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { ClipboardState } from "#app/newtab/state/clipboard";
 import { EMPTY_SELECTION, type Selection, toggleSelection } from "#app/newtab/state/selection";
+import { getPlatform } from "#app/platform/index";
 
 export type MenuState =
   | { kind: "empty"; x: number; y: number; folderId: string }
@@ -31,7 +32,6 @@ interface UiState {
   menu: MenuState | null;
   dialog: DialogState | null;
   search: { open: boolean; query: string };
-  settings: { open: boolean; section: SettingsSection };
   selection: Selection;
   clipboard: ClipboardState | null;
 
@@ -41,9 +41,8 @@ interface UiState {
   closeDialog(): void;
   openSearch(query?: string): void;
   closeSearch(): void;
+  /** Opens (or focuses) the separate settings window. */
   openSettings(section?: SettingsSection): void;
-  setSettingsSection(section: SettingsSection): void;
-  closeSettings(): void;
 
   select(ids: string[]): void;
   toggleSelect(id: string): void;
@@ -55,7 +54,6 @@ export const useUiStore = create<UiState>((set) => ({
   menu: null,
   dialog: null,
   search: { open: false, query: "" },
-  settings: { open: false, section: "layout" },
   selection: EMPTY_SELECTION,
   clipboard: null,
 
@@ -65,14 +63,10 @@ export const useUiStore = create<UiState>((set) => ({
   closeDialog: () => set({ dialog: null }),
   openSearch: (query = "") => set({ search: { open: true, query }, menu: null }),
   closeSearch: () => set({ search: { open: false, query: "" } }),
-  openSettings: (section) =>
-    set((s) => ({
-      menu: null,
-      search: { open: false, query: "" },
-      settings: { open: true, section: section ?? s.settings.section },
-    })),
-  setSettingsSection: (section) => set({ settings: { open: true, section } }),
-  closeSettings: () => set((s) => ({ settings: { ...s.settings, open: false } })),
+  openSettings: (section) => {
+    set({ menu: null, search: { open: false, query: "" } });
+    void getPlatform().tabs.openSettings(section);
+  },
 
   select: (ids) => set({ selection: { ids, anchor: ids[ids.length - 1] ?? null } }),
   toggleSelect: (id) => set((s) => ({ selection: toggleSelection(s.selection, id) })),
@@ -82,6 +76,6 @@ export const useUiStore = create<UiState>((set) => ({
 
 /** True while a menu, dialog, or the search overlay owns keyboard input. */
 export function hasOverlay(): boolean {
-  const { menu, dialog, search, settings } = useUiStore.getState();
-  return menu !== null || dialog !== null || search.open || settings.open;
+  const { menu, dialog, search } = useUiStore.getState();
+  return menu !== null || dialog !== null || search.open;
 }

@@ -46,21 +46,24 @@ Every item has a `lucide-react` icon on the left; Cut/Copy/Paste/Delete show the
   - Search…
   - Cut / Copy / Paste
   - Edit… / Delete…
-  - Icon… (pick custom image or reset/refresh favicon)
+  - Icon… (pick custom image, or generate one in two clicks from a tile color + a Lucide icon, emoji, or letter; reset/refresh favicon)
 
-### 3. Settings Modal (Two-Column macOS-Style Window)
+### 3. Settings Window (Two-Column, Separate Browser Window)
+
+- Opens from the context menu or the toolbar popup as its own small browser window (`settings.html`), one at a time; changes apply live to every open New Tab page (config through storage, wallpaper/custom icons/favicon cache through a `BroadcastChannel`).
 
 - **Favorites:**
   - `Layout`: sliders with live values for `Max number of columns`, `Column gap`, `Row gap`.
   - `Icons`: `Size` (`Small` / `Medium` / `Large`), `Preview folder contents` toggle + `Grid 3x3` / `2x2` + `Background` color + `Opacity` slider, `Clear cache` button.
-  - `Dock`: `Show dock`, `Folder` picker, `Double-click on dock opens folder`, `Background` (`From theme` vs `Color` + `Opacity`).
+  - `Dock`: `Show dock`, `Folder` picker, `Alignment` (`Centered` / `Left`), `Double-click on dock opens folder`, `Background` (`From theme` vs `Color` + `Opacity`).
 - **Theme:**
   - Visual theme gallery: 9 built-in CSS-variable themes (Default White, Default Dark, Graphite, Midnight, Ocean, Forest, Sunset, Lavender, Mint) that differ in tile shape (`square` / `rounded` / `circle`), text contrast, folder previews, top bar, and dock — not only in background color.
+  - `Icon shape`: tiles `From theme` / `Square` / `Rounded` (+ `Corner radius` 0–40%) / `Circle`, and the shape of the nested-folder icon in folder previews (`Circle` / `Rounded` / `Square`).
   - `Background`: `From theme` / `From file` / `Color` + `Text color` (`From theme` / `Light` / `Dark`, stored as `theme.textColorMode`) + optional `Filter` (`Filter active`, `Color`, `Opacity`, blend mode).
 - **Search:**
   - Bookmark search overlay and basic behavior toggles.
 - **Backup:**
-  - `Backup` (export validated JSON including settings + optional base64 wallpaper & custom icons) and `Restore` (Zod-validated import).
+  - `Backup` (export validated JSON including settings + optional base64 wallpaper & custom icons, each icon tagged with its bookmark URL) and `Restore` (Zod-validated import; custom icons are matched by normalized bookmark URL, so they survive a move to another browser where bookmark ids differ, falling back to the id for older backups).
 
 ### 4. Toolbar Action Popup
 
@@ -80,4 +83,4 @@ Every item has a `lucide-react` icon on the left; Cut/Copy/Paste/Delete show the
 - **Stage 0 (done):** Repository scaffold, MV3 build pipeline, `src/platform/` adapters (Chrome + Mock), Zod config schema, Vitest, Playwright E2E + visual screenshot runner.
 - **Stage 1 — Core New Tab Visuals:** Full grid layout with `Layout` tokens, generated favicon tiles with dominant color + fallback, `3x3` folder previews, top bar with breadcrumbs, bottom dock, built-in themes, custom wallpaper + filter.
 - **Stage 2 — Interactive Editing & Search:** Drag-and-drop reordering and drop-into-folder, all three context menus, Cut/Copy/Paste, Add/Edit/Delete dialogs, custom Icon dialog, instant bookmark Search overlay, keyboard navigation.
-- **Stage 3 — Settings & Packaging:** Complete Settings modal (`Layout`, `Icons`, `Dock`, `Theme`, `Background`, `Search`, `Backup/Restore`), Toolbar Popup bookmarking flow, RU/EN localization, Chrome Web Store zip & store screenshots.
+- **Stage 3 — Settings & Packaging:** Complete Settings window (`Layout`, `Icons`, `Dock`, `Theme`, `Background`, `Search`, `Backup/Restore`), Toolbar Popup bookmarking flow, RU/EN localization, Chrome Web Store zip & store screenshots.

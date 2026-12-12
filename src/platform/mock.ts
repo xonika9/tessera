@@ -1,4 +1,9 @@
-import type { BookmarkNode, OpenTarget, PlatformAdapters } from "#app/platform/types";
+import {
+  type BookmarkNode,
+  type OpenTarget,
+  type PlatformAdapters,
+  SETTINGS_WINDOW,
+} from "#app/platform/types";
 
 type FixtureNode = { title: string; url?: string; children?: FixtureNode[] };
 
@@ -330,7 +335,15 @@ export function createMockPlatform(): PlatformAdapters {
         const set = storageListeners.get(key) ?? new Set();
         set.add(listener);
         storageListeners.set(key, set);
-        return () => set.delete(listener);
+        // Writes from other windows (e.g. the settings window) arrive as `storage` events.
+        const onStorage = (event: StorageEvent) => {
+          if (event.key === `tessera:${key}`) listener();
+        };
+        window.addEventListener("storage", onStorage);
+        return () => {
+          set.delete(listener);
+          window.removeEventListener("storage", onStorage);
+        };
       },
     },
     favicon: {
@@ -357,6 +370,12 @@ export function createMockPlatform(): PlatformAdapters {
       },
       async openExtensionPage(path) {
         logOpened(path, "extension");
+      },
+      async openSettings(section) {
+        // Same-origin popup window: it shares localStorage (config) and IndexedDB with this page.
+        const hash = section ? `#${section}` : "";
+        const features = `popup,width=${SETTINGS_WINDOW.width},height=${SETTINGS_WINDOW.height}`;
+        window.open(`settings.html?mock=1${hash}`, "tessera-settings", features)?.focus();
       },
       async getActive() {
         return { title: "Example Domain", url: "https://example.com/" };

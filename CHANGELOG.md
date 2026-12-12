@@ -7,6 +7,8 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Highlights
 
+- Settings open in their own small browser window, so the grid and dock stay visible and usable while you tweak them; there is one settings window at a time, and changes apply live to every open New Tab page.
+
 ### Install / update
 
 ### Compatibility

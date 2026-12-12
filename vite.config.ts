@@ -13,6 +13,7 @@ export default defineConfig({
       input: {
         newtab: resolve(import.meta.dirname, "newtab.html"),
         popup: resolve(import.meta.dirname, "popup.html"),
+        settings: resolve(import.meta.dirname, "settings.html"),
         background: resolve(import.meta.dirname, "src/background/service-worker.ts"),
       },
       output: {

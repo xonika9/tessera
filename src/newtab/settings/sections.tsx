@@ -1,7 +1,5 @@
 import { Check } from "lucide-react";
 import { useRef, useState } from "react";
-import { reloadWallpaper } from "#app/newtab/components/Background";
-import { reloadAllCustomIcons } from "#app/newtab/favicon/custom-icons";
 import { clearFaviconCache } from "#app/newtab/favicon/favicon-visual";
 import { useT } from "#app/newtab/i18n";
 import {
@@ -27,6 +25,7 @@ import {
   readBackup,
   restoreBackup,
 } from "#app/shared/backup";
+import { broadcast } from "#app/shared/broadcast";
 import { BlendModeSchema, type TesseraConfig, TextColorModeSchema } from "#app/shared/config";
 import { LANGUAGE_NAMES, type MessageKey, resolveLocale } from "#app/shared/i18n";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
@@ -154,7 +153,10 @@ export function IconsSection() {
         <div className="flex items-center gap-3">
           <Button
             onClick={() => {
-              void clearFaviconCache().then(() => setCleared(true));
+              void clearFaviconCache().then(() => {
+                broadcast({ type: "favicon-cache-cleared" });
+                setCleared(true);
+              });
             }}
           >
             {t("icons.clearCache")}
@@ -364,7 +366,7 @@ export function BackgroundSection() {
     setError(null);
     await getKeyValueStore().set(KV_KEYS.wallpaper, file);
     patch("theme", { backgroundSource: "file", backgroundFileName: file.name });
-    reloadWallpaper();
+    broadcast({ type: "wallpaper-changed" });
   };
 
   return (
@@ -545,8 +547,8 @@ export function BackupSection() {
       const payload = readBackup(await file.text());
       const next = await restoreBackup(payload, getKeyValueStore());
       await updateConfig(next);
-      reloadWallpaper();
-      reloadAllCustomIcons();
+      broadcast({ type: "wallpaper-changed" });
+      broadcast({ type: "custom-icons-changed" });
       setStatus({ ok: true, text: t("backup.restored") });
     } catch (error) {
       if (!(error instanceof BackupError)) throw error;

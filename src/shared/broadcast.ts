@@ -1,0 +1,25 @@
+/**
+ * Messages between extension pages (New Tab pages and the settings window).
+ * Config changes already travel through storage; these cover state kept elsewhere
+ * (IndexedDB assets, in-memory caches) and window coordination.
+ */
+export type TesseraMessage =
+  | { type: "wallpaper-changed" }
+  | { type: "custom-icons-changed" }
+  | { type: "favicon-cache-cleared" }
+  | { type: "settings-section"; section: string };
+
+const CHANNEL = "tessera";
+
+/** Delivers `message` to every other open page of the extension (same origin). */
+export function broadcast(message: TesseraMessage): void {
+  const channel = new BroadcastChannel(CHANNEL);
+  channel.postMessage(message);
+  channel.close();
+}
+
+export function onBroadcast(handler: (message: TesseraMessage) => void): () => void {
+  const channel = new BroadcastChannel(CHANNEL);
+  channel.onmessage = (event: MessageEvent<TesseraMessage>) => handler(event.data);
+  return () => channel.close();
+}

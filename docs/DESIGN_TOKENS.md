@@ -70,7 +70,7 @@ Removed near-duplicates (`paper`, `default-grey`, `stone`) resolve to `Default W
 
 - **Dialogs** (add/edit bookmark and folder, delete confirmation, icon picker): shadcn `Dialog` + `DialogHeader`/`DialogTitle` + `Label`/`Input` + `DialogFooter` with `Button` (`outline` cancel, `default` or `destructive` primary), `sm:max-w-md`, blurred `bg-black/10` backdrop. No accent stripe.
 - **Search:** shadcn `Command` (`cmdk`, own ranking via `shouldFilter={false}`) inside a `Dialog`, `72px` from the top, `sm:max-w-xl`; rows show the favicon tile, title, URL, and folder trail.
-- **Settings window:** shadcn `Dialog`, `max-width: 880px`, `height: min(640px, 100vh - 48px)`, two columns:
+- **Settings window:** its own page `settings.html`, opened as a separate `880×680` browser popup window (`chrome.windows.create`, one at a time: opening again focuses it and switches the section), so it never covers the grid or dock; light shadcn surface independent of the New Tab theme; Escape closes it unless a select or menu is open. Two columns:
   - Left: `w-52` navigation of ghost `Button`s with `lucide-react` icons on `bg-muted/40`, active item `bg-background` + `shadow-xs`.
   - Right: section title, groups separated by `Separator`; `Switch` for booleans, `Tabs` as a segmented control for `Small / Medium / Large`, `3×3 / 2×2`, dock background, background source, text color, and language; `Slider` with the value on the right; `Select` for folders and blend mode; `Button` for actions. Labels sit in a `w-44` column.
 - **Toolbar popup:** `280px` wide; ghost `Button` rows with icons, `Separator`, and a form of `Label` + `Input` + `Select` + `Button`.

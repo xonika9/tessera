@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { cutOrCopy, paste } from "#app/newtab/actions";
-import { Background } from "#app/newtab/components/Background";
+import { Background, reloadWallpaper } from "#app/newtab/components/Background";
 import { BookmarkGrid } from "#app/newtab/components/BookmarkGrid";
 import { ContextMenu } from "#app/newtab/components/ContextMenu";
 import { Dock } from "#app/newtab/components/Dock";
@@ -8,18 +8,19 @@ import { DragGhost, Marquee } from "#app/newtab/components/Overlays";
 import { SearchOverlay } from "#app/newtab/components/SearchOverlay";
 import { TopBar } from "#app/newtab/components/TopBar";
 import { DialogHost } from "#app/newtab/dialogs/DialogHost";
-import { startFaviconConfigSync } from "#app/newtab/favicon/favicon-visual";
+import { reloadAllCustomIcons } from "#app/newtab/favicon/custom-icons";
+import { forgetFaviconMemory, startFaviconConfigSync } from "#app/newtab/favicon/favicon-visual";
 import { useDocumentLanguage } from "#app/newtab/i18n";
 import { beginMarquee, openContextMenu } from "#app/newtab/interaction";
-import { SettingsWindow } from "#app/newtab/settings/SettingsWindow";
 import {
   startBookmarksSync,
   useBookmarksStore,
   useCurrentFolder,
 } from "#app/newtab/state/bookmarks-store";
 import { startConfigSync, useConfigStore } from "#app/newtab/state/config-store";
-import { hasOverlay, SETTINGS_SECTIONS, useUiStore } from "#app/newtab/state/ui-store";
+import { hasOverlay, useUiStore } from "#app/newtab/state/ui-store";
 import { useApplyTheme } from "#app/newtab/theme/useApplyTheme";
+import { onBroadcast } from "#app/shared/broadcast";
 
 const isEditable = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
@@ -72,19 +73,16 @@ export function App() {
     };
   }, []);
 
-  useEffect(() => {
-    // `newtab.html#settings` (from the toolbar popup) or `#settings=backup` opens settings.
-    const openFromHash = () => {
-      const match = /^#settings(?:=(\w+))?$/.exec(window.location.hash);
-      if (!match) return;
-      const section = SETTINGS_SECTIONS.find((name) => name === match[1]);
-      useUiStore.getState().openSettings(section);
-      history.replaceState(null, "", window.location.pathname + window.location.search);
-    };
-    openFromHash();
-    window.addEventListener("hashchange", openFromHash);
-    return () => window.removeEventListener("hashchange", openFromHash);
-  }, []);
+  useEffect(
+    () =>
+      // State the settings window changes outside the config (see `src/shared/broadcast.ts`).
+      onBroadcast((message) => {
+        if (message.type === "wallpaper-changed") reloadWallpaper();
+        else if (message.type === "custom-icons-changed") reloadAllCustomIcons();
+        else if (message.type === "favicon-cache-cleared") forgetFaviconMemory();
+      }),
+    [],
+  );
 
   useEffect(() => {
     window.addEventListener("keydown", handleKeyDown);
@@ -123,7 +121,6 @@ export function App() {
       <ContextMenu />
       <SearchOverlay />
       <DialogHost />
-      <SettingsWindow />
     </>
   );
 }

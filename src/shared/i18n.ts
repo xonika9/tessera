@@ -95,7 +95,7 @@ export const en = {
   "layout.maxColumns": "Max number of columns",
   "layout.columnGap": "Column gap",
   "layout.rowGap": "Row gap",
-  "layout.hint": "Changes apply instantly to the grid behind this window.",
+  "layout.hint": "Changes apply instantly to every open New Tab page.",
 
   "icons.size": "Size",
   "icons.small": "Small",
@@ -277,7 +277,7 @@ export const ru: Record<MessageKey, Message> = {
   "layout.maxColumns": "Максимум колонок",
   "layout.columnGap": "Отступ между колонками",
   "layout.rowGap": "Отступ между рядами",
-  "layout.hint": "Изменения сразу видны в сетке за этим окном.",
+  "layout.hint": "Изменения сразу видны на всех открытых новых вкладках.",
 
   "icons.size": "Размер",
   "icons.small": "Маленький",

@@ -239,6 +239,14 @@ export function useFaviconVisual(pageUrl: string): FaviconVisual | null {
   return visual;
 }
 
+/** Forgets this page's in-memory favicon results and re-resolves mounted tiles. */
+export function forgetFaviconMemory(): void {
+  memory.clear();
+  pending.clear();
+  missingSignature = null;
+  faviconRevision.getState().bumpAll();
+}
+
 /** Drops every cached favicon color (wired to the Stage 3 "Clear cache" button). */
 export async function clearFaviconCache(): Promise<void> {
   memory.clear();

@@ -29,6 +29,9 @@ export interface StorageAdapter {
   subscribe(key: string, listener: () => void): () => void;
 }
 
+/** Outer size of the settings window (its page lays out for ~880×640). */
+export const SETTINGS_WINDOW = { width: 880, height: 680 };
+
 export interface FaviconAdapter {
   /** URL of the favicon image for `pageUrl`; empty string when none can be provided. */
   getFaviconUrl(pageUrl: string, size?: number): string;
@@ -59,6 +62,11 @@ export interface TabsAdapter {
   openMany(urls: string[], target: "tab" | "window" | "incognito"): Promise<void>;
   /** Opens a page of this extension (e.g. `newtab.html#settings`) in a new active tab. */
   openExtensionPage(path: string): Promise<void>;
+  /**
+   * Opens the settings window (a separate small browser window), or focuses the one
+   * already open and switches it to `section`.
+   */
+  openSettings(section?: string): Promise<void>;
   /** The tab the user is looking at (for the toolbar popup), or `null` if unavailable. */
   getActive(): Promise<ActiveTab | null>;
 }

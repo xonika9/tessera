@@ -23,10 +23,17 @@ test.beforeEach(async () => {
 });
 
 test.afterEach(async () => {
+  settingsPage = null;
   await context.close();
 });
 
-const settings = () => page.getByTestId("settings");
+/** The separate settings window (a popup page sharing storage with the New Tab page). */
+let settingsPage: Page | null = null;
+const win = () => {
+  if (!settingsPage) throw new Error("settings window is not open");
+  return settingsPage;
+};
+const settings = () => win().getByTestId("settings");
 const main = () => page.getByTestId("main");
 const tile = (name: string) =>
   main().locator('[data-testid="bookmark-tile"]', {
@@ -34,8 +41,13 @@ const tile = (name: string) =>
   });
 
 async function openSettings(section?: string) {
-  await main().click({ button: "right", position: { x: 700, y: 600 } });
-  await page.getByRole("menuitem", { name: "Settings" }).click();
+  if (!settingsPage || settingsPage.isClosed()) {
+    await main().click({ button: "right", position: { x: 700, y: 600 } });
+    [settingsPage] = await Promise.all([
+      page.waitForEvent("popup"),
+      page.getByRole("menuitem", { name: "Settings" }).click(),
+    ]);
+  }
   await expect(settings()).toBeVisible();
   if (section) await settings().locator(`[data-section="${section}"]`).click();
 }
@@ -53,15 +65,15 @@ const gridStyle = () =>
 const rootVar = (name: string) =>
   page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
 
-/** Picks an option of a shadcn `Select` (the popup lives in a portal outside the dialog). */
+/** Picks an option of a shadcn `Select` (the popup lives in a portal outside the section). */
 async function choose(trigger: Locator, option: string | RegExp) {
   await trigger.click();
-  await page.getByRole("option", { name: option }).click();
+  await trigger.page().getByRole("option", { name: option }).click();
 }
 
 /** Moves a shadcn `Slider` to `value` with the keyboard (Home, then ArrowRight steps). */
 async function slide(testId: string, value: number) {
-  const thumb = page.getByTestId(testId).getByRole("slider");
+  const thumb = win().getByTestId(testId).getByRole("slider");
   await thumb.focus();
   await thumb.press("Home");
   const min = Number(await thumb.getAttribute("min"));
@@ -77,7 +89,7 @@ const SVG = Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#4caf50"/></svg>',
 );
 
-test("opens every settings section and closes with Escape, the close button, and the backdrop", async () => {
+test("settings open in a separate window that switches sections and closes with Escape", async () => {
   await openSettings();
   for (const section of [
     "layout",
@@ -90,26 +102,30 @@ test("opens every settings section and closes with Escape, the close button, and
     "backup",
   ]) {
     await settings().locator(`[data-section="${section}"]`).click();
-    await expect(page.getByTestId(`settings-${section}`)).toBeVisible();
+    await expect(win().getByTestId(`settings-${section}`)).toBeVisible();
     await expect(settings().locator("[data-section][aria-current]")).toHaveAttribute(
       "data-section",
       section,
     );
   }
-  await page.keyboard.press("Escape");
-  await expect(settings()).toHaveCount(0);
-  await expect(main()).toHaveAttribute("data-folder-id", "1");
+  // The New Tab page underneath stays fully usable.
+  await tile("Notion").click({ modifiers: ["Shift"] });
+  await expect(tile("Notion")).toHaveAttribute("data-selected", "true");
 
-  await openSettings();
-  await settings().getByRole("button", { name: "Close settings" }).click();
-  await expect(settings()).toHaveCount(0);
+  // Escape inside an open select closes only the select.
+  await settings().locator('[data-section="dock"]').click();
+  await win().getByTestId("dock-folder").click();
+  await expect(win().getByRole("listbox")).toBeVisible();
+  await win().keyboard.press("Escape");
+  await expect(win().getByRole("listbox")).toHaveCount(0);
+  expect(win().isClosed()).toBe(false);
 
-  await page.evaluate(() => {
-    window.location.hash = "settings=backup";
-  });
-  await expect(page.getByTestId("settings-backup")).toBeVisible();
-  await page.mouse.click(5, 450);
-  await expect(settings()).toHaveCount(0);
+  // The window closes while the key is still being delivered, so the press itself may reject.
+  const closed = win().waitForEvent("close");
+  await win()
+    .keyboard.press("Escape")
+    .catch(() => undefined);
+  await closed;
 });
 
 test("Layout sliders update the grid live and persist", async () => {
@@ -118,21 +134,23 @@ test("Layout sliders update the grid live and persist", async () => {
   await slide("slider-columnGap", 20);
   await slide("slider-rowGap", 40);
   await expect(settings().getByText("20 px")).toBeVisible();
-  expect(await gridStyle()).toEqual({ columns: 5, columnGap: "20px", rowGap: "40px" });
+  await expect.poll(gridStyle).toEqual({ columns: 5, columnGap: "20px", rowGap: "40px" });
 
   await page.reload();
   await waitForTiles(page);
-  expect(await gridStyle()).toEqual({ columns: 5, columnGap: "20px", rowGap: "40px" });
+  await expect.poll(gridStyle).toEqual({ columns: 5, columnGap: "20px", rowGap: "40px" });
 });
 
 test("Icons size, folder preview mode, and clear cache", async () => {
   await openSettings("icons");
-  await settings().getByRole("tab", { name: "Large" }).click();
-  await expect(settings().getByRole("tab", { name: "Large" })).toHaveAttribute(
+  await settings().getByRole("tab", { name: "Large", exact: true }).click();
+  await expect(settings().getByRole("tab", { name: "Large", exact: true })).toHaveAttribute(
     "aria-selected",
     "true",
   );
-  expect((await tile("GitHub").locator(".tile-icon").boundingBox())?.width).toBe(96);
+  await expect
+    .poll(async () => (await tile("GitHub").locator(".tile-icon").boundingBox())?.width)
+    .toBe(96);
   await settings().getByRole("tab", { name: "Grid 2x2" }).click();
   await expect(tile("Development").locator(".folder-preview--2x2 .mini-cell")).toHaveCount(4);
   await settings().getByRole("switch", { name: "Preview folder contents" }).click();
@@ -142,23 +160,32 @@ test("Icons size, folder preview mode, and clear cache", async () => {
   );
   await expect(tile("Development").locator(".folder-plain")).toBeVisible();
   await expect(settings().getByRole("tab", { name: "Grid 3x3" })).toBeDisabled();
+  // A cache entry no page will recreate: it must be gone after "Clear cache". (Open New Tab
+  // pages are told to re-resolve their tiles, so real hosts are written again right away.)
+  const sentinel = (action: "put" | "get") =>
+    page.evaluate(
+      (mode) =>
+        new Promise<unknown>((done) => {
+          const req = indexedDB.open("tessera", 1);
+          req.onsuccess = () => {
+            const store = req.result.transaction("kv", "readwrite").objectStore("kv");
+            const op =
+              mode === "put"
+                ? store.put({ v: 0 }, "favicon:sentinel.test")
+                : store.get("favicon:sentinel.test");
+            op.onsuccess = () => done(op.result ?? null);
+          };
+        }),
+      action,
+    );
+  await sentinel("put");
   await settings().getByRole("button", { name: "Clear cache" }).click();
   await expect(settings().getByText("Cache cleared")).toBeVisible();
-  const cached = await page.evaluate(
-    () =>
-      new Promise<number>((done) => {
-        const req = indexedDB.open("tessera", 1);
-        req.onsuccess = () => {
-          const range = IDBKeyRange.bound("favicon:", "favicon:￿");
-          const count = req.result.transaction("kv").objectStore("kv").count(range);
-          count.onsuccess = () => done(count.result);
-        };
-      }),
-  );
-  expect(cached).toBe(0);
+  expect(await sentinel("get")).toBeNull();
+  await expect(tile("GitHub").locator(".tile-icon img")).toBeVisible();
 });
 
-test("Dock settings: hide, change folder, custom background", async () => {
+test("Dock settings: hide, change folder, alignment, custom background", async () => {
   const dock = page.getByTestId("dock");
   await openSettings("dock");
   await settings().getByRole("switch", { name: "Show dock" }).click();
@@ -187,7 +214,7 @@ test("Theme gallery, background sources, and filter apply live", async () => {
     "aria-pressed",
     "true",
   );
-  expect(await rootVar("--theme-background-color")).toBe("#1e5f8c");
+  await expect.poll(() => rootVar("--theme-background-color")).toBe("#1e5f8c");
 
   await settings().locator('[data-section="background"]').click();
   await settings()
@@ -223,13 +250,13 @@ test("Text color comes from the theme on any wallpaper and can be forced light o
   await expect(
     settings().getByTestId("text-color-mode").getByRole("tab", { name: "From theme" }),
   ).toHaveAttribute("aria-selected", "true");
-  expect(await rootVar("--theme-text-color")).toBe("#ffffff");
+  await expect.poll(() => rootVar("--theme-text-color")).toBe("#ffffff");
   await expect(tile("GitHub").locator(".tile-label")).toHaveCSS("color", "rgb(255, 255, 255)");
 
   await settings().getByTestId("text-color-mode").getByRole("tab", { name: "Dark" }).click();
-  expect(await rootVar("--theme-text-color")).toBe("#202124");
+  await expect.poll(() => rootVar("--theme-text-color")).toBe("#202124");
   await settings().getByTestId("text-color-mode").getByRole("tab", { name: "Light" }).click();
-  expect(await rootVar("--theme-text-color")).toBe("#ffffff");
+  await expect.poll(() => rootVar("--theme-text-color")).toBe("#ffffff");
 
   await page.reload();
   await waitForTiles(page);
@@ -287,7 +314,7 @@ test("Backup downloads config, wallpaper, and icons; Restore brings them back", 
 
   await settings().locator('[data-section="backup"]').click();
   const [download] = await Promise.all([
-    page.waitForEvent("download"),
+    win().waitForEvent("download"),
     settings().getByRole("button", { name: "Backup", exact: true }).click(),
   ]);
   expect(download.suggestedFilename()).toMatch(/^tessera-backup-\d{4}-\d{2}-\d{2}\.json$/);
@@ -393,9 +420,28 @@ test("toolbar popup bookmarks the active tab into the chosen folder and opens se
   expect(saved.parent).toBe(otherTitle);
   expect(saved.popupFolder).toBe("2");
 
-  const settingsPage = context.waitForEvent("page");
+  // Settings open in their own window (the real chrome.windows path), only once.
+  const opened = context.waitForEvent("page");
   await popup.getByRole("button", { name: "Settings" }).click();
-  const newtab = await settingsPage;
-  await newtab.waitForURL(/newtab\.html/);
-  await expect(newtab.getByTestId("settings")).toBeVisible();
+  const settingsWindow = await opened;
+  await settingsWindow.waitForURL(/settings\.html/);
+  await expect(settingsWindow.getByTestId("settings")).toBeVisible();
+  const settingsWindows = () =>
+    serviceWorker.evaluate(async () => {
+      const contexts = await chrome.runtime.getContexts({ contextTypes: ["TAB"] });
+      return contexts.filter((c) => c.documentUrl?.includes("/settings.html")).length;
+    });
+  expect(await settingsWindows()).toBe(1);
+  // Asking again focuses the open window and switches its section instead of opening another.
+  await serviceWorker.evaluate(() =>
+    chrome.windows.create({ url: chrome.runtime.getURL("newtab.html"), type: "normal" }),
+  );
+  const newtab =
+    context.pages().find((p) => p.url().includes("newtab.html")) ??
+    (await context.waitForEvent("page"));
+  await waitForTiles(newtab);
+  await newtab.getByTestId("main").click({ button: "right", position: { x: 700, y: 600 } });
+  await newtab.getByRole("menuitem", { name: "Settings" }).click();
+  await expect(settingsWindow.getByTestId("settings-layout")).toBeVisible();
+  expect(await settingsWindows()).toBe(1);
 });

@@ -225,31 +225,59 @@ async function main() {
       await shoot(page, `theme-${id}.png`);
     }
 
-    // 6. Settings window sections (default config, live preview behind the window).
+    // 6. Settings window sections (its own window, sharing the mock config via localStorage).
     await page.evaluate(() => localStorage.clear());
-    await page.reload();
+    // Back to the root: a plain reload would keep the `#folder=` route from step 2.
+    await page.goto(page.url().replace(/#.*$/, ""));
     await waitForTiles(page);
-    // Same entry point the toolbar popup uses (`newtab.html#settings`).
-    await page.evaluate(() => {
-      window.location.hash = "settings";
-    });
+    const settings = await context.newPage();
+    await settings.setViewportSize({ width: 880, height: 640 });
+    await settings.goto(`chrome-extension://${extensionId}/settings.html?mock=1`);
+    await settings.waitForSelector('[data-testid="settings-layout"]');
     for (const section of ["layout", "icons", "dock", "theme", "background", "search", "backup"]) {
-      await page.locator(`[data-section="${section}"]`).click();
-      await shoot(page, `settings-${section}.png`);
+      await settings.locator(`[data-section="${section}"]`).click();
+      await shoot(settings, `settings-${section}.png`);
     }
 
     // 7. Russian locale: settings and a context menu.
-    await page.locator('[data-section="language"]').click();
-    await page.getByRole("tab", { name: "Русский" }).click();
-    await shoot(page, "settings-language-ru.png");
-    await page.locator('[data-section="background"]').click();
-    await shoot(page, "settings-background-ru.png");
-    await page.locator('[data-section="layout"]').click();
-    await shoot(page, "settings-layout-ru.png");
-    await page.keyboard.press("Escape");
+    await settings.locator('[data-section="language"]').click();
+    await settings.getByRole("tab", { name: "Русский" }).click();
+    await shoot(settings, "settings-language-ru.png");
+    await settings.locator('[data-section="background"]').click();
+    await shoot(settings, "settings-background-ru.png");
+    await settings.locator('[data-section="layout"]').click();
+    await shoot(settings, "settings-layout-ru.png");
+    await settings.close();
+    await page.bringToFront();
     await tileByLabel(page, "GitHub").click({ button: "right" });
     await shoot(page, "newtab-menu-bookmark-ru.png", { parkPointer: false });
     await page.keyboard.press("Escape");
+
+    // 9. Chrome Web Store screenshots: clean 1280×800 frames (no pointer, no selection).
+    const store = await context.newPage();
+    await store.setViewportSize({ width: 1280, height: 800 });
+    await store.goto(`chrome-extension://${extensionId}/newtab.html?mock=1`);
+    await store.evaluate(() => localStorage.clear());
+    await seedWallpaper(store, ["#1e3a5f", "#3b6f9e", "#9cc3d5"]);
+    await setMockConfig(store, {
+      theme: { id: "ocean", backgroundSource: "file", backgroundFileName: "store.png" },
+      icons: { size: "large" },
+      layout: { maxColumns: 7, columnGap: 40, rowGap: 18 },
+      dock: { align: "left" },
+    });
+    await shoot(store, "store/screenshot-1-grid.png");
+    await tileByLabel(store, "Development").click();
+    await waitForTiles(store);
+    await shoot(store, "store/screenshot-2-folder.png");
+    await store.keyboard.press("Escape");
+    await store.getByTestId("search-button").click();
+    await store.getByRole("combobox").fill("dev");
+    await waitForTiles(store);
+    await shoot(store, "store/screenshot-3-search.png", { parkPointer: false });
+    await store.keyboard.press("Escape");
+    await setMockConfig(store, { theme: { id: "default-white" }, icons: { size: "large" } });
+    await shoot(store, "store/screenshot-4-light.png");
+    await store.close();
 
     // 8. Toolbar popup (real chrome.* adapter): menu and the "bookmark current tab" form.
     const popup = await context.newPage();

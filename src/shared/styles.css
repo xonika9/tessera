@@ -577,6 +577,14 @@ body.is-dragging .tile:not(.tile--selected):hover {
   object-fit: cover;
 }
 
+/* ---------- Settings window ---------- */
+
+/* `settings.html` is a plain light surface, independent of the New Tab theme. */
+body.settings-body {
+  background: var(--background);
+  color: var(--foreground);
+}
+
 /* ---------- Toolbar popup ---------- */
 
 /* The popup is a plain light surface, independent of the New Tab theme. */

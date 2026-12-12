@@ -180,7 +180,11 @@ export function PopupApp() {
       <Button
         variant="ghost"
         className="popup-item justify-start font-normal"
-        onClick={() => openPage("newtab.html#settings")}
+        onClick={() => {
+          void platform.tabs.openSettings().then(() => {
+            if (platform.isExtension) window.close();
+          });
+        }}
       >
         <Settings data-icon="inline-start" aria-hidden />
         {t("popup.settings")}

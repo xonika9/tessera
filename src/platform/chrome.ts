@@ -1,5 +1,6 @@
 import { fetchRemoteFavicon } from "#app/platform/remote-favicon";
-import type { BookmarkNode, PlatformAdapters } from "#app/platform/types";
+import { type BookmarkNode, type PlatformAdapters, SETTINGS_WINDOW } from "#app/platform/types";
+import { broadcast } from "#app/shared/broadcast";
 
 function mapChromeNode(node: chrome.bookmarks.BookmarkTreeNode): BookmarkNode {
   return {
@@ -102,6 +103,25 @@ export function createChromePlatform(): PlatformAdapters {
       },
       async openExtensionPage(path) {
         await chrome.tabs.create({ url: chrome.runtime.getURL(path) });
+      },
+      async openSettings(section) {
+        const base = chrome.runtime.getURL("settings.html");
+        const contexts = await chrome.runtime.getContexts({
+          contextTypes: [chrome.runtime.ContextType.TAB],
+        });
+        const open = contexts.find((context) => context.documentUrl?.startsWith(base));
+        if (open) {
+          await chrome.windows.update(open.windowId, { focused: true });
+          if (section) broadcast({ type: "settings-section", section });
+          return;
+        }
+        await chrome.windows.create({
+          url: section ? `${base}#${section}` : base,
+          type: "popup",
+          width: SETTINGS_WINDOW.width,
+          height: SETTINGS_WINDOW.height,
+          focused: true,
+        });
       },
       async getActive() {
         const isOwnPopup = (tab: chrome.tabs.Tab) =>
