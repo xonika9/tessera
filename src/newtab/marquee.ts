@@ -1,30 +1,6 @@
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { create } from "zustand";
 import { useUiStore } from "#app/newtab/state/ui-store";
-
-/** Opens the matching context menu for a tile or the empty area of a container. */
-export function openContextMenu(event: ReactMouseEvent, folderId: string) {
-  event.preventDefault();
-  const ui = useUiStore.getState();
-  const tile = (event.target as Element).closest<HTMLElement>("[data-node-id]");
-  const id = tile?.dataset.nodeId;
-  if (!tile || !id) {
-    ui.openMenu({ kind: "empty", x: event.clientX, y: event.clientY, folderId });
-    return;
-  }
-  let ids = ui.selection.ids;
-  if (!ids.includes(id)) {
-    ids = [id];
-    ui.select(ids);
-  }
-  ui.openMenu({
-    kind: tile.dataset.kind === "folder" ? "folder" : "bookmark",
-    x: event.clientX,
-    y: event.clientY,
-    ids,
-    targetId: id,
-  });
-}
 
 export interface MarqueeRect {
   left: number;
@@ -91,12 +67,4 @@ export function beginMarquee(event: ReactPointerEvent<HTMLElement>) {
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
   window.addEventListener("pointercancel", onUp);
-}
-
-/**
- * Overlays close themselves on Escape; mark that key press as handled so the
- * global shortcuts in `App.tsx` do not also treat it as "go up / clear selection".
- */
-export function claimEscape(details: { reason: string; event: Event }) {
-  if (details.reason === "escape-key") details.event.preventDefault();
 }

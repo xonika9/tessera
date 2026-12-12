@@ -16,6 +16,7 @@ import {
   Trash2,
   VenetianMask,
 } from "lucide-react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import {
   collectUrls,
   cutOrCopy,
@@ -190,4 +191,28 @@ export function buildMenu(menu: MenuState, t: Translate): MenuEntry[] {
     divider,
     item("icon", t("menu.icon"), () => ui.openDialog({ kind: "icon", id: targetId }), !single),
   ];
+}
+
+/** Opens the matching context menu for a tile or the empty area of a container. */
+export function openContextMenu(event: ReactMouseEvent, folderId: string) {
+  event.preventDefault();
+  const ui = useUiStore.getState();
+  const tile = (event.target as Element).closest<HTMLElement>("[data-node-id]");
+  const id = tile?.dataset.nodeId;
+  if (!tile || !id) {
+    ui.openMenu({ kind: "empty", x: event.clientX, y: event.clientY, folderId });
+    return;
+  }
+  let ids = ui.selection.ids;
+  if (!ids.includes(id)) {
+    ids = [id];
+    ui.select(ids);
+  }
+  ui.openMenu({
+    kind: tile.dataset.kind === "folder" ? "folder" : "bookmark",
+    x: event.clientX,
+    y: event.clientY,
+    ids,
+    targetId: id,
+  });
 }

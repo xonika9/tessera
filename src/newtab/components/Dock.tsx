@@ -1,7 +1,7 @@
 import type { MouseEvent } from "react";
 import { Tile } from "#app/newtab/components/Tile";
 import { useT } from "#app/newtab/i18n";
-import { openContextMenu } from "#app/newtab/interaction";
+import { openContextMenu } from "#app/newtab/menus";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { withOpacity } from "#app/shared/color";

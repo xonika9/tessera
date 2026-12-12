@@ -70,7 +70,6 @@ export function IconDialog({ id, onClose }: { id: string; onClose: () => void })
     <Dialog
       title={t("icon.title", { title: node.title || getDomainStem(url) })}
       cancelLabel={t("dialog.done")}
-      hideSubmit
       onClose={onClose}
       testId="icon-dialog"
     >

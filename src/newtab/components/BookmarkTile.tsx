@@ -5,6 +5,7 @@ import { faviconLayout, useFaviconVisual } from "#app/newtab/favicon/favicon-vis
 import { openBookmark } from "#app/newtab/open-bookmark";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import type { BookmarkNode } from "#app/platform/types";
+import { LIGHT_TILE_COLOR } from "#app/shared/color";
 import { getDomainStem } from "#app/shared/url";
 
 interface BookmarkTileProps {
@@ -18,9 +19,6 @@ function stemFontSize(stem: string, iconSize: number): number {
   const fit = (iconSize * 0.82) / (Math.max(stem.length, 1) * 0.56);
   return Math.round(Math.max(iconSize * 0.14, Math.min(iconSize * 0.24, fit)));
 }
-
-/** Surface behind favicons that do not fill the tile. */
-export const PLAIN_TILE = "#ffffff";
 
 /**
  * Tile artwork: custom image, the favicon (filling the tile or on a white tile, see
@@ -47,7 +45,8 @@ export function BookmarkIcon({
   }
   const layout = visual?.faviconUrl ? faviconLayout(visual, tileStyle) : undefined;
   const style: CSSProperties = {
-    backgroundColor: layout === "plain" ? PLAIN_TILE : (visual?.color ?? "var(--tile-placeholder)"),
+    backgroundColor:
+      layout === "plain" ? LIGHT_TILE_COLOR : (visual?.color ?? "var(--tile-placeholder)"),
   };
   return (
     <span
@@ -74,7 +73,7 @@ export function BookmarkIcon({
 }
 
 export function BookmarkTile({ node, iconSize, variant = "grid" }: BookmarkTileProps) {
-  const interaction = useTileInteraction(node);
+  const interaction = useTileInteraction(node, () => node.url);
   const label = node.title.trim() || getDomainStem(node.url);
 
   return (
@@ -92,13 +91,8 @@ export function BookmarkTile({ node, iconSize, variant = "grid" }: BookmarkTileP
         if (interaction.handleClick(event)) return;
         openBookmark(node.url, event);
       }}
-      onAuxClick={(event) => {
-        if (event.button === 1) openBookmark(node.url, event);
-      }}
-      onMouseDown={(event) => {
-        // Suppress middle-click autoscroll so the aux click reaches the tile.
-        if (event.button === 1) event.preventDefault();
-      }}
+      onAuxClick={interaction.onAuxClick}
+      onMouseDown={interaction.onMouseDown}
     >
       <BookmarkIcon node={node} iconSize={iconSize} />
       <span className="tile-label">{label}</span>

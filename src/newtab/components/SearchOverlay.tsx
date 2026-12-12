@@ -9,16 +9,15 @@ import {
   CommandList,
 } from "#app/components/ui/command";
 import { Dialog, DialogContent, DialogTitle } from "#app/components/ui/dialog";
-import { PLAIN_TILE } from "#app/newtab/components/BookmarkTile";
 import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
 import { faviconLayout, useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
 import { useT } from "#app/newtab/i18n";
-import { claimEscape } from "#app/newtab/interaction";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
-import { useUiStore } from "#app/newtab/state/ui-store";
+import { claimEscape, useUiStore } from "#app/newtab/state/ui-store";
 import { getPlatform } from "#app/platform/index";
 import type { BookmarkNode } from "#app/platform/types";
+import { LIGHT_TILE_COLOR } from "#app/shared/color";
 import { type SearchResult, searchBookmarks } from "#app/shared/search";
 import { getDomainStem } from "#app/shared/url";
 
@@ -52,7 +51,7 @@ function BookmarkResultIcon({ id, url }: { id: string; url: string }) {
     <span
       className={`${ICON_BOX} ${layout === "plain" ? "ring-1 ring-foreground/10 ring-inset" : ""}`}
       style={{
-        backgroundColor: layout === "plain" ? PLAIN_TILE : (visual?.color ?? "#dadce0"),
+        backgroundColor: layout === "plain" ? LIGHT_TILE_COLOR : (visual?.color ?? "#dadce0"),
       }}
       data-layout={layout}
     >

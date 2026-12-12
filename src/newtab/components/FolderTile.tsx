@@ -1,19 +1,30 @@
 import { Folder } from "lucide-react";
 import { folderPageUrl } from "#app/newtab/actions";
-import { PLAIN_TILE } from "#app/newtab/components/BookmarkTile";
 import { useTileInteraction } from "#app/newtab/components/tile-interaction";
 import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
-import { faviconLayout, useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
+import {
+  type FaviconLayout,
+  type FaviconVisual,
+  faviconLayout,
+  useFaviconVisual,
+} from "#app/newtab/favicon/favicon-visual";
 import { isBackgroundOpen, openBookmark } from "#app/newtab/open-bookmark";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import type { BookmarkNode } from "#app/platform/types";
-import { withOpacity } from "#app/shared/color";
+import { LIGHT_TILE_COLOR, withOpacity } from "#app/shared/color";
 import { getDomainStem } from "#app/shared/url";
 
 interface FolderTileProps {
   node: BookmarkNode;
   variant?: "grid" | "dock";
+}
+
+/** Cell behind a mini favicon: its own plate, white, or the tile color while loading. */
+function miniBackground(visual: FaviconVisual | null, layout: FaviconLayout | undefined): string {
+  if (layout === "full") return visual?.fullBleed ? visual.color : "transparent";
+  if (layout === "plain") return LIGHT_TILE_COLOR;
+  return visual?.color ?? "var(--tile-placeholder)";
 }
 
 function MiniBookmark({ id, url }: { id: string; url: string }) {
@@ -28,14 +39,7 @@ function MiniBookmark({ id, url }: { id: string; url: string }) {
     );
   }
   const layout = visual?.faviconUrl ? faviconLayout(visual, miniStyle) : undefined;
-  const background =
-    layout === "full"
-      ? visual?.fullBleed
-        ? visual.color
-        : "transparent"
-      : layout === "plain"
-        ? PLAIN_TILE
-        : (visual?.color ?? "var(--tile-placeholder)");
+  const background = miniBackground(visual, layout);
   return (
     <span
       className="mini-cell mini-bookmark"
@@ -87,7 +91,7 @@ function FolderPreview({ node }: { node: BookmarkNode }) {
 export function FolderTile({ node, variant = "grid" }: FolderTileProps) {
   const preview = useConfigStore((s) => s.config.icons.previewFolderContents);
   const openFolder = useBookmarksStore((s) => s.openFolder);
-  const interaction = useTileInteraction(node);
+  const interaction = useTileInteraction(node, () => folderPageUrl(node.id));
 
   return (
     <button
@@ -104,12 +108,8 @@ export function FolderTile({ node, variant = "grid" }: FolderTileProps) {
         if (isBackgroundOpen(event)) openBookmark(folderPageUrl(node.id), event);
         else openFolder(node.id);
       }}
-      onAuxClick={(event) => {
-        if (event.button === 1) openBookmark(folderPageUrl(node.id), event);
-      }}
-      onMouseDown={(event) => {
-        if (event.button === 1) event.preventDefault();
-      }}
+      onAuxClick={interaction.onAuxClick}
+      onMouseDown={interaction.onMouseDown}
     >
       {preview ? (
         <FolderPreview node={node} />

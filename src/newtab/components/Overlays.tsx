@@ -1,5 +1,5 @@
 import { useDragStore } from "#app/newtab/dnd/drag-controller";
-import { useMarqueeStore } from "#app/newtab/interaction";
+import { useMarqueeStore } from "#app/newtab/marquee";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 
 export function Marquee() {

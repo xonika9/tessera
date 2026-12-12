@@ -9,15 +9,14 @@ import {
 } from "#app/components/ui/dialog";
 import { Label } from "#app/components/ui/label";
 import { useT } from "#app/newtab/i18n";
-import { claimEscape } from "#app/newtab/interaction";
+import { claimEscape } from "#app/newtab/state/ui-store";
 
 interface DialogProps {
   title: string;
   submitLabel?: string;
   danger?: boolean;
-  /** Hide the primary button (e.g. the icon dialog applies changes immediately). */
-  hideSubmit?: boolean;
   cancelLabel?: string;
+  /** Without it there is no primary button (e.g. the icon dialog applies changes immediately). */
   onSubmit?: () => void;
   onClose: () => void;
   children: ReactNode;
@@ -29,7 +28,6 @@ export function Dialog({
   title,
   submitLabel,
   danger,
-  hideSubmit,
   cancelLabel,
   onSubmit,
   onClose,
@@ -77,12 +75,12 @@ export function Dialog({
           <DialogHeader>
             <DialogTitle className="truncate">{title}</DialogTitle>
           </DialogHeader>
-          <div className="flex flex-col gap-4">{children}</div>
+          {children}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               {cancelLabel ?? t("dialog.cancel")}
             </Button>
-            {!hideSubmit && (
+            {onSubmit && (
               <Button type="submit" variant={danger ? "destructive" : "default"}>
                 {submitLabel ?? t("dialog.save")}
               </Button>

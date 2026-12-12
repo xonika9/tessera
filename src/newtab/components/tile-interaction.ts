@@ -5,6 +5,7 @@ import {
   useDropIndicator,
   useIsDragged,
 } from "#app/newtab/dnd/drag-controller";
+import { openBookmark } from "#app/newtab/open-bookmark";
 import { useUiStore } from "#app/newtab/state/ui-store";
 import type { BookmarkNode } from "#app/platform/types";
 
@@ -12,8 +13,9 @@ import type { BookmarkNode } from "#app/platform/types";
  * Shared click/selection/drag wiring for bookmark and folder tiles.
  * `Shift+Click` toggles selection; `handleClick` returns `true` when the click was consumed
  * (selection, drag end). `Cmd/Ctrl+Click` falls through so callers open a background tab.
+ * A middle click opens `backgroundUrl()` in a background tab.
  */
-export function useTileInteraction(node: BookmarkNode) {
+export function useTileInteraction(node: BookmarkNode, backgroundUrl: () => string) {
   const selected = useUiStore((s) => s.selection.ids.includes(node.id));
   const cut = useUiStore((s) => s.clipboard?.mode === "cut" && s.clipboard.ids.includes(node.id));
   const dragged = useIsDragged(node.id);
@@ -45,5 +47,14 @@ export function useTileInteraction(node: BookmarkNode) {
 
   const onPointerDown = (event: PointerEvent) => beginTilePointer(event, node.id);
 
-  return { className, selected, handleClick, onPointerDown };
+  const onAuxClick = (event: MouseEvent) => {
+    if (event.button === 1) openBookmark(backgroundUrl(), event);
+  };
+
+  // Suppress middle-click autoscroll so the aux click reaches the tile.
+  const onMouseDown = (event: MouseEvent) => {
+    if (event.button === 1) event.preventDefault();
+  };
+
+  return { className, selected, handleClick, onPointerDown, onAuxClick, onMouseDown };
 }

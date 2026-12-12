@@ -15,7 +15,8 @@ import {
   startFaviconConfigSync,
 } from "#app/newtab/favicon/favicon-visual";
 import { useDocumentLanguage } from "#app/newtab/i18n";
-import { beginMarquee, openContextMenu } from "#app/newtab/interaction";
+import { beginMarquee } from "#app/newtab/marquee";
+import { openContextMenu } from "#app/newtab/menus";
 import {
   startBookmarksSync,
   useBookmarksStore,

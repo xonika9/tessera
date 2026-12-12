@@ -8,9 +8,8 @@ import {
   ContextMenuShortcut,
 } from "#app/components/ui/context-menu";
 import { useT } from "#app/newtab/i18n";
-import { claimEscape } from "#app/newtab/interaction";
 import { buildMenu, type MenuEntry, type MenuItem } from "#app/newtab/menus";
-import { useUiStore } from "#app/newtab/state/ui-store";
+import { claimEscape, useUiStore } from "#app/newtab/state/ui-store";
 
 /** Splits the flat entry list into groups at dividers (shadcn: items live inside a group). */
 function groupEntries(entries: MenuEntry[]): MenuItem[][] {
