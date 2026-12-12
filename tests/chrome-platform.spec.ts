@@ -155,6 +155,10 @@ test("real chrome.* adapter: small favicons become sharp online ones or keep the
     const sharp = main.getByRole("link", { name: "Sharp" }).locator(".tile-icon img");
     const small = main.getByRole("link", { name: "Small" }).locator(".tile-icon img");
     await expect(sharp).toHaveAttribute("src", /^data:image\/png/);
+    // The 128 px online icon is what is shown, not the browser's 16 px favicon.
+    await expect
+      .poll(() => sharp.evaluate((img) => (img as HTMLImageElement).naturalWidth))
+      .toBe(128);
     // Chrome serves the 16 px favicon as a blocky 32 px upscale: it is shrunk back to its
     // real 16 px so the tile scales it smoothly.
     await expect(small).toHaveAttribute("src", /^data:image\/png/);

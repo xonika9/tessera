@@ -115,6 +115,22 @@ describe("resolveRootVars", () => {
     );
     expect(darkOnTheme["--theme-text-shadow"]).toBe("none");
   });
+
+  it("overrides the theme's tile shape; folder previews of circle tiles stay rounded squares", () => {
+    const shaped = (tileShape: "square" | "rounded" | "circle") =>
+      resolveRootVars(TesseraConfigSchema.parse({ icons: { tileShape, tileRadius: 30 } }));
+    expect(shaped("square")["--theme-icon-border-radius"]).toBe("0%");
+    expect(shaped("rounded")["--theme-icon-border-radius"]).toBe("30%");
+    expect(shaped("rounded")["--theme-folder-border-radius"]).toBe("30%");
+    const circle = shaped("circle");
+    expect(circle["--theme-icon-border-radius"]).toBe("50%");
+    // A 3×3 preview would be clipped by a circle.
+    expect(circle["--theme-folder-border-radius"]).toBe("28%");
+    const fromTheme = resolveRootVars(DEFAULT_CONFIG);
+    expect(fromTheme["--theme-icon-border-radius"]).toBe(
+      getTheme("default-dark").vars["--theme-icon-border-radius"],
+    );
+  });
 });
 
 describe("parseStoredConfig", () => {

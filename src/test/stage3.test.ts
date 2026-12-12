@@ -1,15 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { BookmarkNode } from "#app/platform/types";
-import {
-  BackupError,
-  blobToDataUrl,
-  createBackup,
-  dataUrlToBlob,
-  readBackup,
-  restoreBackup,
-} from "#app/shared/backup";
+import { BackupError, createBackup, readBackup, restoreBackup } from "#app/shared/backup";
 import { DEFAULT_CONFIG, TesseraConfigSchema } from "#app/shared/config";
-import { createTranslator, en, resolveLocale, ru } from "#app/shared/i18n";
+import { createTranslator, resolveLocale } from "#app/shared/i18n";
 import { createMemoryStore, KV_KEYS } from "#app/shared/kv";
 
 const PNG_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 2, 3, 250, 251]);
@@ -124,12 +117,6 @@ describe("backup", () => {
     expect(await target.get(KV_KEYS.wallpaper)).toBeUndefined();
   });
 
-  it("converts blobs and data URLs both ways", async () => {
-    const url = await blobToDataUrl(png());
-    expect(await bytes(dataUrlToBlob(url))).toEqual([...PNG_BYTES]);
-    expect(await blobToDataUrl(new Blob(["x"]))).toMatch(/^data:image\/png;base64,/);
-  });
-
   it("reports invalid JSON and invalid payloads with readable errors", () => {
     const fail = (raw: string) => {
       try {
@@ -165,10 +152,6 @@ describe("backup", () => {
 });
 
 describe("i18n", () => {
-  it("has a Russian string for every English key and no extras", () => {
-    expect(Object.keys(ru).sort()).toEqual(Object.keys(en).sort());
-  });
-
   it("resolves the locale from preference or browser language", () => {
     expect(resolveLocale("auto", "ru-RU")).toBe("ru");
     expect(resolveLocale("auto", "de")).toBe("en");

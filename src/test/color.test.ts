@@ -5,8 +5,6 @@ import {
   fallbackColorForHost,
   hexToRgb,
   LIGHT_TILE_COLOR,
-  normalizeTileColor,
-  pickDominantColor,
   pickTileStyle,
   readableTextColor,
   rgbToHsl,
@@ -37,23 +35,6 @@ function image(size: number, paint: (x: number, y: number) => [number, number, n
 
 const within = (x: number, y: number, cx: number, cy: number, r: number) =>
   (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
-
-describe("pickDominantColor", () => {
-  it("picks the color covering the largest area, not the most saturated accent", () => {
-    const data = pixels([40, 90, 200, 255, 60], [230, 30, 30, 255, 12]);
-    expect(pickDominantColor(data)).toBe("#285ac8");
-  });
-
-  it("ignores transparent pixels", () => {
-    const data = pixels([0, 120, 255, 0, 100], [20, 160, 80, 255, 4]);
-    expect(pickDominantColor(data)).toBe("#14a050");
-  });
-
-  it("falls back to neutrals for monochrome icons and null for empty images", () => {
-    expect(pickDominantColor(pixels([20, 20, 20, 255, 10]))).toBe("#141414");
-    expect(pickDominantColor(pixels([10, 10, 10, 0, 10]))).toBeNull();
-  });
-});
 
 describe("pickTileStyle", () => {
   it("paints a black icon with a small red dot as a graphite tile", () => {
@@ -102,16 +83,23 @@ describe("pickTileStyle", () => {
   it("returns null when nothing is opaque", () => {
     expect(pickTileStyle(image(8, () => null))).toBeNull();
   });
+
+  it("ignores transparent pixels when picking the color", () => {
+    const style = pickTileStyle(pixels([0, 120, 255, 0, 100], [20, 160, 80, 255, 4]));
+    expect(style?.tone).toBe("color");
+    const hue = (hex: string) => rgbToHsl(hexToRgb(hex) ?? WHITE).h;
+    expect(hue(style?.color ?? "")).toBeCloseTo(hue("#14a050"), 0);
+  });
+
+  it("clamps the lightness of colored tiles so the favicon and white text stay visible", () => {
+    const lightness = (data: number[]) =>
+      rgbToHsl(hexToRgb(pickTileStyle(data)?.color ?? "") ?? WHITE).l;
+    expect(lightness(pixels([90, 255, 120, 255, 64]))).toBeLessThanOrEqual(0.53);
+    expect(lightness(pixels([0, 70, 0, 255, 64]))).toBeGreaterThanOrEqual(0.29);
+  });
 });
 
 describe("tile colors", () => {
-  it("clamps lightness so the favicon disc and white text stay visible", () => {
-    const fromWhite = rgbToHsl(hexToRgb(normalizeTileColor("#fafafa")) ?? WHITE);
-    const fromBlack = rgbToHsl(hexToRgb(normalizeTileColor("#000000")) ?? WHITE);
-    expect(fromWhite.l).toBeLessThanOrEqual(0.53);
-    expect(fromBlack.l).toBeGreaterThanOrEqual(0.29);
-  });
-
   it("keeps white text readable on every fallback color", () => {
     for (const color of FALLBACK_TILE_COLORS) {
       expect(contrastRatio(hexToRgb(color) ?? WHITE, WHITE)).toBeGreaterThanOrEqual(4.5);

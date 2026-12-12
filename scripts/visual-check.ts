@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
-import { launchExtension, setMockConfig, waitForTiles } from "../tests/helpers";
+import { launchExtension, setMockConfig, tileByLabel, waitForTiles } from "../tests/helpers";
 
 const outDir = resolve(import.meta.dirname, "../.artifacts");
 
@@ -43,11 +43,6 @@ async function seedWallpaper(page: Page, stops = ["#f2b36b", "#e0607e", "#4b3f8f
 }
 
 type Shoot = (page: Page, name: string, options?: { parkPointer?: boolean }) => Promise<void>;
-
-const tileByLabel = (page: Page, label: string) =>
-  page.getByTestId("main").locator('[data-testid="bookmark-tile"]', {
-    has: page.locator(".tile-label", { hasText: new RegExp(`^${label}$`) }),
-  });
 
 /** Context menus, dialogs, search, selection, and a drag in progress. */
 async function captureInteractions(page: Page, shoot: Shoot) {
@@ -140,7 +135,7 @@ async function main() {
     // 1. Default config: Default Dark theme, medium icons, 3x3 previews, dock bound to Other Bookmarks.
     await shoot(page, "newtab.png");
 
-    // Stage 2 overlays on the default view.
+    // Overlays (menus, dialogs, search) on the default view.
     await captureInteractions(page, shoot);
 
     // 2. Nested subfolder with breadcrumbs (Bookmarks Bar › Development › Frontend).

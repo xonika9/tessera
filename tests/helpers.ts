@@ -48,3 +48,10 @@ export async function setMockConfig(page: Page, config: unknown) {
   await page.reload();
   await waitForTiles(page);
 }
+
+/** The tile labelled exactly `label` in the main grid. */
+export function tileByLabel(page: Page, label: string) {
+  return page.getByTestId("main").locator('[data-testid="bookmark-tile"]', {
+    has: page.locator(".tile-label", { hasText: new RegExp(`^${label}$`) }),
+  });
+}

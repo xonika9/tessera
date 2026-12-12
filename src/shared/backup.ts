@@ -26,7 +26,7 @@ export async function blobToDataUrl(blob: Blob): Promise<string> {
   return `data:${type};base64,${btoa(binary)}`;
 }
 
-export function dataUrlToBlob(dataUrl: string): Blob {
+function dataUrlToBlob(dataUrl: string): Blob {
   const match = /^data:([^;,]+);base64,(.*)$/s.exec(dataUrl);
   if (!match) throw new BackupError("format", "invalid data URL");
   const binary = atob(match[2] ?? "");

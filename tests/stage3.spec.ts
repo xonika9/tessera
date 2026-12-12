@@ -7,7 +7,7 @@ import {
   test,
   type Worker,
 } from "@playwright/test";
-import { launchExtension, waitForTiles } from "./helpers";
+import { launchExtension, tileByLabel, waitForTiles } from "./helpers";
 
 let context: BrowserContext;
 let page: Page;
@@ -35,10 +35,7 @@ const win = () => {
 };
 const settings = () => win().getByTestId("settings");
 const main = () => page.getByTestId("main");
-const tile = (name: string) =>
-  main().locator('[data-testid="bookmark-tile"]', {
-    has: page.locator(".tile-label", { hasText: new RegExp(`^${name}$`) }),
-  });
+const tile = (name: string) => tileByLabel(page, name);
 
 async function openSettings(section?: string) {
   if (!settingsPage || settingsPage.isClosed()) {
@@ -300,12 +297,13 @@ test("Text color comes from the theme on any wallpaper and can be forced light o
   await settings().getByTestId("text-color-mode").getByRole("tab", { name: "Light" }).click();
   await expect.poll(() => rootVar("--theme-text-color")).toBe("#ffffff");
 
+  // The choice persists: forced dark text (unlike the theme's white) is back after a reload.
+  await settings().getByTestId("text-color-mode").getByRole("tab", { name: "Dark" }).click();
+  await expect.poll(() => rootVar("--theme-text-color")).toBe("#202124");
   await page.reload();
   await waitForTiles(page);
-  const stored = await page.evaluate(() =>
-    JSON.parse(localStorage.getItem("tessera:config") ?? "{}"),
-  );
-  expect(stored.theme.textColorMode).toBe("light");
+  await expect.poll(() => rootVar("--theme-text-color")).toBe("#202124");
+  await expect(tile("GitHub").locator(".tile-label")).toHaveCSS("color", "rgb(32, 33, 36)");
 });
 
 test("Search toggles hide the search entry points", async () => {

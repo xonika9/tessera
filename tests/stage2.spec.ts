@@ -1,5 +1,5 @@
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
-import { launchExtension, waitForTiles } from "./helpers";
+import { launchExtension, tileByLabel, waitForTiles } from "./helpers";
 
 let context: BrowserContext;
 let page: Page;
@@ -17,10 +17,7 @@ test.afterEach(async () => {
 });
 
 const main = () => page.getByTestId("main");
-const tile = (name: string) =>
-  main().locator(`[data-testid="bookmark-tile"]`, {
-    has: page.locator(".tile-label", { hasText: new RegExp(`^${name}$`) }),
-  });
+const tile = (name: string) => tileByLabel(page, name);
 const menu = () => page.getByTestId("context-menu");
 const menuItems = () => menu().getByRole("menuitem").locator("[data-menu-label]");
 const tileTitles = () => main().locator(".tile-label").allInnerTexts();
@@ -222,12 +219,7 @@ test.describe("dialogs", () => {
     const other = await context.newPage();
     await other.goto(page.url());
     await waitForTiles(other);
-    const otherIcon = other
-      .getByTestId("main")
-      .locator('[data-testid="bookmark-tile"]', {
-        has: other.locator(".tile-label", { hasText: /^Router admin$/ }),
-      })
-      .locator(".tile-icon");
+    const otherIcon = tileByLabel(other, "Router admin").locator(".tile-icon");
     await expect(otherIcon).not.toHaveClass(/tile-icon--custom/);
     await page.bringToFront();
     await tile("Router admin").click({ button: "right" });

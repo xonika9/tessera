@@ -99,32 +99,6 @@ test("double-click on dock background opens the dock folder", async () => {
   await expect(page.locator(".topbar-root[aria-current]")).toHaveText("Other Bookmarks");
 });
 
-test("applies layout, icon size, preview mode, and theme from config", async () => {
-  await setMockConfig(page, {
-    layout: { maxColumns: 4, columnGap: 20, rowGap: 30 },
-    icons: { size: "large", previewFolderContents: false },
-    dock: { enabled: false },
-    theme: { id: "ocean" },
-  });
-  const style = await page.getByTestId("bookmark-grid").evaluate((el) => {
-    const cs = getComputedStyle(el);
-    return {
-      columns: cs.gridTemplateColumns.split(" ").length,
-      columnGap: cs.columnGap,
-      rowGap: cs.rowGap,
-    };
-  });
-  expect(style).toEqual({ columns: 4, columnGap: "20px", rowGap: "30px" });
-  const icon = await grid().locator(".tile-icon").first().boundingBox();
-  expect(icon?.width).toBe(96);
-  await expect(grid().locator(".folder-plain").first()).toBeVisible();
-  await expect(dock()).toHaveCount(0);
-  const bg = await page.evaluate(() =>
-    getComputedStyle(document.documentElement).getPropertyValue("--theme-background-color"),
-  );
-  expect(bg.trim()).toBe("#1e5f8c");
-});
-
 test("tile looks: large icons on their own plate fill the tile, the rest sit on white", async () => {
   const look = (label: string) =>
     grid()

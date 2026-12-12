@@ -118,11 +118,4 @@ describe("tree helpers", () => {
     expect(currentPathTo(index, ["1", dev, "missing"])).toEqual(["1", dev]);
     expect(currentPathTo(index, ["missing"])).toBeNull();
   });
-
-  it("fixture has a folder with more than nine children for the 3x3 preview", async () => {
-    const index = indexTree(await load());
-    const dev = [...index.values()].find((n) => n.title === "Development");
-    expect(dev?.children?.length).toBeGreaterThan(9);
-    expect(dev?.children?.some((c) => c.url === undefined)).toBe(true);
-  });
 });

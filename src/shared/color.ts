@@ -113,7 +113,7 @@ function classifyPixel(r: number, g: number, b: number): { kind: PixelClass; hsl
  * cannot outvote a large blue field. Falls back to the average neutral when
  * the image has no colored pixels; `null` when nothing is opaque.
  */
-export function pickDominantColor(data: ArrayLike<number>): string | null {
+function pickDominantColor(data: ArrayLike<number>): string | null {
   type Bucket = { count: number; r: number; g: number; b: number };
   const vivid = new Map<number, Bucket>();
   const neutral: Bucket = { count: 0, r: 0, g: 0, b: 0 };
@@ -251,7 +251,7 @@ export function opaquePlateColor(data: ArrayLike<number>, size: number): string 
  * Adjusts an extracted favicon color into a tile background: lightness is
  * clamped so the favicon and white text stay visible on top of it.
  */
-export function normalizeTileColor(hex: string): string {
+function normalizeTileColor(hex: string): string {
   const rgb = hexToRgb(hex);
   if (!rgb) return FALLBACK_TILE_COLORS[0] as string;
   const hsl = rgbToHsl(rgb);

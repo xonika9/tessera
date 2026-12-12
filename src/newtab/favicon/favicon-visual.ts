@@ -21,7 +21,7 @@ import { getHostKey, getPublicHost } from "#app/shared/url";
 /** Tile appearance derived from a bookmark's favicon; cached per host in IndexedDB. */
 export interface FaviconVisual {
   color: string;
-  /** `color` → favicon on a light disc; `dark`/`light` → bare favicon on a graphite/white tile. */
+  /** Tile color class from `pickTileStyle` (exposed as `data-tone` for tests). */
   tone: TileTone;
   /** `null` when the site has no favicon → render the domain text badge instead. */
   faviconUrl: string | null;

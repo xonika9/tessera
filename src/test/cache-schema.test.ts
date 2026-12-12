@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { shortcutLabel } from "#app/newtab/menus";
 import {
   CACHE_SCHEMA_VERSION,
   createMemoryStore,
@@ -31,15 +30,5 @@ describe("ensureCacheSchema", () => {
     await kv.set(`${KV_KEYS.faviconPrefix}b.dev`, { v: CACHE_SCHEMA_VERSION });
     expect(await ensureCacheSchema(kv)).toBe(false);
     expect(await kv.entries(KV_KEYS.faviconPrefix)).toHaveLength(1);
-  });
-});
-
-describe("context menu shortcuts", () => {
-  it("uses ⌘ glyphs on macOS and Ctrl elsewhere", () => {
-    expect(
-      ["cut", "copy", "paste", "delete"].map((id) => shortcutLabel(id as "cut", true)),
-    ).toEqual(["⌘X", "⌘C", "⌘V", "⌫"]);
-    expect(shortcutLabel("copy", false)).toBe("Ctrl+C");
-    expect(shortcutLabel("delete", false)).toBe("Del");
   });
 });

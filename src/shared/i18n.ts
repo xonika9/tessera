@@ -14,7 +14,7 @@ const ruPlural = (n: number, one: string, few: string, many: string) => {
   return form === "one" ? one : form === "few" ? few : many;
 };
 
-export const en = {
+const en = {
   "app.searchBookmarks": "Search bookmarks",
   "app.rootFolders": "Bookmark folders",
   "app.breadcrumb": "Breadcrumb",
@@ -219,7 +219,7 @@ export const en = {
 
 export type MessageKey = keyof typeof en;
 
-export const ru: Record<MessageKey, Message> = {
+const ru: Record<MessageKey, Message> = {
   "app.searchBookmarks": "Поиск по закладкам",
   "app.rootFolders": "Папки закладок",
   "app.breadcrumb": "Путь",
