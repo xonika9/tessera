@@ -37,17 +37,32 @@ export function createChromePlatform(): PlatformAdapters {
         await chrome.bookmarks.removeTree(id);
       },
       subscribe(listener) {
-        chrome.bookmarks.onCreated.addListener(listener);
-        chrome.bookmarks.onRemoved.addListener(listener);
-        chrome.bookmarks.onChanged.addListener(listener);
-        chrome.bookmarks.onMoved.addListener(listener);
-        chrome.bookmarks.onChildrenReordered.addListener(listener);
+        // An import fires one event per bookmark: stay quiet until it ends, then report once.
+        let importing = false;
+        const onChange = () => {
+          if (!importing) listener();
+        };
+        const onImportBegan = () => {
+          importing = true;
+        };
+        const onImportEnded = () => {
+          importing = false;
+          listener();
+        };
+        const events = [
+          chrome.bookmarks.onCreated,
+          chrome.bookmarks.onRemoved,
+          chrome.bookmarks.onChanged,
+          chrome.bookmarks.onMoved,
+          chrome.bookmarks.onChildrenReordered,
+        ] as const;
+        for (const event of events) event.addListener(onChange);
+        chrome.bookmarks.onImportBegan.addListener(onImportBegan);
+        chrome.bookmarks.onImportEnded.addListener(onImportEnded);
         return () => {
-          chrome.bookmarks.onCreated.removeListener(listener);
-          chrome.bookmarks.onRemoved.removeListener(listener);
-          chrome.bookmarks.onChanged.removeListener(listener);
-          chrome.bookmarks.onMoved.removeListener(listener);
-          chrome.bookmarks.onChildrenReordered.removeListener(listener);
+          for (const event of events) event.removeListener(onChange);
+          chrome.bookmarks.onImportBegan.removeListener(onImportBegan);
+          chrome.bookmarks.onImportEnded.removeListener(onImportEnded);
         };
       },
     },

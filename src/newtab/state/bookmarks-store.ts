@@ -69,6 +69,7 @@ export function startBookmarksSync(): () => void {
   const { bookmarks } = getPlatform();
   const load = async () => {
     const tree = await bookmarks.getTree();
+    if (!alive) return;
     const index = indexTree(tree);
     const roots = getRootFolders(tree);
     const state = useBookmarksStore.getState();
@@ -77,8 +78,33 @@ export function startBookmarksSync(): () => void {
     const path = fromHash ?? (current.length > 0 ? current : roots[0] ? [roots[0].id] : []);
     useBookmarksStore.setState({ tree, index, path, loaded: true });
   };
-  void load();
-  return bookmarks.subscribe(() => void load());
+  // One reload at a time; changes arriving meanwhile collapse into a single follow-up
+  // reload. This keeps a burst of events (moving a selection) from piling up `getTree`
+  // calls and an older tree from landing after a newer one.
+  let alive = true;
+  let running = false;
+  let again = false;
+  const refresh = async () => {
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    try {
+      do {
+        again = false;
+        await load();
+      } while (again && alive);
+    } finally {
+      running = false;
+    }
+  };
+  void refresh();
+  const stop = bookmarks.subscribe(() => void refresh());
+  return () => {
+    alive = false;
+    stop();
+  };
 }
 
 export function useCurrentFolder(): BookmarkNode | undefined {

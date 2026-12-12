@@ -20,6 +20,7 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 - Backups record custom icons by bookmark URL, so they come back after a restore in another browser or profile where bookmark ids differ.
 - New brand icon (a glazed mosaic); the New Tab tab itself shows the browser's default tab icon.
 - Restoring a damaged backup file no longer deletes the current wallpaper and custom icons: they stay as they were and the error is shown.
+- Importing many bookmarks or moving a large selection no longer makes every open New Tab page re-read the whole bookmark tree once per change.
 
 ### Install / update
 
