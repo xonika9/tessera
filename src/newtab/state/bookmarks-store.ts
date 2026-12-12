@@ -8,6 +8,7 @@ import {
   pathToFolder,
   sanitizePath,
 } from "#app/shared/tree";
+import { folderIdFromHash } from "#app/shared/url";
 
 interface BookmarksState {
   tree: BookmarkNode[];
@@ -28,6 +29,8 @@ export const useBookmarksStore = create<BookmarksState>((set, get) => ({
   loaded: false,
   path: [],
   openRoot(id) {
+    const { path } = get();
+    if (path.length === 1 && path[0] === id) return;
     set({ path: [id] });
   },
   openFolder(id) {
@@ -45,7 +48,7 @@ export const useBookmarksStore = create<BookmarksState>((set, get) => ({
   goTo(id) {
     const { path } = get();
     const at = path.indexOf(id);
-    if (at >= 0) set({ path: path.slice(0, at + 1) });
+    if (at >= 0 && at < path.length - 1) set({ path: path.slice(0, at + 1) });
   },
   goUp() {
     const { path } = get();
@@ -58,7 +61,7 @@ export const useBookmarksStore = create<BookmarksState>((set, get) => ({
 /** `#folder=<id>` opens a specific folder (used by "Open in new tab/window" on folders). */
 function folderFromHash(index: NodeIndex): string[] | null {
   if (typeof window === "undefined") return null;
-  const id = new URLSearchParams(window.location.hash.slice(1)).get("folder");
+  const id = folderIdFromHash(window.location.hash);
   return id ? pathToFolder(index, id) : null;
 }
 

@@ -32,7 +32,8 @@ import {
 } from "lucide-react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { hexToRgb, readableTextColor } from "#app/shared/color";
+import { canvasToPng, MAX_ICON_EDGE } from "#app/newtab/favicon/custom-icons";
+import { readableTextColor } from "#app/shared/color";
 
 /** Lucide icons offered for custom tiles, aimed at self-hosted and local services. */
 export const GLYPH_ICONS: Record<string, LucideIcon> = {
@@ -88,7 +89,7 @@ export type Glyph =
   | { kind: "emoji"; value: string }
   | { kind: "letter"; value: string };
 
-const SIZE = 192;
+const SIZE = MAX_ICON_EDGE;
 
 /** Markup of a Lucide icon, rendered once into a detached node. */
 function iconSvg(Icon: LucideIcon, color: string): string {
@@ -122,7 +123,7 @@ export async function renderGlyphIcon(color: string, glyph: Glyph): Promise<Blob
   if (!ctx) throw new Error("canvas unavailable");
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, SIZE, SIZE);
-  const ink = hexToRgb(color) ? readableTextColor(color) : "#ffffff";
+  const ink = readableTextColor(color);
 
   if (glyph.kind === "icon") {
     const Icon = GLYPH_ICONS[glyph.name];
@@ -139,10 +140,5 @@ export async function renderGlyphIcon(color: string, glyph: Glyph): Promise<Blob
     ctx.fillText(glyph.value, SIZE / 2, SIZE / 2 + (emoji ? SIZE * 0.03 : SIZE * 0.02));
   }
 
-  return new Promise((resolve, reject) =>
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error("encode failed"))),
-      "image/png",
-    ),
-  );
+  return canvasToPng(canvas);
 }

@@ -1,5 +1,6 @@
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { currentPathTo } from "#app/shared/tree";
+import { folderHash } from "#app/shared/url";
 
 interface HistoryEntry {
   tesseraPath: string[];
@@ -13,7 +14,8 @@ const sameRoute = (a: string[] | undefined, b: string[]) =>
 /** `#folder=<id>` for a subfolder (same format as "Open in new tab"), no hash at a root. */
 function urlFor(path: string[]): string {
   const base = `${window.location.pathname}${window.location.search}`;
-  return path.length > 1 ? `${base}#folder=${path[path.length - 1]}` : base;
+  const last = path[path.length - 1];
+  return path.length > 1 && last ? `${base}#${folderHash(last)}` : base;
 }
 
 /**

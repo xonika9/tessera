@@ -5,6 +5,7 @@ import { pasteClipboard } from "#app/newtab/state/clipboard";
 import { useUiStore } from "#app/newtab/state/ui-store";
 import { getPlatform } from "#app/platform/index";
 import type { BookmarkNode } from "#app/platform/types";
+import { folderHash } from "#app/shared/url";
 
 const node = (id: string) => useBookmarksStore.getState().index.get(id);
 
@@ -27,7 +28,7 @@ export function openUrls(urls: string[], target: "tab" | "window" | "incognito")
 /** This New Tab page showing `folderId` (used by "Open in new tab/window" on folders). */
 export function folderPageUrl(folderId: string): string {
   const url = new URL(window.location.href);
-  url.hash = `folder=${encodeURIComponent(folderId)}`;
+  url.hash = folderHash(folderId);
   return url.toString();
 }
 

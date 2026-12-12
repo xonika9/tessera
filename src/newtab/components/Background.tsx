@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { useConfigStore } from "#app/newtab/state/config-store";
+import { useStoredBlobUrl } from "#app/newtab/use-stored-blob-url";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
 
 const useWallpaperRevision = create<{ revision: number }>(() => ({ revision: 0 }));
@@ -10,34 +10,14 @@ export function reloadWallpaper() {
   useWallpaperRevision.setState((s) => ({ revision: s.revision + 1 }));
 }
 
-/** Object URL for the uploaded wallpaper stored in IndexedDB (written by Stage 3 settings). */
+/** Object URL for the uploaded wallpaper stored in IndexedDB. */
 function useWallpaperUrl(enabled: boolean, fileName: string | null): string | null {
-  const [url, setUrl] = useState<string | null>(null);
   const revision = useWallpaperRevision((s) => s.revision);
-
-  useEffect(() => {
-    if (!enabled) {
-      setUrl(null);
-      return;
-    }
-    let objectUrl: string | null = null;
-    let alive = true;
-    void getKeyValueStore()
-      .get<Blob>(KV_KEYS.wallpaper)
-      .then((blob) => {
-        if (!alive || !(blob instanceof Blob)) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
-      })
-      .catch(() => setUrl(null));
-    return () => {
-      alive = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-    // `fileName`/`revision` change whenever a new wallpaper is uploaded or restored.
-  }, [enabled, fileName, revision]);
-
-  return url;
+  // `fileName`/`revision` change whenever a new wallpaper is uploaded or restored.
+  return useStoredBlobUrl(
+    () => getKeyValueStore().get<Blob>(KV_KEYS.wallpaper),
+    enabled ? `${fileName}:${revision}` : null,
+  );
 }
 
 export function Background() {

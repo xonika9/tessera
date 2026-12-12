@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
 import { create } from "zustand";
+import { useStoredBlobUrl } from "#app/newtab/use-stored-blob-url";
 import { broadcast } from "#app/shared/broadcast";
-import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
+import { createPrefixSnapshot, getKeyValueStore, KV_KEYS } from "#app/shared/kv";
 
 /**
  * User-picked tile images, stored as Blobs in IndexedDB under `icon:<bookmarkId>`.
@@ -17,17 +17,32 @@ const useIconVersions = create<{
   bump: (id) => set((s) => ({ versions: { ...s.versions, [id]: (s.versions[id] ?? 0) + 1 } })),
 }));
 
+/** Every icon change on any page is announced (and invalidated here), so misses are absent. */
+const storedIcons = createPrefixSnapshot<Blob>(KV_KEYS.iconPrefix, { missingMeansAbsent: true });
+
 /** Re-reads one bookmark's custom icon (changed on another page). */
 export function reloadCustomIcon(id: string) {
+  storedIcons.invalidate(`${KV_KEYS.iconPrefix}${id}`);
   useIconVersions.getState().bump(id);
 }
 
 /** Re-reads every custom icon (after Backup/Restore replaced them all). */
 export function reloadAllCustomIcons() {
+  storedIcons.reset();
   useIconVersions.setState((s) => ({ epoch: s.epoch + 1 }));
 }
 
-const MAX_ICON_EDGE = 192;
+/** Edge of stored custom icons; generated icons are drawn at exactly this size. */
+export const MAX_ICON_EDGE = 192;
+
+export function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error("encode failed"))),
+      "image/png",
+    ),
+  );
+}
 
 /** Decodes via `<img>` (unlike `createImageBitmap`, this also handles SVG files). */
 async function decode(file: Blob): Promise<HTMLImageElement> {
@@ -51,16 +66,20 @@ async function downscale(file: Blob): Promise<Blob> {
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
   canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve, reject) =>
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error("encode failed"))),
-      "image/png",
-    ),
-  );
+  return canvasToPng(canvas);
 }
 
-export async function setCustomIcon(id: string, file: Blob): Promise<void> {
-  await getKeyValueStore().set(`${KV_KEYS.iconPrefix}${id}`, await downscale(file));
+/**
+ * Stores a custom icon for bookmark `id`. Uploaded files are scaled to `MAX_ICON_EDGE`
+ * and re-encoded as PNG; pass `{ prepared: true }` for a PNG already drawn at that size.
+ */
+export async function setCustomIcon(
+  id: string,
+  image: Blob,
+  { prepared = false }: { prepared?: boolean } = {},
+): Promise<void> {
+  const blob = prepared ? image : await downscale(image);
+  await getKeyValueStore().set(`${KV_KEYS.iconPrefix}${id}`, blob);
   reloadCustomIcon(id);
   broadcast({ type: "custom-icon-changed", id });
 }
@@ -76,25 +95,5 @@ export async function deleteCustomIcon(id: string): Promise<void> {
 /** Object URL of the custom icon for a bookmark, or `null` when it uses its favicon. */
 export function useCustomIcon(id: string): string | null {
   const version = useIconVersions((s) => `${s.epoch}:${s.versions[id] ?? 0}`);
-  const [url, setUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    let objectUrl: string | null = null;
-    void getKeyValueStore()
-      .get<Blob>(`${KV_KEYS.iconPrefix}${id}`)
-      .then((blob) => {
-        if (!alive) return;
-        objectUrl = blob instanceof Blob ? URL.createObjectURL(blob) : null;
-        setUrl(objectUrl);
-      })
-      .catch(() => alive && setUrl(null));
-    return () => {
-      alive = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-    // `version` re-reads the store after upload/reset.
-  }, [id, version]);
-
-  return url;
+  return useStoredBlobUrl(() => storedIcons.get(`${KV_KEYS.iconPrefix}${id}`), `${id}:${version}`);
 }

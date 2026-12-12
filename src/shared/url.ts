@@ -1,5 +1,15 @@
 const SECOND_LEVEL_LABELS = new Set(["co", "com", "org", "net", "gov", "ac", "edu", "ne", "or"]);
 
+/** URL fragment (without `#`) that opens folder `id` on the New Tab page. */
+export function folderHash(id: string): string {
+  return `folder=${encodeURIComponent(id)}`;
+}
+
+/** Folder id of a `#folder=<id>` fragment, or `null`. */
+export function folderIdFromHash(hash: string): string | null {
+  return new URLSearchParams(hash.replace(/^#/, "")).get("folder");
+}
+
 /** Hostname without `www.`; falls back to the scheme for host-less URLs (`file:`, `about:`). */
 export function getHostKey(rawUrl: string): string {
   try {

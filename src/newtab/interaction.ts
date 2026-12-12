@@ -60,6 +60,7 @@ export function beginMarquee(event: ReactPointerEvent<HTMLElement>) {
   const startX = event.clientX;
   const startY = event.clientY;
   let moved = false;
+  let hitKey: string | null = null;
 
   const onMove = (ev: PointerEvent) => {
     if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 4) return;
@@ -72,6 +73,10 @@ export function beginMarquee(event: ReactPointerEvent<HTMLElement>) {
     };
     useMarqueeStore.setState({ rect });
     const hits = tiles.filter((t) => intersects(t.rect, rect)).map((t) => t.id);
+    // Re-select only when the covered tiles change, not on every pointer move.
+    const key = hits.join(" ");
+    if (key === hitKey) return;
+    hitKey = key;
     ui.select([...new Set([...base, ...hits])]);
   };
 
@@ -79,8 +84,8 @@ export function beginMarquee(event: ReactPointerEvent<HTMLElement>) {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     window.removeEventListener("pointercancel", onUp);
-    useMarqueeStore.setState({ rect: null });
-    if (!moved && !additive) ui.clearSelection();
+    if (moved) useMarqueeStore.setState({ rect: null });
+    else if (!additive) ui.clearSelection();
   };
 
   window.addEventListener("pointermove", onMove);

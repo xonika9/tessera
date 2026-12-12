@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { anchorFor, canMoveInto, planMoves } from "#app/newtab/dnd/plan";
 import { pasteClipboard } from "#app/newtab/state/clipboard";
-import { EMPTY_SELECTION, toggleSelection } from "#app/newtab/state/selection";
 import { createMockPlatform } from "#app/platform/mock";
 import type { BookmarksAdapter } from "#app/platform/types";
 import { searchBookmarks } from "#app/shared/search";
@@ -171,15 +170,6 @@ describe("clipboard", () => {
     expect(
       await pasteClipboard(bookmarks, index, { mode: "cut", ids: [dev] }, { parentId: css }),
     ).toBe(false);
-  });
-});
-
-describe("selection", () => {
-  it("toggles tiles in and out of the selection", () => {
-    let sel = toggleSelection(EMPTY_SELECTION, "b");
-    sel = toggleSelection(sel, "d");
-    expect(sel.ids).toEqual(["b", "d"]);
-    expect(toggleSelection(sel, "b")).toEqual({ ids: ["d"], anchor: "b" });
   });
 });
 

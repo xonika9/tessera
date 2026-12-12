@@ -46,7 +46,7 @@ export const useUiStore = create<UiState>((set) => ({
   clipboard: null,
 
   openMenu: (menu) => set({ menu }),
-  closeMenu: () => set({ menu: null }),
+  closeMenu: () => set((s) => (s.menu === null ? s : { menu: null })),
   openDialog: (dialog) => set({ dialog, menu: null }),
   closeDialog: () => set({ dialog: null }),
   openSearch: (query = "") => set({ search: { open: true, query }, menu: null }),
@@ -56,9 +56,10 @@ export const useUiStore = create<UiState>((set) => ({
     void getPlatform().tabs.openSettings(section);
   },
 
-  select: (ids) => set({ selection: { ids, anchor: ids[ids.length - 1] ?? null } }),
+  select: (ids) => set({ selection: { ids } }),
   toggleSelect: (id) => set((s) => ({ selection: toggleSelection(s.selection, id) })),
-  clearSelection: () => set({ selection: EMPTY_SELECTION }),
+  clearSelection: () =>
+    set((s) => (s.selection.ids.length === 0 ? s : { selection: EMPTY_SELECTION })),
   setClipboard: (clipboard) => set({ clipboard }),
 }));
 

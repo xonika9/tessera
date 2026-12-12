@@ -11,7 +11,7 @@ import {
 interface ConfigState {
   config: TesseraConfig;
   loaded: boolean;
-  /** Extension point for the Stage 3 settings window: validates, applies, and persists. */
+  /** Validates, applies, and persists a whole config. */
   updateConfig(next: TesseraConfig): Promise<void>;
   /** Applies a change to the current config (settings controls use this for live preview). */
   patchConfig(recipe: (config: TesseraConfig) => TesseraConfig): Promise<void>;

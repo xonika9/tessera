@@ -9,7 +9,13 @@ import {
   pickTileStyle,
   type TileTone,
 } from "#app/shared/color";
-import { CACHE_SCHEMA_VERSION, ensureCacheSchema, getKeyValueStore, KV_KEYS } from "#app/shared/kv";
+import {
+  CACHE_SCHEMA_VERSION,
+  createPrefixSnapshot,
+  ensureCacheSchema,
+  getKeyValueStore,
+  KV_KEYS,
+} from "#app/shared/kv";
 import { getHostKey, getPublicHost } from "#app/shared/url";
 
 /** Tile appearance derived from a bookmark's favicon; cached per host in IndexedDB. */
@@ -75,24 +81,26 @@ const faviconRevision = create<{
 }));
 
 let missingSignature: Promise<Uint8ClampedArray | null> | null = null;
-let onlineFallback = true;
+/**
+ * Cached visuals from earlier page loads. Another page may write a host meanwhile
+ * without telling us, so a miss still reads IndexedDB.
+ */
+const storedVisuals = createPrefixSnapshot<CachedVisual>(KV_KEYS.faviconPrefix, {
+  missingMeansAbsent: false,
+});
 
-/** Follows the "Fetch missing favicons online" setting; re-resolves tiles when it changes. */
-export function setOnlineFaviconFallback(enabled: boolean): void {
-  if (enabled === onlineFallback) return;
-  onlineFallback = enabled;
-  memory.clear();
-  pending.clear();
-  faviconRevision.getState().bumpAll();
-}
+/** The "Fetch missing favicons online" setting. */
+const onlineFallbackEnabled = () => useConfigStore.getState().config.icons.fetchMissingOnline;
 
-/** Keeps the online fallback in step with the config; subscribe before the config loads. */
+/** Re-resolves every tile when "Fetch missing favicons online" changes. */
 export function startFaviconConfigSync(): () => void {
   void whenCacheReady();
-  const apply = () =>
-    setOnlineFaviconFallback(useConfigStore.getState().config.icons.fetchMissingOnline);
-  apply();
-  return useConfigStore.subscribe(apply);
+  return useConfigStore.subscribe((state, prev) => {
+    if (state.config.icons.fetchMissingOnline === prev.config.icons.fetchMissingOnline) return;
+    memory.clear();
+    pending.clear();
+    faviconRevision.getState().bumpAll();
+  });
 }
 
 let activeDownloads = 0;
@@ -124,7 +132,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-function samplePixels(img: HTMLImageElement, size: number): Uint8ClampedArray {
+function samplePixels(img: CanvasImageSource, size: number): Uint8ClampedArray {
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
@@ -157,26 +165,64 @@ function isBlockUpscale(pixels: Uint8ClampedArray, width: number, block: number)
  * shrunk back to the original pixels (`data:` URL) so the tile scales it smoothly and
  * its true size decides whether it is large enough to fill a tile.
  */
-async function nativeFavicon(src: string): Promise<{ url: string; size: number }> {
+interface NativeFavicon {
+  url: string;
+  /** Real pixel size (what an online icon must beat). */
+  size: number;
+  /** The decoded image at `url` and its width, so it is decoded only once. */
+  image: CanvasImageSource;
+  width: number;
+}
+
+async function nativeFavicon(src: string): Promise<NativeFavicon> {
   const img = await loadImage(src);
   const width = img.naturalWidth;
+  const asIs = (size: number) => ({ url: src, size, image: img, width });
   if (src.startsWith("data:image/svg") || width === 0 || width !== img.naturalHeight) {
-    return { url: src, size: FAVICON_SIZE };
+    return asIs(FAVICON_SIZE);
   }
   const pixels = samplePixels(img, width);
   const block = [8, 4, 2].find(
     (k) => width % k === 0 && width / k >= 16 && isBlockUpscale(pixels, width, k),
   );
-  if (!block) return { url: src, size: width };
+  if (!block) return asIs(width);
   const size = width / block;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return { url: src, size: width };
+  if (!ctx) return asIs(width);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(img, 0, 0, size, size);
-  return { url: canvas.toDataURL("image/png"), size };
+  return { url: canvas.toDataURL("image/png"), size, image: canvas, width: size };
+}
+
+/** Tile style for the browser's own favicon (`null`: none, or only its placeholder). */
+async function fromBrowser(
+  faviconUrl: string,
+): Promise<{ visual: FaviconVisual; size: number; localFavicon?: string } | null> {
+  const local = await nativeFavicon(faviconUrl).catch(() => null);
+  if (!local) return null;
+  const visual = await styleFor(local.url, local.image, local.width, true).catch(() => null);
+  if (!visual) return null;
+  return {
+    visual,
+    size: local.size,
+    localFavicon: local.url !== faviconUrl ? local.url : undefined,
+  };
+}
+
+/** Tile style for an icon from the online services (`data:` URL kept as `url`). */
+async function fromNetwork(
+  host: string,
+  options?: { minSize?: number },
+): Promise<{ visual: FaviconVisual; url: string } | null> {
+  const url = await fetchRemoteLimited(host, options).catch(() => null);
+  if (!url) return null;
+  const visual = await loadImage(url)
+    .then((img) => styleFor(url, img, img.naturalWidth, false))
+    .catch(() => null);
+  return visual ? { visual, url } : null;
 }
 
 function getMissingSignature(): Promise<Uint8ClampedArray | null> {
@@ -199,18 +245,25 @@ function isSameImage(a: Uint8ClampedArray, b: Uint8ClampedArray): boolean {
   return diff / a.length < 6;
 }
 
-/** Tile style for a loaded favicon, or `null` when it is the browser's generic placeholder. */
-async function styleFor(src: string, checkPlaceholder: boolean): Promise<FaviconVisual | null> {
-  const img = await loadImage(src);
+/**
+ * Tile style for a decoded favicon `image` of `width` px served at `src`, or `null`
+ * when it is the browser's generic placeholder.
+ */
+async function styleFor(
+  src: string,
+  image: CanvasImageSource,
+  width: number,
+  checkPlaceholder: boolean,
+): Promise<FaviconVisual | null> {
   if (checkPlaceholder) {
     const placeholder = await getMissingSignature();
-    if (placeholder && isSameImage(samplePixels(img, 16), placeholder)) return null;
+    if (placeholder && isSameImage(samplePixels(image, 16), placeholder)) return null;
   }
-  const pixels = samplePixels(img, SAMPLE_SIZE);
+  const pixels = samplePixels(image, SAMPLE_SIZE);
   const style = pickTileStyle(pixels);
   if (!style) return null;
   // Vector images report their declared size; Chrome's own favicons are at most 32 px.
-  const large = img.naturalWidth >= FULL_BLEED_MIN_SIZE || src.startsWith("data:image/svg");
+  const large = width >= FULL_BLEED_MIN_SIZE || src.startsWith("data:image/svg");
   const plate = large ? opaquePlateColor(pixels, SAMPLE_SIZE) : null;
   return plate
     ? { ...style, color: plate, faviconUrl: src, fullBleed: true }
@@ -245,7 +298,7 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
   const cacheKey = `${KV_KEYS.faviconPrefix}${host}`;
   const favicon = getPlatform().favicon;
   const faviconUrl = favicon.getFaviconUrl(pageUrl, FAVICON_SIZE) || null;
-  const publicHost = onlineFallback ? getPublicHost(pageUrl) : null;
+  const publicHost = onlineFallbackEnabled() ? getPublicHost(pageUrl) : null;
   const textTile: FaviconVisual = {
     color: fallbackColorForHost(host),
     tone: "color",
@@ -253,7 +306,7 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
     fullBleed: false,
   };
 
-  const cached = await kv.get<CachedVisual>(cacheKey).catch(() => undefined);
+  const cached = await storedVisuals.get(cacheKey).catch(() => undefined);
   if (
     cached?.v === CACHE_SCHEMA_VERSION &&
     (cached.hasFavicon || cached.onlineTried || !publicHost)
@@ -267,39 +320,24 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
     };
   }
 
-  let visual: FaviconVisual | null = null;
-  let remoteFavicon: string | undefined;
-  let localFavicon: string | undefined;
-  let localSize = FAVICON_SIZE;
-  if (faviconUrl) {
-    const local = await nativeFavicon(faviconUrl).catch(() => null);
-    if (local) {
-      visual = await styleFor(local.url, true).catch(() => null);
-      localSize = local.size;
-      if (local.url !== faviconUrl) localFavicon = local.url;
-    }
-  }
-  if (visual && publicHost) {
+  let found: { visual: FaviconVisual; remoteFavicon?: string; localFavicon?: string } | null = null;
+  const local = faviconUrl ? await fromBrowser(faviconUrl) : null;
+  if (local) {
     // The browser's favicon is at most 32 px: swap in a sharper online version when one exists.
-    const minSize = Math.ceil(localSize * HIRES_FACTOR);
-    const hires = await fetchRemoteLimited(publicHost, { minSize }).catch(() => null);
-    const sharp = hires ? await styleFor(hires, false).catch(() => null) : null;
-    if (sharp) {
-      visual = sharp;
-      remoteFavicon = hires ?? undefined;
-    }
-  }
-  if (remoteFavicon) localFavicon = undefined;
-  if (!visual && publicHost) {
+    const minSize = Math.ceil(local.size * HIRES_FACTOR);
+    const sharp = publicHost ? await fromNetwork(publicHost, { minSize }) : null;
+    found = sharp
+      ? { visual: sharp.visual, remoteFavicon: sharp.url }
+      : { visual: local.visual, localFavicon: local.localFavicon };
+  } else if (publicHost) {
     // The browser has no icon for this site (e.g. never visited in this profile): ask online once.
-    const remote = await fetchRemoteLimited(publicHost).catch(() => null);
-    if (remote) {
-      visual = await styleFor(remote, false).catch(() => null);
-      if (visual) remoteFavicon = remote;
-    }
+    const remote = await fromNetwork(publicHost);
+    if (remote) found = { visual: remote.visual, remoteFavicon: remote.url };
   }
-  visual ??= textTile;
+  const visual = found?.visual ?? textTile;
+  const { remoteFavicon, localFavicon } = found ?? {};
 
+  storedVisuals.invalidate(cacheKey);
   await kv
     .set<CachedVisual>(cacheKey, {
       v: CACHE_SCHEMA_VERSION,
@@ -357,19 +395,23 @@ export function useFaviconVisual(pageUrl: string): FaviconVisual | null {
   return visual;
 }
 
-/** Forgets this page's in-memory favicon results and re-resolves mounted tiles. */
-export function forgetFaviconMemory(): void {
+/** Drops this page's in-memory results and its snapshot of the stored cache. */
+function dropMemory(): void {
   memory.clear();
   pending.clear();
   missingSignature = null;
+  storedVisuals.reset();
+}
+
+/** Forgets this page's in-memory favicon results and re-resolves mounted tiles. */
+export function forgetFaviconMemory(): void {
+  dropMemory();
   faviconRevision.getState().bumpAll();
 }
 
-/** Drops every cached favicon color (wired to the Stage 3 "Clear cache" button). */
+/** Drops every cached favicon color ("Clear cache"); open pages are told separately. */
 export async function clearFaviconCache(): Promise<void> {
-  memory.clear();
-  pending.clear();
-  missingSignature = null;
+  dropMemory();
   await getKeyValueStore().deleteByPrefix(KV_KEYS.faviconPrefix);
 }
 
@@ -377,6 +419,7 @@ export async function clearFaviconCache(): Promise<void> {
 export function forgetFaviconHost(host: string): void {
   memory.delete(host);
   pending.delete(host);
+  storedVisuals.invalidate(`${KV_KEYS.faviconPrefix}${host}`);
   faviconRevision.getState().bump(host);
 }
 

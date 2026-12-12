@@ -121,3 +121,36 @@ export async function ensureCacheSchema(
   await kv.set(KV_KEYS.cacheSchemaVersion, version);
   return true;
 }
+
+/**
+ * Reads the keys under `prefix` from one bulk snapshot, so a page full of tiles costs
+ * one IndexedDB transaction instead of one per tile. Keys changed since the snapshot
+ * (`invalidate`) are read directly. A key missing from the snapshot is read directly too,
+ * unless `missingMeansAbsent`: then the snapshot is trusted, which is only safe when every
+ * write from another page is announced (and `invalidate`d) here.
+ */
+export function createPrefixSnapshot<T>(prefix: string, options: { missingMeansAbsent: boolean }) {
+  let snapshot: Promise<Map<string, T>> | null = null;
+  const changed = new Set<string>();
+  return {
+    async get(key: string): Promise<T | undefined> {
+      const kv = getKeyValueStore();
+      if (!changed.has(key)) {
+        snapshot ??= kv.entries<T>(prefix).then((entries) => new Map(entries));
+        const all = await snapshot.catch(() => null);
+        if (all?.has(key)) return all.get(key);
+        if (all && options.missingMeansAbsent) return undefined;
+      }
+      return kv.get<T>(key);
+    },
+    /** `key` was written or deleted since the snapshot: read it directly from now on. */
+    invalidate(key: string) {
+      changed.add(key);
+    },
+    /** Everything under `prefix` may have changed: take a new snapshot on the next read. */
+    reset() {
+      snapshot = null;
+      changed.clear();
+    },
+  };
+}

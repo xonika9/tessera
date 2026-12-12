@@ -45,7 +45,7 @@ export function IconDialog({ id, onClose }: { id: string; onClose: () => void })
     setGlyph(nextGlyph);
     try {
       setError(null);
-      await setCustomIcon(id, await renderGlyphIcon(nextColor, nextGlyph));
+      await setCustomIcon(id, await renderGlyphIcon(nextColor, nextGlyph), { prepared: true });
     } catch {
       setError(t("icon.unreadable"));
     }
