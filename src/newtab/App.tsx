@@ -8,8 +8,12 @@ import { DragGhost, Marquee } from "#app/newtab/components/Overlays";
 import { SearchOverlay } from "#app/newtab/components/SearchOverlay";
 import { TopBar } from "#app/newtab/components/TopBar";
 import { DialogHost } from "#app/newtab/dialogs/DialogHost";
-import { reloadAllCustomIcons } from "#app/newtab/favicon/custom-icons";
-import { forgetFaviconMemory, startFaviconConfigSync } from "#app/newtab/favicon/favicon-visual";
+import { reloadAllCustomIcons, reloadCustomIcon } from "#app/newtab/favicon/custom-icons";
+import {
+  forgetFaviconHost,
+  forgetFaviconMemory,
+  startFaviconConfigSync,
+} from "#app/newtab/favicon/favicon-visual";
 import { useDocumentLanguage } from "#app/newtab/i18n";
 import { beginMarquee, openContextMenu } from "#app/newtab/interaction";
 import {
@@ -82,7 +86,9 @@ export function App() {
       onBroadcast((message) => {
         if (message.type === "wallpaper-changed") reloadWallpaper();
         else if (message.type === "custom-icons-changed") reloadAllCustomIcons();
+        else if (message.type === "custom-icon-changed") reloadCustomIcon(message.id);
         else if (message.type === "favicon-cache-cleared") forgetFaviconMemory();
+        else if (message.type === "favicon-refreshed") forgetFaviconHost(message.host);
       }),
     [],
   );

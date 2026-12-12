@@ -218,6 +218,18 @@ test.describe("dialogs", () => {
     await expect(tile("GitHub").locator(".tile-favicon")).toBeVisible();
   });
   test("custom tile from a color and a Lucide icon or emoji", async () => {
+    // A second open New Tab page picks the change up without a reload.
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await waitForTiles(other);
+    const otherIcon = other
+      .getByTestId("main")
+      .locator('[data-testid="bookmark-tile"]', {
+        has: other.locator(".tile-label", { hasText: /^Router admin$/ }),
+      })
+      .locator(".tile-icon");
+    await expect(otherIcon).not.toHaveClass(/tile-icon--custom/);
+    await page.bringToFront();
     await tile("Router admin").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Icon…" }).click();
     const dialog = page.getByTestId("icon-dialog");
@@ -242,6 +254,7 @@ test.describe("dialogs", () => {
     });
     expect(pixels.corner.slice(0, 3)).toEqual([0x16, 0xa3, 0x4a]);
     expect(pixels.size).toBe(192);
+    await expect(otherIcon).toHaveClass(/tile-icon--custom/);
 
     const before = await img.getAttribute("src");
     await designer.getByRole("textbox", { name: "Emoji" }).fill("🏠");

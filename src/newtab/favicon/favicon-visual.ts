@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { getPlatform } from "#app/platform/index";
+import { broadcast } from "#app/shared/broadcast";
 import {
   fallbackColorForHost,
   opaquePlateColor,
@@ -372,6 +373,13 @@ export async function clearFaviconCache(): Promise<void> {
   await getKeyValueStore().deleteByPrefix(KV_KEYS.faviconPrefix);
 }
 
+/** Forgets this page's in-memory result for one host and re-resolves its tiles. */
+export function forgetFaviconHost(host: string): void {
+  memory.delete(host);
+  pending.delete(host);
+  faviconRevision.getState().bump(host);
+}
+
 /** Forgets the cached color/favicon of one host so it is analyzed again ("Refresh favicon"). */
 export async function refreshFaviconVisual(pageUrl: string): Promise<void> {
   const host = getHostKey(pageUrl);
@@ -380,5 +388,6 @@ export async function refreshFaviconVisual(pageUrl: string): Promise<void> {
   await getKeyValueStore()
     .delete(`${KV_KEYS.faviconPrefix}${host}`)
     .catch(() => undefined);
-  faviconRevision.getState().bump(host);
+  forgetFaviconHost(host);
+  broadcast({ type: "favicon-refreshed", host });
 }

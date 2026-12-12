@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
+import { broadcast } from "#app/shared/broadcast";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
 
 /**
@@ -15,6 +16,11 @@ const useIconVersions = create<{
   epoch: 0,
   bump: (id) => set((s) => ({ versions: { ...s.versions, [id]: (s.versions[id] ?? 0) + 1 } })),
 }));
+
+/** Re-reads one bookmark's custom icon (changed on another page). */
+export function reloadCustomIcon(id: string) {
+  useIconVersions.getState().bump(id);
+}
 
 /** Re-reads every custom icon (after Backup/Restore replaced them all). */
 export function reloadAllCustomIcons() {
@@ -55,14 +61,16 @@ async function downscale(file: Blob): Promise<Blob> {
 
 export async function setCustomIcon(id: string, file: Blob): Promise<void> {
   await getKeyValueStore().set(`${KV_KEYS.iconPrefix}${id}`, await downscale(file));
-  useIconVersions.getState().bump(id);
+  reloadCustomIcon(id);
+  broadcast({ type: "custom-icon-changed", id });
 }
 
 export async function deleteCustomIcon(id: string): Promise<void> {
   await getKeyValueStore()
     .delete(`${KV_KEYS.iconPrefix}${id}`)
     .catch(() => undefined);
-  useIconVersions.getState().bump(id);
+  reloadCustomIcon(id);
+  broadcast({ type: "custom-icon-changed", id });
 }
 
 /** Object URL of the custom icon for a bookmark, or `null` when it uses its favicon. */

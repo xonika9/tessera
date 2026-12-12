@@ -6,7 +6,9 @@
 export type TesseraMessage =
   | { type: "wallpaper-changed" }
   | { type: "custom-icons-changed" }
+  | { type: "custom-icon-changed"; id: string }
   | { type: "favicon-cache-cleared" }
+  | { type: "favicon-refreshed"; host: string }
   | { type: "settings-section"; section: string };
 
 const CHANNEL = "tessera";
