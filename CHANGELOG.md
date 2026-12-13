@@ -7,6 +7,24 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Highlights
 
+### Install / update
+
+### Compatibility
+
+### Breaking changes
+
+## 26.12.13.1 - 2026-12-13
+
+### Highlights
+
+- Mistakes are easy to take back: delete, move, paste, and edit show a toast with "Undo", and `Cmd/Ctrl+Z` undoes them too (custom icons come back with the bookmark); confirmation dialogs for dangerous actions focus "Cancel".
+- Copy also puts the bookmark links on the system clipboard, so they paste into any app; after Cut the top bar shows what is waiting to be pasted.
+- Folder menu: "Open folder in new tab/window", the number of links on "Open all" (nested folders included), a confirmation before opening more than 15 tabs, and a "Move to…" dialog with search.
+- Keyboard: `/`, `Cmd/Ctrl+K`, or simply typing opens search; arrows, Home/End, Enter, and Space move between and select tiles; `Shift+F10` opens the menu; `?` shows all shortcuts.
+- Search shows readable addresses with the match highlighted and, before you type, your recently opened bookmarks.
+- Text color "Auto" (the new default) checks how bright the wallpaper is under the top bar, grid, and dock and picks light or dark text; menus and dialogs follow it. The old "From theme" choice becomes "Auto".
+- Clearer focus outlines and better text contrast on every theme; animations stay off when the system asks to reduce motion.
+- Folders with up to four items show larger previews; an empty folder offers "Add bookmark"; empty root folders are hidden from the switcher; on short screens the dock becomes compact.
 - Settings open in their own small browser window, so the grid and dock stay visible and usable while you tweak them; there is one settings window at a time, and changes apply live to every open New Tab page.
 - Sharper icons: a high-resolution version from Google's favicon service replaces the browser's small favicon when one exists, and small favicons scale smoothly instead of in blocky pixels (also on Retina screens).
 - Settings → Icons → "Icon look": large icons on their own plate fill the whole tile like app icons, the rest sit on a white tile ("Large ones fill"), or every favicon sits on white ("On white"); folder previews also offer "Always fill".
@@ -26,9 +44,17 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Install / update
 
+- Download `tessera-v26.12.13.1-mv3.zip` from the GitHub release, unzip it over the folder of the previous version, and press "Reload" on the extension card in `chrome://extensions`; settings, wallpaper, and custom icons stay in the browser profile.
+- First install: unzip, open `chrome://extensions`, enable Developer mode, and choose "Load unpacked" on the unzipped folder.
+
 ### Compatibility
 
+- Chromium-based browsers with Manifest V3 support; permissions are unchanged since 26.12.11.1.
+- A saved "Text color: From theme" setting, including one in an older backup file, is read as "Auto".
+
 ### Breaking changes
+
+- None.
 
 ## 26.12.11.1 - 2026-12-11
 
