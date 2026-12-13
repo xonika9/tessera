@@ -398,7 +398,9 @@ body {
   line-clamp: 2;
 }
 
+/* The dock row clips its overflow, so a label wider than its tile would lose its first letters at the edge. */
 .tile--dock .tile-label {
+  width: 100%;
   -webkit-line-clamp: 1;
   line-clamp: 1;
 }

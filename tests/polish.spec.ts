@@ -184,6 +184,21 @@ test.describe("short viewport", () => {
     expect(Math.abs(gridFirst - dockFirst)).toBeLessThanOrEqual(1);
   });
 
+  test("a dock label is no wider than its tile, so the row's clipping cannot cut its first letters", async () => {
+    await setMockConfig(page, { dock: { align: "left" } });
+    const dockTile = page.getByTestId("dock").locator(".tile").first();
+    await dockTile.locator(".tile-label").evaluate((el) => {
+      el.textContent = "Shift — a very long bookmark title that cannot fit";
+    });
+    const [labelBox, tileBox] = await Promise.all([
+      dockTile.locator(".tile-label").boundingBox(),
+      dockTile.boundingBox(),
+    ]);
+    expect(labelBox && tileBox).toBeTruthy();
+    expect(labelBox!.x).toBeGreaterThanOrEqual(tileBox!.x);
+    expect(labelBox!.x + labelBox!.width).toBeLessThanOrEqual(tileBox!.x + tileBox!.width);
+  });
+
   test("dock and grid columns line up even when the grid has a scrollbar", async () => {
     await setMockConfig(page, { dock: { align: "left" } });
     await page.setViewportSize({ width: 1280, height: 420 });
