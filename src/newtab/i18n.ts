@@ -8,6 +8,12 @@ export function useLocale(): Locale {
   return resolveLocale(preference, getPlatform().i18n.getUILanguage());
 }
 
+/** Translator for code outside React (actions, toasts): uses the language chosen right now. */
+export function getT(): Translate {
+  const preference = useConfigStore.getState().config.language;
+  return createTranslator(resolveLocale(preference, getPlatform().i18n.getUILanguage()));
+}
+
 export function useT(): Translate {
   const locale = useLocale();
   return useMemo(() => createTranslator(locale), [locale]);

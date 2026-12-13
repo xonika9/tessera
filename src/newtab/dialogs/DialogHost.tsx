@@ -2,6 +2,9 @@ import { BookmarkDialog } from "#app/newtab/dialogs/BookmarkDialog";
 import { DeleteDialog } from "#app/newtab/dialogs/DeleteDialog";
 import { FolderDialog } from "#app/newtab/dialogs/FolderDialog";
 import { IconDialog } from "#app/newtab/dialogs/IconDialog";
+import { MoveDialog } from "#app/newtab/dialogs/MoveDialog";
+import { OpenManyDialog } from "#app/newtab/dialogs/OpenManyDialog";
+import { ShortcutsDialog } from "#app/newtab/dialogs/ShortcutsDialog";
 import { useUiStore } from "#app/newtab/state/ui-store";
 
 export function DialogHost() {
@@ -17,5 +20,11 @@ export function DialogHost() {
       return <DeleteDialog ids={dialog.ids} onClose={closeDialog} />;
     case "icon":
       return <IconDialog id={dialog.id} onClose={closeDialog} />;
+    case "move":
+      return <MoveDialog ids={dialog.ids} onClose={closeDialog} />;
+    case "shortcuts":
+      return <ShortcutsDialog onClose={closeDialog} />;
+    case "open-many":
+      return <OpenManyDialog urls={dialog.urls} target={dialog.target} onClose={closeDialog} />;
   }
 }

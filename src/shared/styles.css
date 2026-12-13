@@ -25,7 +25,8 @@
   --theme-dock-box-shadow: 0 0 4px 4px rgba(0, 0, 0, 0.03);
   --theme-icon-folder-color: #ffffff;
   --theme-icon-folder-background-color: #e91e63;
-  --theme-focus-ring-color: #8ab4f8;
+  --theme-focus-ring-color: #c2d7fb;
+  --theme-focus-ring-inner-color: #14161a;
   --theme-selection-color: rgba(138, 180, 248, 0.26);
   --bookmark-icon-size: 80px;
   --tile-placeholder: rgba(128, 128, 128, 0.22);
@@ -40,7 +41,7 @@
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  --muted-foreground: oklch(0.52 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
@@ -118,6 +119,10 @@ body {
   min-height: 0;
   overflow-y: auto;
   padding: 40px 25px 32px;
+  /* Reserve the scrollbar's width on both sides: the grid stays centered on the page, like the dock. */
+  scrollbar-gutter: stable both-edges;
+  /* The last row fades out above the dock instead of being cut at its edge (it ends within the padding). */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
 }
 
 /* ---------- Top bar ---------- */
@@ -150,7 +155,8 @@ body {
   line-height: 20px;
   white-space: nowrap;
   font-weight: 500;
-  opacity: 0.78;
+  /* Inactive tabs: >= 4.5:1 on every built-in theme (src/test/a11y-contrast.test.ts). */
+  opacity: 0.9;
   cursor: pointer;
   transition: opacity 120ms ease;
 }
@@ -182,6 +188,7 @@ body {
   outline: 2px solid var(--theme-focus-ring-color);
   outline-offset: 2px;
   border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--theme-focus-ring-inner-color);
 }
 
 .breadcrumbs {
@@ -218,6 +225,31 @@ body {
   opacity: 0.55;
 }
 
+/* Pending Cut: a quiet chip that pastes the cut items into the folder being viewed. */
+.topbar-clipboard {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px 0 10px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 28%, transparent);
+}
+
+.topbar-clipboard-paste {
+  gap: 6px;
+}
+
+.topbar-clipboard svg {
+  width: 14px;
+  height: 14px;
+}
+
+.topbar-clipboard-clear {
+  justify-content: center;
+  width: 20px;
+}
+
 .topbar-search {
   flex-shrink: 0;
 }
@@ -236,11 +268,32 @@ body {
 }
 
 .grid-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
   margin-top: 80px;
   font-size: 13px;
   text-align: center;
   text-shadow: var(--theme-text-shadow);
-  opacity: 0.75;
+}
+
+.grid-empty p {
+  margin: 0;
+}
+
+.grid-empty-title {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.grid-empty-hint {
+  opacity: 0.85;
+}
+
+.grid-empty button {
+  margin-top: 16px;
+  text-shadow: none;
 }
 
 /* ---------- Tiles (docs/DESIGN_TOKENS.md → Bookmark Tile Geometry) ---------- */
@@ -257,11 +310,24 @@ body {
   color: inherit;
   text-decoration: none;
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
 
+/* Hover: the theme's soft overlay. Not while dragging, and a selected tile keeps its own tint. */
+@media (hover: hover) {
+  body:not(.is-dragging) .tile:not(.tile--selected):hover {
+    background-color: var(--theme-overlay-color-hover);
+  }
+}
+
+/*
+ * Two-tone keyboard focus, drawn inside the tile (the dock row clips anything outside it):
+ * the outer ring contrasts with the theme background, the inner ink with the ring.
+ */
 .tile:focus-visible {
   outline: 2px solid var(--theme-focus-ring-color);
   outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px var(--theme-focus-ring-inner-color);
 }
 
 .tile--dock {
@@ -366,6 +432,14 @@ body {
 .folder-preview--2x2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
+  /* Fewer than four children sit centered in the square instead of hugging the top. */
+  align-content: center;
+}
+
+/* A lone child stands centered. */
+.folder-preview--1x1 {
+  grid-template-columns: 52%;
+  place-content: center;
 }
 
 .folder-preview:has(.folder-preview-empty) {
@@ -403,6 +477,13 @@ body {
 .folder-preview--2x2 .mini-bookmark[data-layout="plain"] img {
   width: 70%;
   height: 70%;
+}
+
+/* Three children: the third sits centered under the pair. */
+.folder-preview--2x2[data-count="3"] .mini-cell:nth-child(3) {
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: calc((100% - 5px) / 2);
 }
 
 .mini-letter {
@@ -448,8 +529,15 @@ body {
 .dock-row {
   display: grid;
   justify-content: center;
+  /* A compact dock has smaller tiles than the grid's columns: center each in its column. */
+  justify-items: center;
   margin: 0 auto;
   overflow: hidden;
+}
+
+/* Short viewport: tighter dock (Dock.tsx also shrinks its icons) so the grid keeps its height. */
+.dock[data-compact] {
+  padding: 4px 25px 2px;
 }
 
 .dock[data-align="center"] .dock-row {
@@ -529,9 +617,9 @@ body.is-dragging .topbar-item {
   max-width: 220px;
   padding: 4px 10px;
   border-radius: 4px;
-  background: #ffffff;
+  background: var(--popover);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
-  color: #202124;
+  color: var(--popover-foreground);
   font-size: 12px;
   line-height: 18px;
   pointer-events: none;
@@ -548,8 +636,8 @@ body.is-dragging .topbar-item {
   min-width: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  background: #3367d6;
-  color: #ffffff;
+  background: var(--primary);
+  color: var(--primary-foreground);
   font-size: 11px;
   text-align: center;
 }
@@ -582,6 +670,30 @@ body.popup-body {
   overflow: auto;
   background: var(--background);
   color: var(--foreground);
+}
+
+/*
+ * Reduced motion: no transitions or animations anywhere (dialogs, menus, and toasts from
+ * tw-animate-css, the tab fade) and no scale on a drop target. Nothing in the app scrolls
+ * smoothly from script; this also keeps CSS `scroll-behavior` instant.
+ */
+@media (prefers-reduced-motion: reduce) {
+  /* biome-ignore-start lint/complexity/noImportantStyles: must beat tw-animate-css utility classes */
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+  /* biome-ignore-end lint/complexity/noImportantStyles: must beat tw-animate-css utility classes */
+
+  .tile--drop-into .tile-icon {
+    transform: none;
+  }
 }
 
 @theme inline {

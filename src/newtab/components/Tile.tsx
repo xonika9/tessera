@@ -7,9 +7,11 @@ interface TileProps {
   node: BookmarkNode;
   iconSize: number;
   variant?: "grid" | "dock";
+  /** Roving tabindex: `0` for the group's one Tab stop, `-1` for the rest. */
+  tabIndex: number;
 }
 
-export function Tile({ node, iconSize, variant }: TileProps) {
-  if (!isBookmark(node)) return <FolderTile node={node} variant={variant} />;
-  return <BookmarkTile node={node} iconSize={iconSize} variant={variant} />;
+export function Tile({ node, iconSize, variant, tabIndex }: TileProps) {
+  if (!isBookmark(node)) return <FolderTile node={node} variant={variant} tabIndex={tabIndex} />;
+  return <BookmarkTile node={node} iconSize={iconSize} variant={variant} tabIndex={tabIndex} />;
 }

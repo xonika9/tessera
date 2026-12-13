@@ -11,10 +11,11 @@ The page has two layers:
 
 - **Font family:** `--font-sans` = `"Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif` (Geist is bundled from `@fontsource-variable/geist`, so the extension works offline).
 - **Tile label:** `12px`, `line-height: 15px`, centered, 2-line clamp (`-webkit-line-clamp: 2`), `text-overflow: ellipsis`, `margin-top: 7px`. The label box is wider than the tile by `min(columnGap × 0.7, 40px)` (half on each side) so short two-word titles stay on one line.
-- **Text on the background:** labels, the top bar, and the dock use `--theme-text-color` and `--theme-text-shadow`. `theme.textColorMode` decides them and never looks at the wallpaper's brightness:
-  - `theme` (default): the selected theme's own color and shadow on any background (`Default Dark` → white text with `0 1px 2px rgba(0,0,0,.45), 0 0 8px rgba(0,0,0,.28)`; `Default White` → `#202124`, no shadow);
+- **Text on the background:** labels, the top bar, and the dock use `--theme-text-color` and `--theme-text-shadow`. `theme.textColorMode` decides them (`auto` by default; configs saved with the old value `theme` are read as `auto`):
+  - `auto`: on the theme's own background, the selected theme's color and shadow (`Default Dark` → white text with `0 1px 2px rgba(0,0,0,.45), 0 0 8px rgba(0,0,0,.28)`; `Default White` → `#202124`, no shadow). On an uploaded wallpaper or a solid color the page measures the background as rendered (wallpaper cover-fitted to the viewport, filter and its blend mode applied) on a downscaled canvas (`src/newtab/theme/backdrop-tone.ts`), averages the relative luminance under three bands (top bar `56px`, grid, dock `~128px`), and picks whichever of `#ffffff` / `#202124` has the better worst-band contrast (equal at luminance ≈ `0.21`; a tie goes to light) with the `light` or `dark` shadow rules below. The thumbnail is decoded once per upload, the choice is recomputed only when the wallpaper, color, filter, dock visibility, or viewport (debounced) change, and the last choice is remembered in `localStorage` so a new tab does not flash the wrong color;
   - `light`: `#ffffff` with the dark shadow above;
   - `dark`: `#202124`; on an uploaded or solid-color background it gets a soft white halo (`0 0 6px rgba(255,255,255,.7), 0 0 2px rgba(255,255,255,.5)`), on the theme's own background no shadow.
+- **Color scheme:** `<html>` gets the shadcn `.dark` class and `color-scheme: dark` when the text over the background is light (a dark/color theme under `auto`, a dark wallpaper, or forced `light`), otherwise `color-scheme: light`. Menus, dialogs, search, toasts, the drag ghost (`--popover` / `--primary` tokens), scrollbars, and form controls follow. The settings window and the toolbar popup stay light surfaces independent of the theme.
 - **Label weight:** `--theme-label-font-weight` (`400`, or `500` for themes with thinner contrast).
 - **Context menu, dialogs, settings:** shadcn defaults — `text-sm` (`14px`) rows and controls, `text-xs` (`12px`) hints and shortcuts, `text-xl` semibold settings section titles.
 
@@ -27,13 +28,15 @@ The page has two layers:
 - **Tile outer box:** `width: calc(var(--bookmark-icon-size) + 40px)`, `height: calc(var(--bookmark-icon-size) + 60px)` (for `80px` icon -> `120px × 140px`).
 - **Tile radius:** `--theme-icon-border-radius`; every theme declares a `shape`: `square` (`3px`–`4px`), `rounded` (`7px`–`18px`), or `circle` (`50%`).
 - **Tile shadow:** `filter: var(--theme-icon-filter)` (default `drop-shadow(3px 3px 3px rgba(24, 34, 66, 0.1))`).
+- **Tile hover:** `background-color: var(--theme-overlay-color-hover)` on the tile box (grid and dock; `120ms` ease), only on hover-capable pointers and not while dragging; a selected tile keeps its selection tint, the focus ring is unaffected.
 - **Default layout gaps:** `maxColumns: 9`, `columnGap: 46px`, `rowGap: 16px`.
 - **Single bookmark badge:** tile tone chosen from the favicon by pixel area (`pickTileStyle` in `src/shared/color.ts`):
   - `color`: dominant hue by area (small accents never win) + centered circular light disc (~55% of tile width) containing the favicon;
   - `dark`: graphite `#0e0e0e`–`#1a1a1a` matched to the icon's own black, bare favicon at 50%;
   - `light`: `#ffffff` with a `1px` inset hairline, bare favicon at 50%;
   - clean text badge of the domain stem when no favicon is available.
-- **Folder preview (`3x3`):** translucent square (`rgba(255, 255, 255, 0.85)` by default) with `6px` inner padding and `3x3` grid of mini favicons / nested folders drawn as a `--theme-icon-folder-background-color` disc (default `#e91e63`) with a white folder glyph at 54%. Its corners use `--theme-folder-border-radius` (never `50%`, so circle themes do not clip the grid) and its outline `--theme-folder-box-shadow`.
+- **Scroll area:** `.main` reserves the scrollbar gutter on both sides (`scrollbar-gutter: stable both-edges`) so grid and dock columns share one center, and the last row fades out over the bottom `28px` (`mask-image`, inside the `32px` bottom padding, so it is fully opaque at the end of the scroll).
+- **Folder preview (`3x3`):** translucent square (`rgba(255, 255, 255, 0.85)` by default) with `6px` inner padding and `3x3` grid of mini favicons / nested folders drawn as a `--theme-icon-folder-background-color` disc (default `#e91e63`) with a white folder glyph at 54%. Its corners use `--theme-folder-border-radius` (never `50%`, so circle themes do not clip the grid) and its outline `--theme-folder-box-shadow`. Sparse folders do not use the full grid (`planFolderPreview`): up to four children draw a centered `2x2` (a third child sits centered under the pair), a single child one centered cell at `52%` width; the `Grid 3x3 / 2x2` setting only decides folders with five or more.
 
 ## Top Navigation Bar
 
@@ -43,6 +46,7 @@ The page has two layers:
 ## Bottom Dock
 
 - **Background:** `var(--theme-dock-background-color)` (default `rgba(34, 44, 63, 0.12)`), edge `var(--theme-dock-box-shadow)` (default subtle shadow `0 0 4px 4px rgba(0, 0, 0, 0.03)`, hairline `inset 0 1px 0 …` in flat themes), optional glass `var(--theme-dock-backdrop-filter)`.
+- **Compact dock:** when the viewport is shorter than `800px` the dock icons shrink to `64px` (never larger than the grid's icon size) and the dock padding tightens to `4px 25px 2px`; icons stay centered on the grid's columns (grid-width tracks, or a wider gap in a centered row).
 - **Behavior:** centered horizontal row of tiles from configured dock folder, spaced by the grid's `columnGap` so dock and grid share one rhythm; double-click on dock opens folder.
 
 ## Built-in Themes
@@ -68,8 +72,8 @@ Removed near-duplicates (`paper`, `default-grey`, `stone`) resolve to `Default W
 
 ## Dialogs & Settings Window
 
-- **Dialogs** (add/edit bookmark and folder, delete confirmation, icon picker): shadcn `Dialog` + `DialogHeader`/`DialogTitle` + `Label`/`Input` + `DialogFooter` with `Button` (`outline` cancel, `default` or `destructive` primary), `sm:max-w-md`, blurred `bg-black/10` backdrop. No accent stripe.
-- **Search:** shadcn `Command` (`cmdk`, own ranking via `shouldFilter={false}`) inside a `Dialog`, `72px` from the top, `sm:max-w-xl`; rows show the favicon tile, title, URL, and folder trail.
+- **Dialogs** (add/edit bookmark and folder, delete confirmation, icon picker): shadcn `Dialog` + `DialogHeader`/`DialogTitle` + `Label`/`Input` + `DialogFooter` with `Button` (`outline` cancel, `default` or `destructive` primary), `sm:max-w-md`, blurred `bg-black/10` backdrop (search is the exception: the same `bg-black/10` dim without blur, so the grid stays readable behind it). No accent stripe.
+- **Search:** shadcn `Command` (`cmdk`, own ranking via `shouldFilter={false}`) inside a `Dialog`, `72px` from the top, `sm:max-w-xl`; rows show the favicon tile, title, the URL as `host/path` (no `https://`, no trailing slash), and the folder path (the browser's main folder, `Bookmarks Bar`, is left out). Matches are wrapped in `<mark>` (`bg-foreground/12`, semibold, `text-foreground`). With an empty query the panel lists up to 8 recently opened bookmarks (`Recently opened`), or a one-line hint when none are known yet. Secondary text uses `--muted-foreground` (`oklch(0.52 0 0)` light, `oklch(0.708 0 0)` dark): at least `4.5:1` on the highlighted row (`--muted`) in both modes.
 - **Settings window:** its own page `settings.html`, opened as a separate `880×680` browser popup window (`chrome.windows.create`, one at a time: opening again focuses it and switches the section), so it never covers the grid or dock; light shadcn surface independent of the New Tab theme; Escape closes it unless a select or menu is open. Two columns:
   - Left: `w-52` navigation of ghost `Button`s with `lucide-react` icons on `bg-muted/40`, active item `bg-background` + `shadow-xs`.
   - Right: section title, groups separated by `Separator`; `Switch` for booleans, `Tabs` as a segmented control for `Small / Medium / Large`, `3×3 / 2×2`, dock background, background source, text color, and language; `Slider` with the value on the right; `Select` for folders and blend mode; `Button` for actions. Labels sit in a `w-44` column.

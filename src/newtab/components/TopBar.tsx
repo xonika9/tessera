@@ -1,9 +1,10 @@
-import { ChevronRight, Search } from "lucide-react";
+import { ChevronRight, ClipboardPaste, Search, X } from "lucide-react";
+import { paste } from "#app/newtab/actions";
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { useUiStore } from "#app/newtab/state/ui-store";
-import { getRootFolders } from "#app/shared/tree";
+import { getRootFolders, visibleRootFolders } from "#app/shared/tree";
 
 export function TopBar() {
   const t = useT();
@@ -14,7 +15,9 @@ export function TopBar() {
   const path = useBookmarksStore((s) => s.path);
   const openRoot = useBookmarksStore((s) => s.openRoot);
   const goTo = useBookmarksStore((s) => s.goTo);
-  const roots = getRootFolders(tree);
+  const clipboard = useUiStore((s) => s.clipboard);
+  const setClipboard = useUiStore((s) => s.setClipboard);
+  const roots = visibleRootFolders(getRootFolders(tree), path[0]);
   const crumbs = path.map((id) => index.get(id)).filter((n) => n !== undefined);
   // Inside a folder the trail replaces the root tabs; its first crumb leads back to the root.
   const inFolder = crumbs.length > 1;
@@ -64,6 +67,43 @@ export function TopBar() {
             );
           })}
         </nav>
+      )}
+
+      {clipboard?.mode === "cut" && clipboard.ids.length > 0 && (
+        // Cut items wait here until pasted; Escape (with focus inside) or × forgets them.
+        // biome-ignore lint/a11y/noStaticElementInteractions: Escape handler for the buttons inside.
+        <div
+          className="topbar-clipboard"
+          data-testid="cut-indicator"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            setClipboard(null);
+          }}
+        >
+          <button
+            type="button"
+            className="topbar-item topbar-clipboard-paste"
+            data-testid="cut-paste"
+            onClick={() => {
+              const folderId = path[path.length - 1];
+              if (folderId) void paste(folderId);
+            }}
+          >
+            <ClipboardPaste aria-hidden />
+            {t("clipboard.cutPaste", { count: clipboard.ids.length })}
+          </button>
+          <button
+            type="button"
+            className="topbar-item topbar-clipboard-clear"
+            aria-label={t("clipboard.clear")}
+            title={t("clipboard.clear")}
+            data-testid="cut-clear"
+            onClick={() => setClipboard(null)}
+          >
+            <X aria-hidden />
+          </button>
+        </div>
       )}
 
       {searchEnabled && (

@@ -1,46 +1,15 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
-import { launchExtension, setMockConfig, tileByLabel, waitForTiles } from "../tests/helpers";
+import {
+  launchExtension,
+  seedWallpaper,
+  setMockConfig,
+  tileByLabel,
+  waitForTiles,
+} from "../tests/helpers";
 
 const outDir = resolve(import.meta.dirname, "../.artifacts");
-
-/** Generates a gradient wallpaper in-page and stores it where the app reads uploaded files. */
-async function seedWallpaper(page: Page, stops = ["#f2b36b", "#e0607e", "#4b3f8f"]) {
-  await page.evaluate(async (colors) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 1440;
-    canvas.height = 900;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("no 2d context");
-    const gradient = ctx.createLinearGradient(0, 0, 1440, 900);
-    colors.forEach((color, i) => {
-      gradient.addColorStop(i / (colors.length - 1), color);
-    });
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, 1440, 900);
-    for (let i = 0; i < 14; i++) {
-      ctx.fillStyle = `rgba(255, 255, 255, ${0.04 + (i % 4) * 0.02})`;
-      ctx.beginPath();
-      ctx.arc((i * 211) % 1440, (i * 137) % 900, 60 + ((i * 47) % 180), 0, Math.PI * 2);
-      ctx.fill();
-    }
-    const blob = await new Promise<Blob>((done, fail) =>
-      canvas.toBlob((b) => (b ? done(b) : fail(new Error("toBlob failed"))), "image/png"),
-    );
-    await new Promise<void>((done, fail) => {
-      const request = indexedDB.open("tessera", 1);
-      request.onupgradeneeded = () => request.result.createObjectStore("kv");
-      request.onerror = () => fail(request.error);
-      request.onsuccess = () => {
-        const tx = request.result.transaction("kv", "readwrite");
-        tx.objectStore("kv").put(blob, "wallpaper");
-        tx.oncomplete = () => done();
-        tx.onerror = () => fail(tx.error);
-      };
-    });
-  }, stops);
-}
 
 type Shoot = (page: Page, name: string, options?: { parkPointer?: boolean }) => Promise<void>;
 
@@ -82,6 +51,13 @@ async function captureInteractions(page: Page, shoot: Shoot) {
 
   await page.getByTestId("search-button").click();
   await shoot(page, "newtab-search-empty.png", { parkPointer: false });
+  await closeAll();
+
+  // Opened bookmarks fill the empty search panel.
+  await tileByLabel(page, "GitHub").click();
+  await tileByLabel(page, "Notion").click();
+  await page.getByTestId("search-button").click();
+  await shoot(page, "newtab-search-recent.png", { parkPointer: false });
   await page.getByRole("combobox").fill("dev");
   await page.keyboard.press("ArrowDown");
   await waitForTiles(page);
@@ -135,6 +111,28 @@ async function main() {
     // 1. Default config: Default Dark theme, medium icons, 3x3 previews, dock bound to Other Bookmarks.
     await shoot(page, "newtab.png");
 
+    // 1b. Pointer and keyboard states on the default view.
+    const hovered = await tileByLabel(page, "GitHub").locator(".tile-icon").boundingBox();
+    if (!hovered) throw new Error("GitHub tile not visible");
+    await page.mouse.move(hovered.x + hovered.width / 2, hovered.y + hovered.height / 2);
+    await shoot(page, "newtab-hover.png", { parkPointer: false });
+    await page.keyboard.press("Tab");
+    await tileByLabel(page, "Wikipedia").focus();
+    await shoot(page, "newtab-focus.png");
+    await page.keyboard.press("Escape");
+
+    // 1c. Smaller laptop viewport: top bar and dock against the grid's height.
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await shoot(page, "newtab-1280.png");
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 1d. An empty folder.
+    await tileByLabel(page, "Empty folder").click();
+    await page.waitForFunction(() => location.hash.startsWith("#folder="));
+    await shoot(page, "newtab-empty-folder.png");
+    await page.goBack();
+    await waitForTiles(page);
+
     // Overlays (menus, dialogs, search) on the default view.
     await captureInteractions(page, shoot);
 
@@ -177,14 +175,14 @@ async function main() {
     });
     await shoot(page, "newtab-wallpaper.png");
 
-    // 4b. Mid-brightness wallpaper under the default theme: text stays white (from the theme).
+    // 4b. Mid-brightness wallpaper under the default theme: Auto text picks whichever reads better.
     await seedWallpaper(page, ["#8a9bb0", "#b39a86", "#7f8f78"]);
     await setMockConfig(page, {
       theme: { id: "default-dark", backgroundSource: "file", backgroundFileName: "mid.png" },
     });
     await shoot(page, "newtab-wallpaper-mid.png");
 
-    // 4c. Light, busy wallpaper: theme text by default, then forced dark text.
+    // 4c. Light, busy wallpaper: Auto text turns dark by itself; then forced light text for contrast.
     await seedWallpaper(page, ["#fdf6e3", "#cfe8ff", "#ffe0ec", "#f4f1c9"]);
     await setMockConfig(page, {
       theme: { id: "default-dark", backgroundSource: "file", backgroundFileName: "light.png" },
@@ -195,10 +193,21 @@ async function main() {
         id: "default-dark",
         backgroundSource: "file",
         backgroundFileName: "light.png",
-        textColorMode: "dark",
+        textColorMode: "light",
       },
     });
-    await shoot(page, "newtab-wallpaper-light-dark-text.png");
+    await shoot(page, "newtab-wallpaper-light-light-text.png");
+
+    // 4d. Dark wallpaper under a light theme, and a solid color: Auto goes light / follows the color.
+    await seedWallpaper(page, ["#10131a", "#1b2540", "#0b0e14"]);
+    await setMockConfig(page, {
+      theme: { id: "default-white", backgroundSource: "file", backgroundFileName: "dark.png" },
+    });
+    await shoot(page, "newtab-wallpaper-dark.png");
+    await setMockConfig(page, {
+      theme: { id: "default-dark", backgroundSource: "color", backgroundColor: "#e8e2d4" },
+    });
+    await shoot(page, "newtab-color-light.png");
 
     // 5. Colorful built-in theme with rounded radius and translucent dark previews.
     await setMockConfig(page, {
@@ -219,6 +228,17 @@ async function main() {
     ]) {
       await setMockConfig(page, { theme: { id } });
       await shoot(page, `theme-${id}.png`);
+      if (id === "default-white") {
+        // Light surfaces for menus and search on a light theme.
+        await page.getByTestId("main").locator(".tile").first().click({ button: "right" });
+        await shoot(page, "theme-default-white-menu.png", { parkPointer: false });
+        await page.keyboard.press("Escape");
+        await page.getByTestId("search-button").click();
+        await page.getByRole("combobox").fill("dev");
+        await waitForTiles(page);
+        await shoot(page, "theme-default-white-search.png", { parkPointer: false });
+        await page.keyboard.press("Escape");
+      }
     }
 
     // 6. Settings window sections (its own window, sharing the mock config via localStorage).

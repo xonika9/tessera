@@ -3,7 +3,7 @@ import { useConfigStore } from "#app/newtab/state/config-store";
 import { useStoredBlobUrl } from "#app/newtab/use-stored-blob-url";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
 
-const useWallpaperRevision = create<{ revision: number }>(() => ({ revision: 0 }));
+export const useWallpaperRevision = create<{ revision: number }>(() => ({ revision: 0 }));
 
 /** Re-reads the wallpaper Blob after an upload or restore. */
 export function reloadWallpaper() {

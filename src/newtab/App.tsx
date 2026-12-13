@@ -1,11 +1,12 @@
 import { useEffect } from "react";
-import { cutOrCopy, paste } from "#app/newtab/actions";
+import { cutOrCopy, paste, undoLast } from "#app/newtab/actions";
 import { Background, reloadWallpaper } from "#app/newtab/components/Background";
 import { BookmarkGrid } from "#app/newtab/components/BookmarkGrid";
 import { ContextMenu } from "#app/newtab/components/ContextMenu";
 import { Dock } from "#app/newtab/components/Dock";
 import { DragGhost, Marquee } from "#app/newtab/components/Overlays";
 import { SearchOverlay } from "#app/newtab/components/SearchOverlay";
+import { Toaster } from "#app/newtab/components/Toaster";
 import { TopBar } from "#app/newtab/components/TopBar";
 import { DialogHost } from "#app/newtab/dialogs/DialogHost";
 import { reloadAllCustomIcons, reloadCustomIcon } from "#app/newtab/favicon/custom-icons";
@@ -15,6 +16,7 @@ import {
   startFaviconConfigSync,
 } from "#app/newtab/favicon/favicon-visual";
 import { useDocumentLanguage } from "#app/newtab/i18n";
+import { resolveGlobalKey } from "#app/newtab/keyboard";
 import { beginMarquee } from "#app/newtab/marquee";
 import { openContextMenu } from "#app/newtab/menus";
 import {
@@ -24,6 +26,7 @@ import {
 } from "#app/newtab/state/bookmarks-store";
 import { startConfigSync, useConfigStore } from "#app/newtab/state/config-store";
 import { startHistorySync } from "#app/newtab/state/history-sync";
+import { startRecentsSync } from "#app/newtab/state/recents";
 import { hasOverlay, useUiStore } from "#app/newtab/state/ui-store";
 import { useApplyTheme } from "#app/newtab/theme/useApplyTheme";
 import { onBroadcast } from "#app/shared/broadcast";
@@ -32,30 +35,56 @@ const isEditable = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
+/** The tile that has keyboard focus, if any. */
+function focusedTileId(): string | null {
+  const active = document.activeElement;
+  return active instanceof HTMLElement
+    ? (active.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId ?? null)
+    : null;
+}
+
 /** Global shortcuts; menus, dialogs, and search handle their own keys while open. */
 function handleKeyDown(event: KeyboardEvent) {
   if (event.defaultPrevented || hasOverlay() || isEditable(event.target)) return;
   const ui = useUiStore.getState();
   const bookmarks = useBookmarksStore.getState();
   const folderId = bookmarks.path[bookmarks.path.length - 1];
-  const selected = ui.selection.ids;
   const mod = event.metaKey || event.ctrlKey;
+
+  const global = resolveGlobalKey(event, {
+    searchEnabled: useConfigStore.getState().config.search.enabled,
+  });
+  if (global) {
+    event.preventDefault();
+    if (global.type === "shortcuts") ui.openDialog({ kind: "shortcuts" });
+    else ui.openSearch(global.query, global.caret);
+    return;
+  }
+
+  // Edit shortcuts act on the selection, or on the focused tile when nothing is selected.
+  const selected = ui.selection.ids;
+  const focused = focusedTileId();
+  const targets = selected.length > 0 ? selected : focused ? [focused] : [];
 
   if (event.key === "Escape") {
     if (selected.length > 0) ui.clearSelection();
     else bookmarks.goUp();
-  } else if ((event.key === "Delete" || event.key === "Backspace") && selected.length > 0) {
+  } else if ((event.key === "Delete" || event.key === "Backspace") && targets.length > 0) {
     event.preventDefault();
-    ui.openDialog({ kind: "delete", ids: selected });
+    ui.openDialog({ kind: "delete", ids: targets });
   } else if (mod && event.key.toLowerCase() === "a" && folderId) {
     event.preventDefault();
     ui.select((bookmarks.index.get(folderId)?.children ?? []).map((c) => c.id));
-  } else if (mod && event.key.toLowerCase() === "x" && selected.length > 0) {
-    cutOrCopy("cut", selected);
-  } else if (mod && event.key.toLowerCase() === "c" && selected.length > 0) {
-    cutOrCopy("copy", selected);
+  } else if (mod && event.key.toLowerCase() === "x" && targets.length > 0) {
+    cutOrCopy("cut", targets);
+  } else if (mod && event.key.toLowerCase() === "c" && targets.length > 0) {
+    cutOrCopy("copy", targets);
   } else if (mod && event.key.toLowerCase() === "v" && folderId) {
     void paste(folderId);
+  } else if (mod && !event.shiftKey && (event.key.toLowerCase() === "z" || event.code === "KeyZ")) {
+    // `event.code` keeps it working on non-Latin layouts (Russian "я").
+    event.preventDefault();
+    void undoLast();
   }
 }
 
@@ -73,7 +102,9 @@ export function App() {
     const stopConfig = startConfigSync();
     const stopBookmarks = startBookmarksSync();
     const stopHistory = startHistorySync();
+    const stopRecents = startRecentsSync();
     return () => {
+      stopRecents();
       stopHistory();
       stopFavicons();
       stopConfig();
@@ -131,6 +162,7 @@ export function App() {
       <ContextMenu />
       <SearchOverlay />
       <DialogHost />
+      <Toaster />
     </>
   );
 }

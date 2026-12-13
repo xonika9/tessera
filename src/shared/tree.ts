@@ -18,9 +18,27 @@ export const isFolder = (node: BookmarkNode) => node.url === undefined;
 export const isBookmark = (node: BookmarkNode): node is BookmarkNode & { url: string } =>
   node.url !== undefined;
 
+/** Bookmarks (not folders) in the node, counting nested folders; a bookmark itself counts as 1. */
+export function countBookmarks(node: BookmarkNode): number {
+  if (node.url !== undefined) return 1;
+  return (node.children ?? []).reduce((sum, child) => sum + countBookmarks(child), 0);
+}
+
 /** Top-level folders under the invisible root (`Bookmarks Bar`, `Other Bookmarks`, …). */
 export function getRootFolders(tree: BookmarkNode[]): BookmarkNode[] {
   return (tree[0]?.children ?? []).filter(isFolder);
+}
+
+/**
+ * The root tabs to show: top-level folders with something in them, plus the one being
+ * viewed (even when empty, so the tab you are on never vanishes). Browsers always create
+ * `Mobile Bookmarks`, which stays empty for most people.
+ */
+export function visibleRootFolders(
+  roots: readonly BookmarkNode[],
+  currentRootId: string | undefined,
+): BookmarkNode[] {
+  return roots.filter((root) => (root.children?.length ?? 0) > 0 || root.id === currentRootId);
 }
 
 /** Folder ids from the top-level folder down to `id` (inclusive), or `null` if unreachable. */

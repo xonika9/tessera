@@ -102,7 +102,11 @@ function MenuGroup({ items, separator }: { items: MenuItem[]; separator: boolean
               data-menu-id={entry.id}
               variant={entry.destructive ? "destructive" : "default"}
               disabled={entry.disabled}
-              onClick={() => entry.run()}
+              onClick={() => {
+                // Closing the menu without an action drops a selection the right-click made.
+                useUiStore.getState().keepMenuSelection();
+                entry.run();
+              }}
             >
               <Icon aria-hidden />
               <span data-menu-label>{entry.label}</span>

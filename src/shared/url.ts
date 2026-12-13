@@ -103,3 +103,12 @@ export function getPublicHost(rawUrl: string): string | null {
   if (PRIVATE_SUFFIXES.some((suffix) => host.endsWith(suffix))) return null;
   return host;
 }
+
+/**
+ * A URL as shown in lists: `host/path?query` without the `http(s)://` scheme and without a
+ * trailing slash. Other schemes (`chrome://…`, `file://…`) are kept whole.
+ */
+export function displayUrl(rawUrl: string): string {
+  const text = rawUrl.trim().replace(/^https?:\/\//i, "");
+  return text.replace(/\/+$/, "") || rawUrl.trim();
+}

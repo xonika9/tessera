@@ -18,23 +18,25 @@ async function copyNode(
   node: BookmarkNode,
   parentId: string,
   index?: number,
-): Promise<void> {
+): Promise<string> {
   const created = await bookmarks.create({ parentId, index, title: node.title, url: node.url });
   if (node.url === undefined) {
     for (const child of node.children ?? []) await copyNode(bookmarks, child, created.id);
   }
+  return created.id;
 }
 
 /**
  * Applies the clipboard at `target`: Cut moves the nodes (rejecting a folder
- * pasted into itself), Copy duplicates them recursively. Returns `false` when
- * nothing was pasted.
+ * pasted into itself), Copy duplicates them recursively (`onCopied` receives the id
+ * of each new top-level copy). Returns `false` when nothing was pasted.
  */
 export async function pasteClipboard(
   bookmarks: BookmarksAdapter,
   index: NodeIndex,
   clipboard: ClipboardState,
   target: PasteTarget,
+  onCopied?: (id: string) => void,
 ): Promise<boolean> {
   const parent = index.get(target.parentId);
   if (!parent || !isFolder(parent)) return false;
@@ -57,7 +59,8 @@ export async function pasteClipboard(
   let insertAt = target.afterId ? children.indexOf(target.afterId) + 1 : children.length;
   if (insertAt <= 0) insertAt = children.length;
   for (const node of nodes) {
-    await copyNode(bookmarks, node, parent.id, insertAt);
+    const copyId = await copyNode(bookmarks, node, parent.id, insertAt);
+    onCopied?.(copyId);
     insertAt += 1;
   }
   return true;

@@ -37,6 +37,7 @@ export type ThemeVar =
   | "--theme-icon-folder-color"
   | "--theme-icon-folder-background-color"
   | "--theme-focus-ring-color"
+  | "--theme-focus-ring-inner-color"
   | "--theme-selection-color";
 
 export const WHITE_TEXT_SHADOW = "0 1px 2px rgba(0, 0, 0, 0.45), 0 0 8px rgba(0, 0, 0, 0.28)";
@@ -61,8 +62,16 @@ const LIGHT_BASE: Record<ThemeVar, string> = {
   "--theme-icon-folder-color": "#ffffff",
   "--theme-icon-folder-background-color": "#e91e63",
   "--theme-focus-ring-color": "#3367d6",
+  "--theme-focus-ring-inner-color": "#ffffff",
   "--theme-selection-color": "rgba(51, 103, 214, 0.16)",
 };
+
+/**
+ * Keyboard focus is a two-tone ring: `--theme-focus-ring-color` on the outside, this ink just
+ * inside it. Together they stay visible on any wallpaper; the outer color alone already has
+ * at least 3:1 against the theme's own background (checked in `src/test/a11y-contrast.test.ts`).
+ */
+const DARK_RING_INNER = "#14161a";
 
 const DARK_BASE: Record<ThemeVar, string> = {
   ...LIGHT_BASE,
@@ -75,7 +84,8 @@ const DARK_BASE: Record<ThemeVar, string> = {
   "--theme-overlay-color": "rgba(255, 255, 255, 0.06)",
   "--theme-overlay-color-hover": "rgba(255, 255, 255, 0.12)",
   "--theme-dock-background-color": "rgba(34, 44, 63, 0.12)",
-  "--theme-focus-ring-color": "#8ab4f8",
+  "--theme-focus-ring-color": "#c2d7fb",
+  "--theme-focus-ring-inner-color": DARK_RING_INNER,
   "--theme-selection-color": "rgba(138, 180, 248, 0.26)",
 };
 
@@ -160,12 +170,14 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
       "--theme-icon-border-radius": "16px",
       "--theme-icon-filter": "drop-shadow(2px 4px 6px rgba(4, 20, 36, 0.35))",
       "--theme-folder-border-radius": "16px",
-      "--theme-overlay-color": "rgba(6, 26, 44, 0.18)",
+      // Dark enough that the inactive top-bar tabs keep 4.5:1 over the teal end of the gradient.
+      "--theme-overlay-color": "rgba(6, 26, 44, 0.3)",
       "--theme-overlay-color-hover": "rgba(255, 255, 255, 0.12)",
       "--theme-dock-background-color": "rgba(6, 26, 44, 0.3)",
       "--theme-dock-box-shadow": "none",
       "--theme-dock-backdrop-filter": GLASS,
       "--theme-icon-folder-background-color": "#ff8a3d",
+      "--theme-focus-ring-color": "#ffffff",
     },
   },
   {
@@ -188,6 +200,7 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
       "--theme-dock-background-color": "rgba(8, 24, 16, 0.4)",
       "--theme-dock-box-shadow": "none",
       "--theme-icon-folder-background-color": "#e0803a",
+      "--theme-focus-ring-color": "#ffffff",
     },
   },
   {
@@ -199,17 +212,19 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
     vars: {
       ...DARK_BASE,
       "--theme-background-color": "#a8455f",
-      "--theme-background-image": "linear-gradient(160deg, #e07a4a 0%, #c8566a 50%, #7d3f78 100%)",
+      "--theme-background-image": "linear-gradient(160deg, #dd774a 0%, #c8566a 50%, #7d3f78 100%)",
       "--theme-text-shadow": "0 1px 2px rgba(40, 10, 30, 0.55), 0 0 8px rgba(40, 10, 30, 0.35)",
       "--theme-icon-border-radius": "50%",
       "--theme-icon-filter": "drop-shadow(0 4px 6px rgba(50, 14, 40, 0.35))",
       "--theme-folder-border-radius": "30%",
       "--theme-folder-box-shadow": "inset 0 0 0 2px rgba(255, 255, 255, 0.35)",
-      "--theme-overlay-color": "rgba(255, 255, 255, 0.1)",
+      // A plum band: white tabs over the orange end of the gradient need it for 4.5:1.
+      "--theme-overlay-color": "rgba(50, 14, 40, 0.4)",
       "--theme-overlay-color-hover": "rgba(255, 255, 255, 0.16)",
       "--theme-dock-background-color": "rgba(50, 14, 40, 0.25)",
       "--theme-dock-box-shadow": "none",
       "--theme-icon-folder-background-color": "#6a3fb5",
+      "--theme-focus-ring-color": "#ffffff",
     },
   },
   {
@@ -236,6 +251,7 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
       "--theme-dock-box-shadow": "0 -1px 0 rgba(255, 255, 255, 0.6)",
       "--theme-dock-backdrop-filter": GLASS,
       "--theme-icon-folder-background-color": "#7a4fd1",
+      "--theme-focus-ring-color": "#3a1f8a",
     },
   },
   {

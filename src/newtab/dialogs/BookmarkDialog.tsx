@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Input } from "#app/components/ui/input";
+import { recordEdit } from "#app/newtab/actions";
 import { Dialog, Field } from "#app/newtab/dialogs/Dialog";
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import type { DialogState } from "#app/newtab/state/ui-store";
 import { getPlatform } from "#app/platform/index";
+import { describeSaveError } from "#app/shared/errors";
 import { getDomainStem, normalizeUrl } from "#app/shared/url";
 
 type Props = { dialog: Extract<DialogState, { kind: "bookmark" }>; onClose: () => void };
@@ -31,13 +33,11 @@ export function BookmarkDialog({ dialog, onClose }: Props) {
         await bookmarks.create({ parentId: dialog.parentId, title: finalTitle, url: normalized });
       } else {
         await bookmarks.update(dialog.id, { title: finalTitle, url: normalized });
+        if (existing && (existing.title !== finalTitle || existing.url !== normalized))
+          recordEdit(dialog.id, { title: existing.title, url: existing.url }, finalTitle);
       }
     } catch (failure) {
-      setError(
-        t("dialog.failed", {
-          detail: failure instanceof Error ? failure.message : String(failure),
-        }),
-      );
+      setError(describeSaveError(failure, t));
       return;
     }
     onClose();

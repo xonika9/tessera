@@ -4,6 +4,7 @@ import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
 import { faviconLayout, useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
 import { openBookmark } from "#app/newtab/open-bookmark";
 import { useConfigStore } from "#app/newtab/state/config-store";
+import { recordOpened } from "#app/newtab/state/recents";
 import type { BookmarkNode } from "#app/platform/types";
 import { LIGHT_TILE_COLOR } from "#app/shared/color";
 import { getDomainStem } from "#app/shared/url";
@@ -12,6 +13,7 @@ interface BookmarkTileProps {
   node: BookmarkNode & { url: string };
   iconSize: number;
   variant?: "grid" | "dock";
+  tabIndex: number;
 }
 
 /** Font size that fits the domain stem on one line inside the tile. */
@@ -38,7 +40,7 @@ export function BookmarkIcon({
 
   if (custom) {
     return (
-      <span className="tile-icon tile-icon--custom" data-state="ready">
+      <span className="tile-icon tile-icon--custom" data-state="ready" aria-hidden>
         <img className="custom-icon-img" src={custom} alt="" draggable={false} />
       </span>
     );
@@ -55,6 +57,7 @@ export function BookmarkIcon({
       data-state={visual ? "ready" : "loading"}
       data-tone={visual?.faviconUrl ? visual.tone : undefined}
       data-layout={layout}
+      aria-hidden
     >
       {visual?.faviconUrl ? (
         <img
@@ -72,7 +75,7 @@ export function BookmarkIcon({
   );
 }
 
-export function BookmarkTile({ node, iconSize, variant = "grid" }: BookmarkTileProps) {
+export function BookmarkTile({ node, iconSize, variant = "grid", tabIndex }: BookmarkTileProps) {
   const interaction = useTileInteraction(node, () => node.url);
   const label = node.title.trim() || getDomainStem(node.url);
 
@@ -81,6 +84,7 @@ export function BookmarkTile({ node, iconSize, variant = "grid" }: BookmarkTileP
       className={`tile tile--${variant} ${interaction.className}`}
       href={node.url}
       draggable={false}
+      tabIndex={tabIndex}
       title={node.title ? `${node.title}\n${node.url}` : node.url}
       data-selected={interaction.selected || undefined}
       data-testid="bookmark-tile"
@@ -89,6 +93,7 @@ export function BookmarkTile({ node, iconSize, variant = "grid" }: BookmarkTileP
       onPointerDown={interaction.onPointerDown}
       onClick={(event) => {
         if (interaction.handleClick(event)) return;
+        recordOpened(node.id);
         openBookmark(node.url, event);
       }}
       onAuxClick={interaction.onAuxClick}

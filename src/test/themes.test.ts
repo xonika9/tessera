@@ -73,7 +73,7 @@ describe("resolveRootVars", () => {
     expect(vars["--theme-background-color"]).toBe("#1e5f8c");
   });
 
-  it("keeps the theme's text color on any wallpaper or solid color by default", () => {
+  it("keeps the theme's text color on any wallpaper or solid color until a tone is measured", () => {
     for (const backgroundSource of ["theme", "file", "color"] as const) {
       const dark = resolveRootVars(
         TesseraConfigSchema.parse({
@@ -143,12 +143,18 @@ describe("parseStoredConfig", () => {
     expect(parseStoredConfig({ icons: { size: "small" } }).icons.folderGrid).toBe("3x3");
   });
 
-  it("defaults textColorMode to theme and rejects unknown modes", () => {
-    expect(DEFAULT_CONFIG.theme.textColorMode).toBe("theme");
-    expect(parseStoredConfig({ theme: { id: "ocean" } }).theme.textColorMode).toBe("theme");
+  it("defaults textColorMode to auto, migrates the old `theme` value, and rejects unknown modes", () => {
+    expect(DEFAULT_CONFIG.theme.textColorMode).toBe("auto");
+    expect(parseStoredConfig({ theme: { id: "ocean" } }).theme.textColorMode).toBe("auto");
+    expect(parseStoredConfig({ theme: { textColorMode: "theme" } }).theme.textColorMode).toBe(
+      "auto",
+    );
+    expect(parseStoredConfig({ theme: { textColorMode: "auto" } }).theme.textColorMode).toBe(
+      "auto",
+    );
     expect(parseStoredConfig({ theme: { textColorMode: "dark" } }).theme.textColorMode).toBe(
       "dark",
     );
-    expect(parseStoredConfig({ theme: { textColorMode: "auto" } })).toEqual(DEFAULT_CONFIG);
+    expect(parseStoredConfig({ theme: { textColorMode: "sepia" } })).toEqual(DEFAULT_CONFIG);
   });
 });

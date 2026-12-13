@@ -279,31 +279,40 @@ test("Icon shape: tile shape, corner radius, and folder icon shape override the 
   await expect(icon).toHaveCSS("border-radius", themeRadius);
 });
 
-test("Text color comes from the theme on any wallpaper and can be forced light or dark", async () => {
+test("Text color is Auto by default: dark on a light wallpaper, and can be forced light or dark", async () => {
   await openSettings("background");
+  // On the theme's own background Auto keeps the theme's white text.
+  await expect(
+    settings().getByTestId("text-color-mode").getByRole("tab", { name: "Auto" }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => rootVar("--theme-text-color")).toBe("#ffffff");
+
   await settings()
     .getByTestId("wallpaper-input")
     .setInputFiles({ name: "light.svg", mimeType: "image/svg+xml", buffer: LIGHT_SVG });
   await expect(page.locator(".background-image")).toHaveCSS("background-image", /^url\("blob:/);
-  // Default Dark keeps white text even on a near-white wallpaper.
-  await expect(
-    settings().getByTestId("text-color-mode").getByRole("tab", { name: "From theme" }),
-  ).toHaveAttribute("aria-selected", "true");
+  // A near-white wallpaper under Default Dark: Auto measures it and switches to dark text.
+  await expect.poll(() => rootVar("--theme-text-color")).toBe("#202124");
+  await expect(tile("GitHub").locator(".tile-label")).toHaveCSS("color", "rgb(32, 33, 36)");
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+
+  const mode = (name: string) =>
+    settings().getByTestId("text-color-mode").getByRole("tab", { name });
+  await mode("Light").click();
+  await expect.poll(() => rootVar("--theme-text-color")).toBe("#ffffff");
+  // Forced light text brings the dark surfaces with it.
+  await expect(page.locator("html")).toHaveClass(/dark/);
+
+  // The choice persists: forced light text (unlike what Auto picks here) is back after a reload.
+  await page.reload();
+  await waitForTiles(page);
   await expect.poll(() => rootVar("--theme-text-color")).toBe("#ffffff");
   await expect(tile("GitHub").locator(".tile-label")).toHaveCSS("color", "rgb(255, 255, 255)");
 
-  await settings().getByTestId("text-color-mode").getByRole("tab", { name: "Dark" }).click();
+  await mode("Dark").click();
   await expect.poll(() => rootVar("--theme-text-color")).toBe("#202124");
-  await settings().getByTestId("text-color-mode").getByRole("tab", { name: "Light" }).click();
-  await expect.poll(() => rootVar("--theme-text-color")).toBe("#ffffff");
-
-  // The choice persists: forced dark text (unlike the theme's white) is back after a reload.
-  await settings().getByTestId("text-color-mode").getByRole("tab", { name: "Dark" }).click();
+  await mode("Auto").click();
   await expect.poll(() => rootVar("--theme-text-color")).toBe("#202124");
-  await page.reload();
-  await waitForTiles(page);
-  await expect.poll(() => rootVar("--theme-text-color")).toBe("#202124");
-  await expect(tile("GitHub").locator(".tile-label")).toHaveCSS("color", "rgb(32, 33, 36)");
 });
 
 test("Search toggles hide the search entry points", async () => {

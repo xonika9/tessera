@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Input } from "#app/components/ui/input";
+import { recordEdit } from "#app/newtab/actions";
 import { Dialog, Field } from "#app/newtab/dialogs/Dialog";
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import type { DialogState } from "#app/newtab/state/ui-store";
 import { getPlatform } from "#app/platform/index";
+import { describeSaveError } from "#app/shared/errors";
 
 type Props = { dialog: Extract<DialogState, { kind: "folder" }>; onClose: () => void };
 
@@ -25,13 +27,13 @@ export function FolderDialog({ dialog, onClose }: Props) {
     const { bookmarks } = getPlatform();
     try {
       if (dialog.mode === "add") await bookmarks.create({ parentId: dialog.parentId, title: name });
-      else await bookmarks.update(dialog.id, { title: name });
+      else {
+        await bookmarks.update(dialog.id, { title: name });
+        if (existing && existing.title !== name)
+          recordEdit(dialog.id, { title: existing.title }, name);
+      }
     } catch (failure) {
-      setError(
-        t("dialog.failed", {
-          detail: failure instanceof Error ? failure.message : String(failure),
-        }),
-      );
+      setError(describeSaveError(failure, t));
       return;
     }
     onClose();

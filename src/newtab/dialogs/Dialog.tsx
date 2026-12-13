@@ -37,6 +37,7 @@ export function Dialog({
 }: DialogProps) {
   const t = useT();
   const formRef = useRef<HTMLFormElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
 
@@ -53,8 +54,12 @@ export function Dialog({
     }
   };
 
-  /** First text field (selected, ready to retype), otherwise the primary button. */
+  /**
+   * First text field (selected, ready to retype), otherwise the primary button. A danger
+   * dialog starts on Cancel so a stray Enter cannot confirm the destructive action.
+   */
   const initialFocus = () => {
+    if (danger && cancelRef.current) return cancelRef.current;
     const form = formRef.current;
     const field = form?.querySelector<HTMLInputElement>(
       "input:not([type=file]):not([type=color]):not([hidden]):not([data-skip-autofocus])",
@@ -92,7 +97,7 @@ export function Dialog({
           </DialogHeader>
           {children}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button ref={cancelRef} type="button" variant="outline" onClick={onClose}>
               {cancelLabel ?? t("dialog.cancel")}
             </Button>
             {onSubmit && (

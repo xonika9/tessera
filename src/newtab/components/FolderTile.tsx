@@ -8,16 +8,20 @@ import {
   faviconLayout,
   useFaviconVisual,
 } from "#app/newtab/favicon/favicon-visual";
+import { useT } from "#app/newtab/i18n";
 import { isBackgroundOpen, openBookmark } from "#app/newtab/open-bookmark";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import type { BookmarkNode } from "#app/platform/types";
 import { LIGHT_TILE_COLOR, withOpacity } from "#app/shared/color";
+import { planFolderPreview } from "#app/shared/folder-preview";
+import { countBookmarks } from "#app/shared/tree";
 import { getDomainStem } from "#app/shared/url";
 
 interface FolderTileProps {
   node: BookmarkNode;
   variant?: "grid" | "dock";
+  tabIndex: number;
 }
 
 /** Cell behind a mini favicon: its own plate, white, or the tile color while loading. */
@@ -59,12 +63,15 @@ function MiniBookmark({ id, url }: { id: string; url: string }) {
 
 function FolderPreview({ node }: { node: BookmarkNode }) {
   const icons = useConfigStore((s) => s.config.icons);
-  const columns = icons.folderGrid === "2x2" ? 2 : 3;
-  const children = (node.children ?? []).slice(0, columns * columns);
+  const all = node.children ?? [];
+  const plan = planFolderPreview(all.length, icons.folderGrid);
+  const children = all.slice(0, plan.visible);
 
   return (
     <span
-      className={`tile-icon folder-preview folder-preview--${icons.folderGrid}`}
+      className={`tile-icon folder-preview folder-preview--${plan.grid}`}
+      data-count={children.length}
+      aria-hidden
       style={{
         backgroundColor: withOpacity(icons.folderBackgroundColor, icons.folderBackgroundOpacity),
       }}
@@ -88,14 +95,18 @@ function FolderPreview({ node }: { node: BookmarkNode }) {
   );
 }
 
-export function FolderTile({ node, variant = "grid" }: FolderTileProps) {
+export function FolderTile({ node, variant = "grid", tabIndex }: FolderTileProps) {
   const preview = useConfigStore((s) => s.config.icons.previewFolderContents);
   const openFolder = useBookmarksStore((s) => s.openFolder);
   const interaction = useTileInteraction(node, () => folderPageUrl(node.id));
+  const t = useT();
+  const label = t("tile.folderLabel", { title: node.title, count: countBookmarks(node) });
 
   return (
     <button
       type="button"
+      tabIndex={tabIndex}
+      aria-label={label}
       className={`tile tile--${variant} ${interaction.className}`}
       title={node.title}
       data-selected={interaction.selected || undefined}
@@ -114,7 +125,7 @@ export function FolderTile({ node, variant = "grid" }: FolderTileProps) {
       {preview ? (
         <FolderPreview node={node} />
       ) : (
-        <span className="tile-icon folder-plain">
+        <span className="tile-icon folder-plain" aria-hidden>
           <Folder aria-hidden />
         </span>
       )}

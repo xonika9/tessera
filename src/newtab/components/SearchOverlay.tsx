@@ -1,5 +1,5 @@
 import { Folder } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Command,
   CommandEmpty,
@@ -14,12 +14,20 @@ import { faviconLayout, useFaviconVisual } from "#app/newtab/favicon/favicon-vis
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
-import { claimEscape, useUiStore } from "#app/newtab/state/ui-store";
+import { recordOpened, useRecentsStore } from "#app/newtab/state/recents";
+import { claimEscape, hasOverlay, useUiStore } from "#app/newtab/state/ui-store";
 import { getPlatform } from "#app/platform/index";
 import type { BookmarkNode } from "#app/platform/types";
 import { LIGHT_TILE_COLOR } from "#app/shared/color";
-import { type SearchResult, searchBookmarks } from "#app/shared/search";
-import { getDomainStem } from "#app/shared/url";
+import {
+  highlightParts,
+  resultPath,
+  resultsForIds,
+  type SearchResult,
+  searchBookmarks,
+} from "#app/shared/search";
+import { getRootFolders } from "#app/shared/tree";
+import { displayUrl, getDomainStem } from "#app/shared/url";
 
 const ICON_BOX = "flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md";
 
@@ -70,14 +78,69 @@ function BookmarkResultIcon({ id, url }: { id: string; url: string }) {
   );
 }
 
+/** `text` with the parts matching the query in `<mark>` (bold on a soft tint, not color alone). */
+function Highlight({ text, query }: { text: string; query: string }) {
+  return highlightParts(text, query).map((part, i) =>
+    part.match ? (
+      <mark key={i} className="rounded-[3px] bg-foreground/12 font-semibold text-foreground">
+        {part.text}
+      </mark>
+    ) : (
+      part.text
+    ),
+  );
+}
+
+interface ResultRowProps {
+  result: SearchResult;
+  /** What the user typed; empty for the recently opened list (nothing to highlight). */
+  query: string;
+  /** Title of the browser's main folder, left out of the path shown beside the result. */
+  mainFolderTitle: string | undefined;
+  onPointerDown: (event: React.PointerEvent) => void;
+  onSelect: () => void;
+}
+
+function ResultRow({ result, query, mainFolderTitle, onPointerDown, onSelect }: ResultRowProps) {
+  const t = useT();
+  const { node } = result;
+  const path = resultPath(result.trail, mainFolderTitle).join(" › ");
+  return (
+    <CommandItem
+      value={node.id}
+      // No trailing check mark: it would reserve empty space on the right.
+      className="gap-3 [&>svg:last-child]:hidden"
+      onPointerDown={onPointerDown}
+      onSelect={onSelect}
+    >
+      <ResultIcon node={node} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate font-medium">
+          <Highlight text={node.title || displayUrl(node.url ?? "")} query={query} />
+        </span>
+        <span className="truncate text-muted-foreground text-xs">
+          {node.url === undefined ? (
+            t("search.folder")
+          ) : (
+            <Highlight text={displayUrl(node.url)} query={query} />
+          )}
+        </span>
+      </span>
+      {path !== "" && (
+        <span className="max-w-[40%] shrink-0 truncate text-muted-foreground text-xs">{path}</span>
+      )}
+    </CommandItem>
+  );
+}
+
 export function SearchOverlay() {
   const search = useUiStore((s) => s.search);
   if (!search.open) return null;
-  return <SearchPanel initialQuery={search.query} />;
+  return <SearchPanel initialQuery={search.query} caret={search.caret} />;
 }
 
 /** Bookmark search: shadcn `Command` inside a `Dialog`; ranking comes from `searchBookmarks`. */
-function SearchPanel({ initialQuery }: { initialQuery: string }) {
+function SearchPanel({ initialQuery, caret }: { initialQuery: string; caret: "select" | "end" }) {
   const index = useBookmarksStore((s) => s.index);
   const openFolder = useBookmarksStore((s) => s.openFolder);
   const closeSearch = useUiStore((s) => s.closeSearch);
@@ -87,7 +150,31 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
   const [selected, setSelected] = useState("");
   /** Cmd/Ctrl held on the Enter or click that picked the result → open it in the background. */
   const openInBackground = useRef(false);
+  const tree = useBookmarksStore((s) => s.tree);
+  const recentIds = useRecentsStore((s) => s.ids);
   const results = useMemo(() => searchBookmarks(index, query), [index, query]);
+  const recent = useMemo(() => resultsForIds(index, recentIds), [index, recentIds]);
+  const mainFolderTitle = getRootFolders(tree)[0]?.title;
+  const searching = query.trim() !== "";
+
+  // Focus before the dialog took it (`autoFocus` runs before Base UI looks, so it cannot know).
+  const opener = useRef(document.activeElement);
+  // Closing hands focus back there; from a bare page or a vanished menu item, to the search
+  // button. A folder chosen in the results moves focus itself first, and is left alone.
+  useEffect(
+    () => () =>
+      queueMicrotask(() => {
+        const active = document.activeElement;
+        if (hasOverlay() || (active && active !== document.body)) return;
+        const before = opener.current;
+        const target =
+          before instanceof HTMLElement && before.isConnected && before !== document.body
+            ? before
+            : document.querySelector<HTMLElement>('[data-testid="search-button"]');
+        target?.focus();
+      }),
+    [],
+  );
 
   const choose = (result: SearchResult | undefined) => {
     if (!result) return;
@@ -102,9 +189,23 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
       : openInNewTab
         ? "foreground"
         : "current";
+    recordOpened(node.id);
     void getPlatform().tabs.open(node.url, placement);
     if (!openInBackground.current) closeSearch();
   };
+
+  const renderRow = (result: SearchResult) => (
+    <ResultRow
+      key={result.node.id}
+      result={result}
+      query={searching ? query : ""}
+      mainFolderTitle={mainFolderTitle}
+      onPointerDown={(event) => {
+        openInBackground.current = event.metaKey || event.ctrlKey;
+      }}
+      onSelect={() => choose(result)}
+    />
+  );
 
   return (
     <Dialog
@@ -117,6 +218,8 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
     >
       <DialogContent
         showCloseButton={false}
+        // The grid behind stays sharp: only a light dim, no blur.
+        overlayClassName="supports-backdrop-filter:backdrop-blur-none"
         data-testid="search-overlay"
         className="top-[72px] translate-y-0 overflow-hidden p-0 sm:max-w-xl"
       >
@@ -137,42 +240,27 @@ function SearchPanel({ initialQuery }: { initialQuery: string }) {
             value={query}
             spellCheck={false}
             onValueChange={setQuery}
-            onFocus={(event) => event.currentTarget.select()}
+            onFocus={(event) => {
+              const input = event.currentTarget;
+              // Typed text (`/`, a letter) keeps the caret after it; a prefilled host is selected.
+              if (caret === "end") input.setSelectionRange(input.value.length, input.value.length);
+              else input.select();
+            }}
           />
-          {query.trim() !== "" && (
-            <CommandList className="max-h-[min(480px,calc(100vh-200px))]">
-              <CommandEmpty>{t("search.noResults")}</CommandEmpty>
-              {results.length > 0 && (
-                <CommandGroup>
-                  {results.map((result) => (
-                    <CommandItem
-                      key={result.node.id}
-                      value={result.node.id}
-                      // No trailing check mark: it would reserve empty space on the right.
-                      className="gap-3 [&>svg:last-child]:hidden"
-                      onPointerDown={(event) => {
-                        openInBackground.current = event.metaKey || event.ctrlKey;
-                      }}
-                      onSelect={() => choose(result)}
-                    >
-                      <ResultIcon node={result.node} />
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate font-medium">
-                          {result.node.title || result.node.url}
-                        </span>
-                        <span className="truncate text-muted-foreground text-xs">
-                          {result.node.url ?? t("search.folder")}
-                        </span>
-                      </span>
-                      <span className="max-w-[40%] shrink-0 truncate text-muted-foreground text-xs">
-                        {result.trail.join(" › ")}
-                      </span>
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-            </CommandList>
-          )}
+          <CommandList className="max-h-[min(480px,calc(100vh-200px))]">
+            {searching ? (
+              <>
+                <CommandEmpty>{t("search.noResults")}</CommandEmpty>
+                {results.length > 0 && <CommandGroup>{results.map(renderRow)}</CommandGroup>}
+              </>
+            ) : recent.length > 0 ? (
+              <CommandGroup heading={t("search.recent")}>{recent.map(renderRow)}</CommandGroup>
+            ) : (
+              <p className="px-4 py-6 text-center text-muted-foreground text-sm">
+                {t("search.hint")}
+              </p>
+            )}
+          </CommandList>
         </Command>
       </DialogContent>
     </Dialog>

@@ -25,7 +25,7 @@ import {
   restoreBackup,
 } from "#app/shared/backup";
 import { broadcast } from "#app/shared/broadcast";
-import { BlendModeSchema, type TesseraConfig, TextColorModeSchema } from "#app/shared/config";
+import { BlendModeSchema, TEXT_COLOR_MODES, type TesseraConfig } from "#app/shared/config";
 import { LANGUAGE_NAMES, type MessageKey, resolveLocale } from "#app/shared/i18n";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
 import { BUILTIN_THEMES, getTheme, type ThemeDefinition } from "#app/shared/themes";
@@ -502,7 +502,7 @@ export function BackgroundSection() {
             label={t("background.textColor")}
             testId="text-color-mode"
             value={theme.textColorMode}
-            options={TextColorModeSchema.options.map((mode) => ({
+            options={TEXT_COLOR_MODES.map((mode) => ({
               value: mode,
               label: t(`background.text.${mode}`),
             }))}

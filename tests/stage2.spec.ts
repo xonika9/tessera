@@ -49,6 +49,7 @@ test.describe("context menus", () => {
       "Add bookmark",
       "Add folder",
       "Bookmark Manager",
+      "Keyboard shortcuts",
       "Settings",
     ]);
     await page.getByRole("menuitem", { name: "Bookmark Manager" }).click();
@@ -64,6 +65,7 @@ test.describe("context menus", () => {
       "Add folder",
       "Bookmark Manager",
       "Paste",
+      "Keyboard shortcuts",
       "Settings",
     ]);
   });
@@ -83,10 +85,11 @@ test.describe("context menus", () => {
       "Open in new tab",
       "Open in new window",
       "Open in incognito window",
-      "Search…",
+      "Find other bookmarks from this site",
       "Cut",
       "Copy",
       "Paste",
+      "Move to…",
       "Edit…",
       "Delete…",
       "Icon…",
@@ -104,20 +107,21 @@ test.describe("context menus", () => {
   test("folder menu items, open all, and open folder in new tab", async () => {
     await tile("Reading list").click({ button: "right" });
     await expect(menuItems()).toHaveText([
-      "Open in new tab",
-      "Open in new window",
-      "Open all bookmarks",
-      "Open all in new window",
-      "Open all in incognito window",
+      "Open folder in new tab",
+      "Open folder in new window",
+      "Open all bookmarks (3)",
+      "Open all in new window (3)",
+      "Open all in incognito window (3)",
       "Cut",
       "Copy",
       "Paste",
+      "Move to…",
       "Edit…",
       "Delete…",
     ]);
-    await page.getByRole("menuitem", { name: "Open all in new window" }).click();
+    await page.getByRole("menuitem", { name: "Open all in new window (3)" }).click();
     await tile("Reading list").click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Open in new tab" }).click();
+    await page.getByRole("menuitem", { name: "Open folder in new tab" }).click();
     const log = await opened();
     expect(log.slice(0, 3).map((e) => e.target)).toEqual(["window", "window", "window"]);
     expect(log[3]?.target).toBe("tab");
@@ -402,7 +406,7 @@ test.describe("search", () => {
     expect(await opened()).toEqual([{ url: "https://css-tricks.com", target: "current" }]);
   });
 
-  test("Enter on a folder result navigates; Escape closes; menu Search… prefills host", async () => {
+  test("Enter on a folder result navigates; Escape closes; the bookmark menu search prefills the host", async () => {
     await page.getByTestId("search-button").click();
     const overlay = page.getByTestId("search-overlay");
     await overlay.getByRole("combobox").fill("frontend");
@@ -419,7 +423,7 @@ test.describe("search", () => {
     await expect(page.getByTestId("breadcrumbs")).toContainText("Frontend");
 
     await tile("Vite").click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Search…" }).click();
+    await page.getByRole("menuitem", { name: "Find other bookmarks from this site" }).click();
     await expect(overlay.getByRole("combobox")).toHaveValue("vite.dev");
     await expect(overlay.getByRole("option")).toHaveCount(1);
   });

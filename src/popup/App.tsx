@@ -16,6 +16,7 @@ import { useDocumentLanguage, useT } from "#app/newtab/i18n";
 import { startConfigSync, useConfigStore } from "#app/newtab/state/config-store";
 import { getPlatform } from "#app/platform/index";
 import type { ActiveTab } from "#app/platform/types";
+import { describeSaveError } from "#app/shared/errors";
 import { type FolderOption, listFolders } from "#app/shared/tree";
 
 type View = { kind: "menu" } | { kind: "form"; tab: ActiveTab } | { kind: "saved"; folder: string };
@@ -80,11 +81,7 @@ export function PopupApp() {
       setError(null);
       setView({ kind: "saved", folder: folders.find((f) => f.id === folderId)?.title ?? "" });
     } catch (failure) {
-      setError(
-        t("dialog.failed", {
-          detail: failure instanceof Error ? failure.message : String(failure),
-        }),
-      );
+      setError(describeSaveError(failure, t));
     } finally {
       setSaving(false);
     }

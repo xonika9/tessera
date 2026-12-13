@@ -16,37 +16,43 @@
 ### 1. New Tab Main View
 
 - **Top bar (56 px):**
-  - Root bookmark folders switcher (`Bookmarks Bar`, `Other Bookmarks`, `Mobile Bookmarks` — dynamic from `chrome.bookmarks.getTree()`).
+  - Root bookmark folders switcher (`Bookmarks Bar`, `Other Bookmarks`, `Mobile Bookmarks` — dynamic from `chrome.bookmarks.getTree()`); an empty root folder is hidden unless it is the one being viewed (it is then not a drag-and-drop target either: move into it with `Move to…` or paste).
   - Breadcrumb trail when inside a subfolder, with click-to-navigate up.
   - Folder navigation is recorded in browser history (`#folder=<id>`), so Back/Forward and the macOS trackpad swipe step between folders instead of leaving the page.
-  - Search button (`🔍`) opening instant bookmark search.
+  - Search button (`🔍`) opening instant bookmark search. Results show `host/path`, the folder path below the main folder, and highlighted matches; with an empty query the panel lists the last 8 opened bookmarks (ids kept in `chrome.storage.local` under `recentBookmarks`, validated with Zod; opened from a tile or from search) or a hint.
 - **Bookmark Grid:**
   - Centered responsive grid controlled by `Layout` settings (`maxColumns`, `columnGap`, `rowGap`).
   - **Bookmark tiles:** rounded square styled from the favicon (via MV3 `/_favicon/`; Chrome's blocky nearest-neighbor upscale — always on Retina screens — is shrunk back to the real 16/32 px so the page scales it smoothly and its true size decides whether it may fill a tile, a high-resolution online icon when available, online fallback, pixel analysis + `IndexedDB` cache). `Icons → Icon look`: `Large ones fill` (default) — a large icon (≥ 64 px or vector) on its own opaque plate fills the whole tile like an app icon, with the plate color behind its rounded corners; every other favicon sits at 60% on a white tile; `On white` — every favicon on a white tile. Folder previews have the same choice plus `Always fill`. Clean domain-text tile on a host-derived color when no favicon exists; 2-line centered label underneath with ellipsis.
-  - **Folder tiles:** configurable `3x3` (or `2x2`) mini-grid preview of child favicons and nested folders (folder-colored disc with a white folder glyph) on a translucent background (`folderBackgroundColor` + `folderBackgroundOpacity`), or plain folder icon when preview is disabled.
+  - **Folder tiles:** configurable `3x3` (or `2x2`) mini-grid preview of child favicons and nested folders (folder-colored disc with a white folder glyph) on a translucent background (`folderBackgroundColor` + `folderBackgroundOpacity`), or plain folder icon when preview is disabled. Folders with up to four children use a centered `2x2` preview (one child: a single centered cell) whatever the setting. An empty folder shows `This folder is empty`, `Drag bookmarks here`, and an `Add bookmark` button; the whole area stays a drop target.
   - **Interactions:** click to open, `Cmd/Ctrl+Click` or middle-click to open in background tab, `Esc` to go up/close overlays, multi-select (`Shift+Click` toggles a tile, or marquee; `Shift`+marquee extends), drag-and-drop to reorder tiles and drop tiles _into_ folders.
+  - **Keyboard** (also listed in the `?` sheet and the empty-area menu's `Keyboard shortcuts`; modifiers are `⌘` on macOS, `Ctrl` elsewhere):
+    - Search: `/` or `⌘K` / `Ctrl+K`; typing any printable character opens search with it typed (not with `⌘`/`Ctrl`/`Alt` held, not during IME composition, not in dialogs); `?` opens the shortcuts sheet.
+    - The grid and the dock are one Tab stop each (roving tabindex). Arrow keys move by the grid's real columns (no wrap; `Down` from a shorter last row lands on the last tile), `Home`/`End` go to the row's ends (`⌘`/`Ctrl` for the first/last tile). `Enter` opens (`⌘Enter` in a background tab), `Space` / `Shift+Space` selects, `Shift+F10` or the Menu key opens the tile's context menu.
+    - `⌘X`, `⌘C`, `⌫`/`Del` act on the selection, or on the focused tile when nothing is selected. Focus is restored: closing search or a dialog returns it to where it was (the search button when nothing had it), entering a folder focuses its first tile, going up focuses the tile of the folder just left.
+  - **Accessibility:** tile icons are decorative (names come from the title); a folder is announced as `<title>, folder, N bookmarks`. The focus ring is two-tone (`--theme-focus-ring-color` + `--theme-focus-ring-inner-color`), at least 3:1 against every built-in theme; inactive top-bar tabs are at least 4.5:1. `prefers-reduced-motion: reduce` turns off all transitions and animations.
 - **Bottom Dock (optional):**
   - Bound to a chosen bookmark folder (`dock.folderId`), one row of at most `layout.maxColumns` icons laid out on the grid's own columns (same tile width, gap, and max width; no horizontal scroll), centered or left-aligned under the grid's first column (`dock.align`), optional double-click on dock background to open that folder, background from theme or custom color + opacity.
 
 ### 2. Context Menus
 
-Every item has a `lucide-react` icon on the left; Cut/Copy/Paste/Delete show their keyboard shortcut on the right (`⌘X`, `⌘C`, `⌘V`, `⌫` on macOS; `Ctrl+…`, `Del` elsewhere), and `Delete…` uses the destructive style.
+Every item has a `lucide-react` icon on the left; Cut/Copy/Paste/Delete show their keyboard shortcut on the right (`⌘X`, `⌘C`, `⌘V`, `⌫` on macOS; `Ctrl+…`, `Del` elsewhere), and `Delete…` uses the destructive style. `Copy` also writes the bookmark URLs (one per line) to the system clipboard. Delete, move (drag, paste of cut items, `Move to…`), paste and edit show a toast with `Undo`; `⌘Z` / `Ctrl+Z` undoes the last one. While items are cut, the top bar shows `Cut: N · Paste here` (click to paste into the current folder, `×` to forget them). The delete confirmation starts on `Cancel`.
 
 - **Empty area:**
   - Search
   - Add bookmark / Add folder / Bookmark Manager (`chrome://bookmarks`)
   - Paste (when clipboard has cut/copied items)
+  - Keyboard shortcuts
   - Settings
 - **Folder tile:**
-  - Open in new tab / Open in new window
-  - Open all bookmarks / Open all in new window / Open all in incognito
+  - Open folder in new tab / Open folder in new window
+  - Open all bookmarks (N) / Open all in new window (N) / Open all in incognito (N): N counts bookmarks in nested folders too; more than 15 asks for confirmation
   - Cut / Copy / Paste
-  - Edit… / Delete…
+  - Move to… / Edit… / Delete…
 - **Bookmark tile:**
   - Open in new tab / Open in new window / Open in incognito
-  - Search…
+  - Find other bookmarks from this site (opens search prefilled with the host)
   - Cut / Copy / Paste
-  - Edit… / Delete…
+  - Move to… / Edit… / Delete…
   - Icon… (pick custom image, or generate one in two clicks from a tile color + a Lucide icon, emoji, or letter; reset/refresh favicon)
 
 ### 3. Settings Window (Two-Column, Separate Browser Window)
@@ -60,7 +66,7 @@ Every item has a `lucide-react` icon on the left; Cut/Copy/Paste/Delete show the
 - **Theme:**
   - Visual theme gallery: 9 built-in CSS-variable themes (Default White, Default Dark, Graphite, Midnight, Ocean, Forest, Sunset, Lavender, Mint) that differ in tile shape (`square` / `rounded` / `circle`), text contrast, folder previews, top bar, and dock — not only in background color.
   - `Icon shape`: tiles `From theme` / `Square` / `Rounded` (+ `Corner radius` 0–40%) / `Circle`, and the shape of the nested-folder icon in folder previews (`Circle` / `Rounded` / `Square`).
-  - `Background`: `From theme` / `From file` / `Color` + `Text color` (`From theme` / `Light` / `Dark`, stored as `theme.textColorMode`) + optional `Filter` (`Filter active`, `Color`, `Opacity`, blend mode).
+  - `Background`: `From theme` / `From file` / `Color` + `Text color` (`Auto` / `Light` / `Dark`, stored as `theme.textColorMode`; `Auto`, the default, keeps the theme's text on its own background and picks light or dark text from the brightness of an uploaded image or solid color; configs saved with the earlier `theme` value are read as `Auto`) + optional `Filter` (`Filter active`, `Color`, `Opacity`, blend mode).
 - **Search:**
   - Bookmark search overlay and basic behavior toggles.
 - **Backup:**
