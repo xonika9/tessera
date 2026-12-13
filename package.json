@@ -1,6 +1,6 @@
 {
   "name": "tessera",
-  "version": "26.12.13.1",
+  "version": "26.12.13.2",
   "private": true,
   "description": "Visual bookmarks new tab page extension for Chromium browsers (Manifest V3)",
   "type": "module",

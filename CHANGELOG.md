@@ -13,6 +13,24 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Breaking changes
 
+## 26.12.13.2 - 2026-12-13
+
+### Highlights
+
+- Long dock labels are shortened with "…" inside their tile instead of losing their first letters at the left edge of the dock.
+
+### Install / update
+
+- Download `tessera-v26.12.13.2-mv3.zip` from the GitHub release, unzip it over the folder of the previous version, and press "Reload" on the extension card in `chrome://extensions`; settings, wallpaper, and custom icons stay in the browser profile.
+
+### Compatibility
+
+- Same as 26.12.13.1; permissions are unchanged.
+
+### Breaking changes
+
+- None.
+
 ## 26.12.13.1 - 2026-12-13
 
 ### Highlights
