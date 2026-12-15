@@ -7,6 +7,8 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Highlights
 
+- Updated `README.md` and `README.ru.md` to reflect shipped features, optional online favicon lookup, setup prerequisites, and links to `PRODUCT.md` and `AGENTS.md`.
+
 ### Install / update
 
 ### Compatibility
