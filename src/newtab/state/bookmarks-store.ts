@@ -1,12 +1,17 @@
 import { create } from "zustand";
+import { useConfigStore } from "#app/newtab/state/config-store";
+import { useUiStore } from "#app/newtab/state/ui-store";
 import { getPlatform } from "#app/platform/index";
 import type { BookmarkNode } from "#app/platform/types";
+import type { TesseraConfig } from "#app/shared/config";
+import { visibleDockItems } from "#app/shared/layout";
 import {
+  currentPathTo,
   getRootFolders,
   indexTree,
+  isFolder,
   type NodeIndex,
   pathToFolder,
-  sanitizePath,
 } from "#app/shared/tree";
 import { folderIdFromHash } from "#app/shared/url";
 
@@ -36,7 +41,7 @@ export const useBookmarksStore = create<BookmarksState>((set, get) => ({
   openFolder(id) {
     const { index, path } = get();
     const node = index.get(id);
-    if (!node) return;
+    if (!node || !isFolder(node)) return;
     const current = path[path.length - 1];
     if (node.parentId === current) {
       set({ path: [...path, id] });
@@ -65,6 +70,26 @@ function folderFromHash(index: NodeIndex): string[] | null {
   return id ? pathToFolder(index, id) : null;
 }
 
+/** Ids a user can currently act on: the grid's folder children plus the visible dock tiles. */
+export function visibleBookmarkIds(
+  index: NodeIndex,
+  path: readonly string[],
+  config: TesseraConfig,
+): Set<string> {
+  const visible = new Set<string>();
+  const gridFolder = index.get(path[path.length - 1] ?? "");
+  for (const child of gridFolder?.children ?? []) visible.add(child.id);
+  if (config.dock.enabled) {
+    const dockFolder = index.get(config.dock.folderId);
+    if (dockFolder && isFolder(dockFolder)) {
+      for (const child of visibleDockItems(dockFolder.children, config.layout.maxColumns)) {
+        visible.add(child.id);
+      }
+    }
+  }
+  return visible;
+}
+
 export function startBookmarksSync(): () => void {
   const { bookmarks } = getPlatform();
   const load = async () => {
@@ -73,10 +98,16 @@ export function startBookmarksSync(): () => void {
     const index = indexTree(tree);
     const roots = getRootFolders(tree);
     const state = useBookmarksStore.getState();
-    const current = sanitizePath(index, state.path);
+    const current = currentPathTo(index, state.path) ?? [];
     const fromHash = state.loaded ? null : folderFromHash(index);
     const path = fromHash ?? (current.length > 0 ? current : roots[0] ? [roots[0].id] : []);
     useBookmarksStore.setState({ tree, index, path, loaded: true });
+    useUiStore
+      .getState()
+      .reconcileBookmarks(
+        visibleBookmarkIds(index, path, useConfigStore.getState().config),
+        new Set(index.keys()),
+      );
   };
   // One reload at a time; changes arriving meanwhile collapse into a single follow-up
   // reload. This keeps a burst of events (moving a selection) from piling up `getTree`

@@ -366,6 +366,55 @@ test.describe("clipboard and selection", () => {
     await main().click({ position: { x: 700, y: 600 } });
     await expect(main().locator("[data-selected]")).toHaveCount(0);
   });
+
+  test("cut clipboard survives folder navigation", async () => {
+    await tile("GitHub").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Cut" }).click();
+    const chip = page.getByTestId("cut-indicator");
+    await expect(chip).toContainText("Cut: 1");
+    await tile("Reading list").click();
+    await expect(page.getByTestId("breadcrumbs")).toContainText("Reading list");
+    await expect(chip).toContainText("Cut: 1");
+  });
+
+  test("external deletion prunes cut entries that leave the tree", async () => {
+    const extensionId = new URL(page.url()).host;
+    const ids = await page.evaluate(async () => {
+      const [root] = await chrome.bookmarks.getTree();
+      const bar = root?.children?.[0];
+      if (!bar) throw new Error("no bookmarks bar");
+      const alpha = await chrome.bookmarks.create({
+        parentId: bar.id,
+        title: "External Alpha",
+        url: "https://alpha.example/",
+      });
+      const beta = await chrome.bookmarks.create({
+        parentId: bar.id,
+        title: "External Beta",
+        url: "https://beta.example/",
+      });
+      return { alpha: alpha.id, beta: beta.id };
+    });
+    await page.goto(`chrome-extension://${extensionId}/newtab.html`);
+    await waitForTiles(page);
+    await tile("External Alpha").click({ modifiers: ["Shift"] });
+    await tile("External Beta").click({ modifiers: ["Shift"] });
+    await page.keyboard.press("ControlOrMeta+x");
+    const chip = page.getByTestId("cut-indicator");
+    await expect(chip).toContainText("Cut: 2");
+
+    await page.evaluate(async (id) => {
+      await chrome.bookmarks.removeTree(id);
+    }, ids.alpha);
+    await expect(tile("External Alpha")).toHaveCount(0);
+    await expect(chip).toContainText("Cut: 1");
+
+    await page.evaluate(async (id) => {
+      await chrome.bookmarks.removeTree(id);
+    }, ids.beta);
+    await expect(tile("External Beta")).toHaveCount(0);
+    await expect(chip).toHaveCount(0);
+  });
 });
 
 test.describe("drag and drop", () => {
@@ -403,6 +452,57 @@ test.describe("drag and drop", () => {
       "GitHub",
       "Wikipedia",
     ]);
+  });
+
+  test("moving a selection into a folder prunes it so Delete targets the focused neighbor", async () => {
+    await tile("GitHub").click({ modifiers: ["Shift"] });
+    await tile("Wikipedia").click({ modifiers: ["Shift"] });
+    const folder = await center(tile("Reading list").locator(".tile-icon"));
+    await drag(tile("Wikipedia"), folder);
+    await expect(tile("Reading list")).toHaveClass(/tile--drop-into/);
+    await page.mouse.up();
+    await expect(tile("GitHub")).toHaveCount(0);
+    await expect(tile("Wikipedia")).toHaveCount(0);
+
+    await tile("MDN Web Docs").focus();
+    await page.keyboard.press("Delete");
+    const confirm = page.getByTestId("delete-dialog");
+    await expect(confirm).toContainText("Delete “MDN Web Docs”?");
+    await expect(confirm).not.toContainText("GitHub");
+    await expect(confirm).not.toContainText("Wikipedia");
+  });
+
+  test("reordering a selection within the folder preserves it", async () => {
+    await tile("GitHub").click({ modifiers: ["Shift"] });
+    await tile("Wikipedia").click({ modifiers: ["Shift"] });
+    const target = await center(tile("Hacker News").locator(".tile-icon"));
+    await drag(tile("GitHub"), { x: target.box.x + target.box.width + 20, y: target.y });
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await tileTitles()).slice(0, 5))
+      .toEqual(["MDN Web Docs", "Development", "Hacker News", "GitHub", "Wikipedia"]);
+    await expect(main().locator("[data-selected]")).toHaveCount(2);
+  });
+
+  test("dock selection survives a dock reorder and Delete acts on it", async () => {
+    const dock = page.getByTestId("dock");
+    const mail = dock.getByRole("link", { name: "Mail", exact: true });
+    await mail.click({ modifiers: ["Shift"] });
+    await expect(dock.locator("[data-selected]")).toHaveCount(1);
+
+    const calendar = await center(
+      dock.getByRole("link", { name: "Calendar", exact: true }).locator(".tile-icon"),
+    );
+    await drag(mail, { x: calendar.box.x + calendar.box.width + 20, y: calendar.y });
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await dock.locator(".tile-label").allInnerTexts()).slice(0, 2))
+      .toEqual(["Calendar", "Mail"]);
+    await expect(dock.locator("[data-selected]")).toHaveCount(1);
+    await expect(mail).toHaveAttribute("data-selected", "true");
+
+    await page.keyboard.press("Delete");
+    await expect(page.getByTestId("delete-dialog")).toContainText("Delete “Mail”?");
   });
 
   test("drops onto a breadcrumb to move up a level; Escape cancels a drag", async () => {

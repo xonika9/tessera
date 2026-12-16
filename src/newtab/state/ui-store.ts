@@ -58,6 +58,11 @@ interface UiState {
   toggleSelect(id: string): void;
   clearSelection(): void;
   setClipboard(clipboard: ClipboardState | null): void;
+  /**
+   * Drops selection ids no longer visible in the current view and clipboard ids
+   * that no longer exist anywhere in the bookmark tree.
+   */
+  reconcileBookmarks(visibleIds: ReadonlySet<string>, existingIds: ReadonlySet<string>): void;
 }
 
 export const useUiStore = create<UiState>((set) => ({
@@ -95,6 +100,25 @@ export const useUiStore = create<UiState>((set) => ({
   clearSelection: () =>
     set((s) => (s.selection.ids.length === 0 ? s : { selection: EMPTY_SELECTION })),
   setClipboard: (clipboard) => set({ clipboard }),
+  reconcileBookmarks: (visibleIds, existingIds) =>
+    set((s) => {
+      const selected = s.selection.ids.filter((id) => visibleIds.has(id));
+      const selectionChanged = selected.length !== s.selection.ids.length;
+      let clipboard = s.clipboard;
+      if (clipboard) {
+        const ids = clipboard.ids.filter((id) => existingIds.has(id));
+        if (ids.length !== clipboard.ids.length) {
+          clipboard = ids.length > 0 ? { ...clipboard, ids } : null;
+        }
+      }
+      if (!selectionChanged && clipboard === s.clipboard) return s;
+      return {
+        ...(selectionChanged
+          ? { selection: selected.length > 0 ? { ids: selected } : EMPTY_SELECTION }
+          : {}),
+        ...(clipboard !== s.clipboard ? { clipboard } : {}),
+      };
+    }),
 }));
 
 /** True while a menu, dialog, or the search overlay owns keyboard input. */

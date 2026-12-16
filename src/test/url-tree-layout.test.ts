@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { createMockPlatform } from "#app/platform/mock";
 import type { BookmarkNode } from "#app/platform/types";
 import { gridMaxWidth, tileMetrics } from "#app/shared/layout";
@@ -101,6 +102,22 @@ describe("tree helpers", () => {
     const dev = [...index.values()].find((n) => n.title === "Development");
     expect(sanitizePath(index, ["1", dev?.id ?? "", "missing"])).toEqual(["1", dev?.id]);
     expect(sanitizePath(index, ["2", dev?.id ?? ""])).toEqual(["2"]);
+  });
+
+  it("rejects bookmark ids where a folder is expected", async () => {
+    const index = indexTree(await load());
+    const bookmark = [...index.values()].find((n) => n.title === "GitHub");
+    const bookmarkId = bookmark?.id ?? "";
+    expect(bookmark?.url).toBeDefined();
+    expect(pathToFolder(index, bookmarkId)).toBeNull();
+    expect(currentPathTo(index, [bookmarkId])).toBeNull();
+    // A bookmark in a saved trail is skipped like any other non-folder entry.
+    expect(currentPathTo(index, ["1", bookmarkId])).toEqual(["1"]);
+
+    useBookmarksStore.setState({ index, path: ["1"] });
+    useBookmarksStore.getState().openFolder(bookmarkId);
+    expect(useBookmarksStore.getState().path).toEqual(["1"]);
+    useBookmarksStore.setState({ index: new Map(), path: [] });
   });
 
   it("rebuilds a saved path from where its deepest surviving folder lives now", async () => {

@@ -211,6 +211,13 @@ declare global {
     __tesseraOpenedTabs?: { url: string; target: OpenTarget }[];
     /** Hosts the mock online favicon fallback was asked for, inspected by Playwright tests. */
     __tesseraRemoteFaviconHosts?: string[];
+    /**
+     * Test hook: allow this many moves, then reject the next one once. Lets tests
+     * reproduce a move failing mid-way without touching a real browser profile.
+     */
+    __tesseraMockMoveFailure?: { remaining: number };
+    /** Test hook: fail bookmark creation once this many creates have succeeded. */
+    __tesseraFailCreateAfter?: number;
   }
 }
 
@@ -258,6 +265,12 @@ export function createMockPlatform(): PlatformAdapters {
         return copy;
       },
       async create(input) {
+        const failAfter =
+          typeof window === "undefined" ? undefined : window.__tesseraFailCreateAfter;
+        if (failAfter !== undefined) {
+          if (failAfter <= 0) throw new Error("Simulated bookmark creation failure");
+          window.__tesseraFailCreateAfter = failAfter - 1;
+        }
         const parent = findNode(tree, input.parentId ?? "1");
         const created: BookmarkNode = {
           id: String(nextId++),
@@ -282,6 +295,14 @@ export function createMockPlatform(): PlatformAdapters {
         return structuredClone(node);
       },
       async move(id, destination) {
+        const failure = typeof window === "undefined" ? undefined : window.__tesseraMockMoveFailure;
+        if (failure) {
+          if (failure.remaining <= 0) {
+            window.__tesseraMockMoveFailure = undefined;
+            throw new Error("Mock move rejected");
+          }
+          failure.remaining -= 1;
+        }
         const node = findNode(tree, id);
         if (!node?.parentId) throw new Error(`Bookmark ${id} not found`);
         const oldParent = findNode(tree, node.parentId);

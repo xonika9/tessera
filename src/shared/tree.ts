@@ -43,11 +43,15 @@ export function visibleRootFolders(
 
 /** Folder ids from the top-level folder down to `id` (inclusive), or `null` if unreachable. */
 export function pathToFolder(index: NodeIndex, id: string): string[] | null {
+  const target = index.get(id);
+  if (!target || !isFolder(target)) return null;
   const path: string[] = [];
-  let node = index.get(id);
+  let node: BookmarkNode | undefined = target;
   while (node) {
+    if (!isFolder(node)) return null;
     path.unshift(node.id);
-    const parent = node.parentId === undefined ? undefined : index.get(node.parentId);
+    const parent: BookmarkNode | undefined =
+      node.parentId === undefined ? undefined : index.get(node.parentId);
     if (!parent) return null;
     if (parent.parentId === undefined) return path;
     node = parent;
@@ -87,6 +91,24 @@ export function isSelfOrDescendant(index: NodeIndex, ancestorId: string, candida
     node = node.parentId === undefined ? undefined : index.get(node.parentId);
   }
   return false;
+}
+
+/**
+ * Existing ids from `ids`, deduplicated, with nodes inside another listed node
+ * dropped. Preserves first-seen order so moving or copying a folder already
+ * handles its selected descendants exactly once.
+ */
+export function topLevelIds(index: NodeIndex, ids: readonly string[]): string[] {
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const id of ids) {
+    if (seen.has(id) || !index.has(id)) continue;
+    seen.add(id);
+    unique.push(id);
+  }
+  return unique.filter(
+    (id) => !unique.some((other) => other !== id && isSelfOrDescendant(index, other, id)),
+  );
 }
 
 /** Folder titles from the top-level folder down to the node's parent. */

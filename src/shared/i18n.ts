@@ -96,6 +96,9 @@ const en = {
   "toast.undoFailed": "Couldn't undo: the bookmarks have changed since.",
   "toast.deletedOne": "Deleted: {title}",
   "toast.deletedMany": (p: Params) => `Deleted ${p.count} items`,
+  "toast.deletedPartial": (p: Params) =>
+    `Deleted ${p.count} ${enPlural(Number(p.count), "item", "items")}; the rest couldn't be deleted`,
+  "toast.deleteFailed": "Couldn't delete. Please try again.",
   "toast.movedOne": "Moved: {title}",
   "toast.movedMany": (p: Params) => `Moved ${p.count} items`,
   "toast.pastedOne": "Pasted: {title}",
@@ -374,6 +377,9 @@ const ru: Record<MessageKey, Message> = {
   "toast.deletedOne": "Удалено: {title}",
   "toast.deletedMany": (p) =>
     `Удалено: ${p.count} ${ruPlural(Number(p.count), "элемент", "элемента", "элементов")}`,
+  "toast.deletedPartial": (p) =>
+    `Удалено: ${p.count} ${ruPlural(Number(p.count), "элемент", "элемента", "элементов")}; остальные удалить не удалось`,
+  "toast.deleteFailed": "Не удалось удалить. Попробуйте ещё раз.",
   "toast.movedOne": "Перемещено: {title}",
   "toast.movedMany": (p) =>
     `Перемещено: ${p.count} ${ruPlural(Number(p.count), "элемент", "элемента", "элементов")}`,

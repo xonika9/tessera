@@ -165,7 +165,7 @@ export function buildMenu(menu: MenuState, t: Translate): MenuEntry[] {
   const moveOp = item("move", t("menu.moveTo"), () => ui.openDialog({ kind: "move", ids }));
 
   if (menu.kind === "folder") {
-    const urls = collectUrls(ids.filter((id) => index.get(id)?.url === undefined));
+    const urls = collectUrls(ids);
     const none = urls.length === 0;
     const count = urls.length;
     return [

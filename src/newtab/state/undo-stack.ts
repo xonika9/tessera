@@ -2,6 +2,8 @@
 export interface UndoEntry {
   /** Reverts the action; may throw when the bookmarks changed too much to restore. */
   run(): Promise<void>;
+  /** Updates bookmark ids captured by this entry after a delete undo recreates them. */
+  rebind?(ids: ReadonlyMap<string, string>): void;
 }
 
 const MAX_ENTRIES = 20;
@@ -14,6 +16,12 @@ export function pushUndo(entry: UndoEntry) {
 
 export function popUndo(): UndoEntry | undefined {
   return stack.pop();
+}
+
+/** Replaces stale bookmark ids in every pending undo entry that captured them. */
+export function rebindUndoIds(ids: ReadonlyMap<string, string>) {
+  if (ids.size === 0) return;
+  for (const entry of stack) entry.rebind?.(ids);
 }
 
 export function undoDepth(): number {

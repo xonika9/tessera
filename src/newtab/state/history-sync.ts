@@ -81,11 +81,14 @@ export function startHistorySync(): () => void {
     const entry = event.state as Partial<HistoryEntry> | null;
     if (!entry?.tesseraPath || entry.tesseraIndex === undefined) return;
     position = entry.tesseraIndex;
-    const { index } = useBookmarksStore.getState();
+    const state = useBookmarksStore.getState();
     // The folder may have been moved or deleted since: rebuild its current trail.
-    const path = currentPathTo(index, entry.tesseraPath);
+    const path = currentPathTo(state.index, entry.tesseraPath);
     if (!path) return;
-    restoring = !sameRoute(useBookmarksStore.getState().path, path);
+    // Keep this history entry and its URL in sync with the resolved trail without
+    // adding a step (deepest surviving ancestor, or the moved folder's new path).
+    record(path, "replace");
+    restoring = !sameRoute(state.path, path);
     useBookmarksStore.setState({ path });
   };
   window.addEventListener("popstate", onPopState);

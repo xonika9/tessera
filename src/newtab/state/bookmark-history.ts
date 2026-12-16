@@ -1,5 +1,5 @@
 import type { BookmarkNode, BookmarksAdapter } from "#app/platform/types";
-import { indexTree, isSelfOrDescendant, type NodeIndex } from "#app/shared/tree";
+import { indexTree, type NodeIndex, topLevelIds } from "#app/shared/tree";
 
 /** A deleted node with its whole subtree and where it used to be. */
 export interface DeletedItem {
@@ -8,14 +8,13 @@ export interface DeletedItem {
   index: number;
 }
 
-/** Captures what `removeTree` is about to destroy. Nodes inside another listed node are skipped. */
+/** Captures what `removeTree` is about to destroy. Duplicates and nodes inside another listed node are skipped. */
 export function snapshotDeleted(index: NodeIndex, ids: string[]): DeletedItem[] {
   const items: DeletedItem[] = [];
-  for (const id of ids) {
+  for (const id of topLevelIds(index, ids)) {
     const node = index.get(id);
     const parent = node?.parentId === undefined ? undefined : index.get(node.parentId);
     if (!node || !parent) continue;
-    if (ids.some((other) => other !== id && isSelfOrDescendant(index, other, id))) continue;
     const at = (parent.children ?? []).findIndex((c) => c.id === id);
     items.push({ node: structuredClone(node), parentId: parent.id, index: Math.max(at, 0) });
   }
@@ -83,7 +82,7 @@ export interface PositionItem {
 
 export function snapshotPositions(index: NodeIndex, ids: string[]): PositionItem[] {
   const items: PositionItem[] = [];
-  for (const id of ids) {
+  for (const id of topLevelIds(index, ids)) {
     const node = index.get(id);
     const parent = node?.parentId === undefined ? undefined : index.get(node.parentId);
     if (!node || !parent) continue;

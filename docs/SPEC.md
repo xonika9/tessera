@@ -55,6 +55,8 @@ Every item has a `lucide-react` icon on the left; Cut/Copy/Paste/Delete show the
   - Move to… / Edit… / Delete…
   - Icon… (pick custom image, or generate one in two clicks from a tile color + a Lucide icon, emoji, or letter; reset/refresh favicon)
 
+When several tiles are selected, opening (from either a folder or a bookmark tile menu) collects bookmarks across the whole selection: selected folders are traversed recursively and each bookmark node is opened once, even if both a folder and its descendant are selected. Distinct bookmarks that share a URL are all kept. The single-folder "Open folder in new tab/window" actions still open that folder's page.
+
 ### 3. Settings Window (Two-Column, Separate Browser Window)
 
 - Opens from the context menu or the toolbar popup as its own small browser window (`settings.html`), one at a time; changes apply live to every open New Tab page (config through storage, wallpaper/custom icons/favicon cache through a `BroadcastChannel`).

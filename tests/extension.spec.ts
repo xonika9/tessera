@@ -3,10 +3,12 @@ import { launchExtension, setMockConfig, waitForTiles } from "./helpers";
 
 let context: BrowserContext;
 let page: Page;
+let extensionId: string;
 
 test.beforeEach(async () => {
   const launched = await launchExtension();
   context = launched.context;
+  extensionId = launched.extensionId;
   page = await context.newPage();
   await page.goto(`chrome-extension://${launched.extensionId}/newtab.html?mock=1`);
   await waitForTiles(page);
@@ -89,6 +91,81 @@ test("opens bookmarks in place, and in a background tab on Cmd/Ctrl+click or mid
   expect(opened[3]?.url).toMatch(/#folder=1-7$/);
   await expect(grid().locator("[data-selected]")).toHaveCount(0);
   await expect(grid()).toHaveAttribute("data-folder-id", "1");
+});
+
+test("moving the open folder updates breadcrumbs and keeps the history step", async () => {
+  await page.goto(`chrome-extension://${extensionId}/newtab.html`);
+  await waitForTiles(page);
+  const { barId, otherId, folderId, archiveId } = await page.evaluate(async () => {
+    const [root] = await chrome.bookmarks.getTree();
+    const [bar, other] = root?.children ?? [];
+    if (!bar || !other) throw new Error("missing root folders");
+    const archive = await chrome.bookmarks.create({ parentId: other.id, title: "Archive" });
+    const folder = await chrome.bookmarks.create({ parentId: bar.id, title: "Move me" });
+    return { barId: bar.id, otherId: other.id, folderId: folder.id, archiveId: archive.id };
+  });
+  await grid().getByRole("button", { name: "Move me" }).click();
+  const crumbs = page.getByTestId("breadcrumbs");
+  await expect(crumbs.locator(`[data-drop-folder="${barId}"]`)).toBeVisible();
+  await expect(crumbs.locator('[aria-current="location"]')).toHaveText("Move me");
+  await expect(page).toHaveURL(new RegExp(`#folder=${folderId}$`));
+  const historyLength = await page.evaluate(() => history.length);
+
+  await page.evaluate(
+    async ({ folderId, archiveId }) => {
+      await chrome.bookmarks.move(folderId, { parentId: archiveId });
+    },
+    { folderId, archiveId },
+  );
+  await expect(crumbs.locator(`[data-drop-folder="${otherId}"]`)).toBeVisible();
+  await expect(crumbs.locator(`[data-drop-folder="${archiveId}"]`)).toBeVisible();
+  await expect(crumbs.locator('[aria-current="location"]')).toHaveText("Move me");
+  await expect(page).toHaveURL(new RegExp(`#folder=${folderId}$`));
+  expect(await page.evaluate(() => history.length)).toBe(historyLength);
+
+  await page.reload();
+  await waitForTiles(page);
+  await expect(crumbs.locator(`[data-drop-folder="${otherId}"]`)).toBeVisible();
+  await expect(crumbs.locator(`[data-drop-folder="${archiveId}"]`)).toBeVisible();
+  await expect(crumbs.locator('[aria-current="location"]')).toHaveText("Move me");
+  await expect(page).toHaveURL(new RegExp(`#folder=${folderId}$`));
+});
+
+test("forward history to a deleted folder lands on its surviving ancestor without a new step", async () => {
+  await page.goto(`chrome-extension://${extensionId}/newtab.html`);
+  await waitForTiles(page);
+  const { aId, bId } = await page.evaluate(async () => {
+    const [root] = await chrome.bookmarks.getTree();
+    const bar = root?.children?.[0];
+    const a = await chrome.bookmarks.create({ parentId: bar?.id, title: "A" });
+    const b = await chrome.bookmarks.create({ parentId: a.id, title: "B" });
+    return { aId: a.id, bId: b.id };
+  });
+  const crumbs = page.getByTestId("breadcrumbs");
+  await grid().getByRole("button", { name: "A" }).click();
+  await grid().getByRole("button", { name: "B" }).click();
+  await expect(crumbs.locator('[aria-current="location"]')).toHaveText("B");
+  await expect(page).toHaveURL(new RegExp(`#folder=${bId}$`));
+
+  await page.goBack();
+  await expect(crumbs.locator('[aria-current="location"]')).toHaveText("A");
+  await expect(page).toHaveURL(new RegExp(`#folder=${aId}$`));
+  await page.evaluate(async (id) => {
+    await chrome.bookmarks.removeTree(id);
+  }, bId);
+  await expect(grid().getByRole("button", { name: "B", exact: true })).toHaveCount(0);
+  const historyLength = await page.evaluate(() => history.length);
+
+  await page.goForward();
+  await expect(crumbs.locator('[aria-current="location"]')).toHaveText("A");
+  await expect(crumbs).not.toContainText("B");
+  await expect(page).toHaveURL(new RegExp(`#folder=${aId}$`));
+  expect(await page.evaluate(() => history.length)).toBe(historyLength);
+
+  await page.reload();
+  await waitForTiles(page);
+  await expect(crumbs.locator('[aria-current="location"]')).toHaveText("A");
+  await expect(page).toHaveURL(new RegExp(`#folder=${aId}$`));
 });
 
 test("double-click on dock background opens the dock folder", async () => {

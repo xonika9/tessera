@@ -23,6 +23,7 @@ import {
   startBookmarksSync,
   useBookmarksStore,
   useCurrentFolder,
+  visibleBookmarkIds,
 } from "#app/newtab/state/bookmarks-store";
 import { startConfigSync, useConfigStore } from "#app/newtab/state/config-store";
 import { startHistorySync } from "#app/newtab/state/history-sync";
@@ -62,7 +63,13 @@ function handleKeyDown(event: KeyboardEvent) {
   }
 
   // Edit shortcuts act on the selection, or on the focused tile when nothing is selected.
-  const selected = ui.selection.ids;
+  // Selection ids are trimmed to what is visible now so a stale entry never joins a delete.
+  const visible = visibleBookmarkIds(
+    bookmarks.index,
+    bookmarks.path,
+    useConfigStore.getState().config,
+  );
+  const selected = ui.selection.ids.filter((id) => visible.has(id));
   const focused = focusedTileId();
   const targets = selected.length > 0 ? selected : focused ? [focused] : [];
 

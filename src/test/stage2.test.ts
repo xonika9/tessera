@@ -171,6 +171,80 @@ describe("clipboard", () => {
       await pasteClipboard(bookmarks, index, { mode: "cut", ids: [dev] }, { parentId: css }),
     ).toBe(false);
   });
+
+  it.each([
+    ["folder first", ["Frontend", "CSS", "Frontend"]],
+    ["descendant first", ["CSS", "Frontend", "CSS"]],
+  ])(
+    "copy + paste copies a selected folder and its descendant once (%s)",
+    async (_label, names) => {
+      const { bookmarks, snapshot } = await setup();
+      let index = await snapshot();
+      const frontend = byTitle(index, "Frontend").id;
+      const ids = names.map((title) => byTitle(index, title).id);
+      await pasteClipboard(bookmarks, index, { mode: "copy", ids }, { parentId: "2" });
+      index = await snapshot();
+      const frontends = [...index.values()].filter((n) => n.title === "Frontend");
+      const cssNodes = [...index.values()].filter((n) => n.title === "CSS");
+      expect(frontends).toHaveLength(2);
+      expect(cssNodes).toHaveLength(2);
+      const copy = frontends.find((n) => n.parentId === "2");
+      expect(titles(index, "2").filter((title) => title === "Frontend")).toHaveLength(1);
+      expect(titles(index, "2")).not.toContain("CSS");
+      expect(titles(index, copy?.id ?? "")).toEqual(titles(index, frontend));
+      const nestedCss = copy?.children?.find((c) => c.title === "CSS");
+      expect(titles(index, nestedCss?.id ?? "")).toEqual(["CSS Tricks", "Modern CSS"]);
+    },
+  );
+
+  it.each([
+    [
+      "folder first",
+      ["Notion", "Frontend", "CSS", "Figma", "Notion"],
+      ["Notion", "Frontend", "Figma"],
+    ],
+    [
+      "descendant first",
+      ["CSS", "Frontend", "Notion", "CSS", "Figma"],
+      ["Frontend", "Notion", "Figma"],
+    ],
+  ])(
+    "cut + paste moves a selected folder and its descendant once in selection order (%s)",
+    async (_label, names, expected) => {
+      const { bookmarks, snapshot } = await setup();
+      let index = await snapshot();
+      const dev = byTitle(index, "Development").id;
+      const ids = names.map((title) => byTitle(index, title).id);
+      const ok = await pasteClipboard(bookmarks, index, { mode: "cut", ids }, { parentId: "2" });
+      expect(ok).toBe(true);
+      index = await snapshot();
+      expect(titles(index, "2").slice(-3)).toEqual(expected);
+      expect(titles(index, "2")).not.toContain("CSS");
+      expect([...index.values()].filter((n) => n.title === "Frontend")).toHaveLength(1);
+      expect([...index.values()].filter((n) => n.title === "CSS")).toHaveLength(1);
+      const frontend = byTitle(index, "Frontend");
+      expect(frontend.parentId).toBe("2");
+      const css = byTitle(index, "CSS");
+      expect(css.parentId).toBe(frontend.id);
+      expect(titles(index, css.id)).toEqual(["CSS Tricks", "Modern CSS"]);
+      expect(titles(index, dev)).not.toContain("Frontend");
+    },
+  );
+
+  it.each([
+    ["folder first", ["Frontend", "CSS", "Frontend"]],
+    ["descendant first", ["CSS", "Frontend", "CSS"]],
+  ])("refuses cyclic moves with a folder and its descendant (%s)", async (_label, names) => {
+    const { bookmarks, snapshot } = await setup();
+    const index = await snapshot();
+    const ids = names.map((title) => byTitle(index, title).id);
+    const css = byTitle(index, "CSS").id;
+    expect(canMoveInto(index, ids, css)).toBe(false);
+    expect(await pasteClipboard(bookmarks, index, { mode: "cut", ids }, { parentId: css })).toBe(
+      false,
+    );
+    expect(titles(await snapshot(), "1")).toEqual(titles(index, "1"));
+  });
 });
 
 describe("normalizeUrl", () => {

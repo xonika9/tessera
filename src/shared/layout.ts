@@ -25,3 +25,8 @@ export function gridMaxWidth(layout: TesseraConfig["layout"], tileWidth: number)
   const columns = Math.max(1, layout.maxColumns);
   return columns * tileWidth + (columns - 1) * layout.columnGap;
 }
+
+/** The dock's single row holds at most as many tiles as the grid has columns. */
+export function visibleDockItems<T>(children: readonly T[] | undefined, maxColumns: number): T[] {
+  return (children ?? []).slice(0, Math.max(1, maxColumns));
+}

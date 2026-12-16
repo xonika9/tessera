@@ -1,5 +1,5 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { launchExtension, tileByLabel, waitForTiles } from "./helpers";
+import { launchExtension, setMockConfig, tileByLabel, waitForTiles } from "./helpers";
 
 let context: BrowserContext;
 let page: Page;
@@ -18,6 +18,10 @@ test.afterEach(async () => {
 
 const main = () => page.getByTestId("main");
 const tile = (name: string) => tileByLabel(page, name);
+const dockTile = (name: string) =>
+  page.getByTestId("dock").locator('[data-testid="bookmark-tile"]', {
+    has: page.locator(".tile-label", { hasText: new RegExp(`^${name}$`) }),
+  });
 const menu = () => page.getByTestId("context-menu");
 const toast = () => page.getByTestId("toast");
 const tileTitles = () => main().locator(".tile-label").allInnerTexts();
@@ -53,6 +57,24 @@ test.describe("delete confirmation and undo", () => {
     await expect(page.getByTestId("breadcrumbs")).toContainText("Development");
     await expect(tile("TypeScript Handbook")).toBeVisible();
     await expect(tile("Frontend")).toHaveAttribute("data-kind", "folder");
+  });
+
+  test("deleting several items reports the count and Undo restores all of them", async () => {
+    const before = await tileTitles();
+    await tile("Spotify").click({ modifiers: ["Shift"] });
+    await tile("Kaggle").click({ modifiers: ["Shift"] });
+    await page.keyboard.press("Delete");
+    const confirm = page.getByTestId("delete-dialog");
+    await expect(confirm).toContainText("Delete 2 items?");
+    await confirm.getByRole("button", { name: "Delete" }).click();
+    await expect(tile("Spotify")).toHaveCount(0);
+    await expect(tile("Kaggle")).toHaveCount(0);
+    await expect(toast()).toContainText("Deleted 2 items");
+    await toast().getByRole("button", { name: "Undo" }).click();
+    await expect(tile("Spotify")).toBeVisible();
+    await expect(tile("Kaggle")).toBeVisible();
+    expect(await tileTitles()).toEqual(before);
+    await expect(toast()).toContainText("Undone");
   });
 
   test("⌘Z / Ctrl+Z undoes a delete and a drag-move", async () => {
@@ -93,6 +115,43 @@ test.describe("delete confirmation and undo", () => {
   });
 });
 
+test.describe("partial move failure", () => {
+  test("a cut-paste failing mid-way keeps one working Undo toast and the rest cut", async () => {
+    const pageErrors: Error[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
+    const before = await tileTitles();
+
+    await tile("GitHub").click({ modifiers: ["Shift"] });
+    await tile("Wikipedia").click({ modifiers: ["Shift"] });
+    await tile("Wikipedia").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Cut" }).click();
+    await tile("Reading list").click();
+    await expect(page.getByTestId("breadcrumbs")).toContainText("Reading list");
+
+    await page.evaluate(() => {
+      window.__tesseraMockMoveFailure = { remaining: 1 };
+    });
+    await page.getByTestId("cut-paste").click();
+
+    await expect(toast()).toHaveCount(1);
+    await expect(toast()).toContainText("Moved: GitHub");
+    await expect(toast().getByRole("button", { name: "Undo" })).toBeVisible();
+    await expect(page.getByTestId("cut-indicator")).toContainText("Cut: 1");
+    await expect(tile("GitHub")).toBeVisible();
+    await expect(tile("Wikipedia")).toHaveCount(0);
+
+    await toast().getByRole("button", { name: "Undo" }).click();
+    await expect(toast()).toContainText("Undone");
+    await expect(tile("GitHub")).toHaveCount(0);
+    await page.getByTestId("breadcrumbs").getByRole("button").first().click();
+    await expect(tile("GitHub")).toBeVisible();
+    expect(await tileTitles()).toEqual(before);
+    await expect(page.getByTestId("cut-indicator")).toContainText("Cut: 1");
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(pageErrors).toEqual([]);
+  });
+});
+
 test.describe("copy and clipboard", () => {
   test("Copy writes the links to the system clipboard and says so", async () => {
     await page.evaluate(() => {
@@ -122,6 +181,33 @@ test.describe("copy and clipboard", () => {
     await tile("News").click();
     await page.keyboard.press("ControlOrMeta+v");
     await expect(tile("GitHub")).toBeVisible();
+  });
+
+  test("a partial paste failure still offers Undo and keeps the clipboard for retrying", async () => {
+    await tile("Development").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Copy" }).click();
+    await tile("Empty folder").click();
+    await expect(page.getByTestId("empty-folder")).toBeVisible();
+
+    // Let the folder copy itself be created, then reject its first child.
+    await page.evaluate(() => {
+      window.__tesseraFailCreateAfter = 1;
+    });
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(toast()).toContainText("Pasted: Development");
+    await expect(toast().getByRole("button", { name: "Undo" })).toBeVisible();
+
+    await toast().getByRole("button", { name: "Undo" }).click();
+    await expect(toast()).toContainText("Undone");
+    await expect(page.getByTestId("empty-folder")).toBeVisible();
+
+    await page.evaluate(() => {
+      delete window.__tesseraFailCreateAfter;
+    });
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(tile("Development")).toBeVisible();
+    await tile("Development").click();
+    await expect(tile("TypeScript Handbook")).toBeVisible();
   });
 
   test("a pending Cut is shown in the top bar; paste there or forget it", async () => {
@@ -200,6 +286,126 @@ test.describe("menus", () => {
     await page.keyboard.press("ControlOrMeta+z");
     await expect(tile("Development")).toBeVisible();
     expect(await tileTitles()).toEqual(before);
+  });
+
+  test("opening a mixed selection from a folder or bookmark menu uses the same pages", async () => {
+    await tile("Development").click();
+    await expect(page.getByTestId("breadcrumbs")).toContainText("Development");
+    for (const name of ["Go", "Rust"]) {
+      await tile(name).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Delete…" }).click();
+      await page.getByTestId("delete-dialog").getByRole("button", { name: "Delete" }).click();
+      await expect(tile(name)).toHaveCount(0);
+    }
+    await page.getByTestId("breadcrumbs").getByRole("button", { name: "Bookmarks Bar" }).click();
+    await expect(tile("Development")).toBeVisible();
+
+    // 15 nested bookmarks left in Development + 1 individual bookmark.
+    await tile("Development").click({ modifiers: ["Shift"] });
+    await tile("GitHub").click({ modifiers: ["Shift"] });
+    await expect(main().locator("[data-selected]")).toHaveCount(2);
+
+    await tile("Development").click({ button: "right" });
+    const folderOpen = menu().getByRole("menuitem", { name: "Open all bookmarks (16)" });
+    await expect(folderOpen).toBeVisible();
+    await folderOpen.click();
+    const folderConfirm = page.getByTestId("open-many-dialog");
+    await expect(folderConfirm).toContainText("Open 16 pages at once?");
+    await folderConfirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(folderConfirm).toHaveCount(0);
+    expect(await opened()).toEqual([]);
+
+    await tile("Development").click({ button: "right" });
+    await menu().getByRole("menuitem", { name: "Open all bookmarks (16)" }).click();
+    await page.getByTestId("open-many-dialog").getByRole("button", { name: "Open" }).click();
+    const folderUrls = (await opened()).map((entry) => entry.url);
+    expect(folderUrls).toHaveLength(16);
+    expect(new Set(folderUrls).size).toBe(16);
+    expect(folderUrls).toContain("https://github.com");
+
+    await page.evaluate(() => {
+      window.__tesseraOpenedTabs = [];
+    });
+    await tile("GitHub").click({ button: "right" });
+    await menu().getByRole("menuitem", { name: "Open in new tab" }).click();
+    const bookmarkConfirm = page.getByTestId("open-many-dialog");
+    await expect(bookmarkConfirm).toContainText("Open 16 pages at once?");
+    await bookmarkConfirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(bookmarkConfirm).toHaveCount(0);
+    expect(await opened()).toEqual([]);
+
+    await tile("GitHub").click({ button: "right" });
+    await menu().getByRole("menuitem", { name: "Open in new tab" }).click();
+    await page.getByTestId("open-many-dialog").getByRole("button", { name: "Open" }).click();
+    const bookmarkUrls = (await opened()).map((entry) => entry.url);
+    expect(bookmarkUrls).toEqual(folderUrls);
+  });
+
+  test("15 pages in a mixed selection open without a confirmation dialog", async () => {
+    await tile("Development").click();
+    await expect(page.getByTestId("breadcrumbs")).toContainText("Development");
+    for (const name of ["Go", "Rust", "npm"]) {
+      await tile(name).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Delete…" }).click();
+      await page.getByTestId("delete-dialog").getByRole("button", { name: "Delete" }).click();
+      await expect(tile(name)).toHaveCount(0);
+    }
+    await page.getByTestId("breadcrumbs").getByRole("button", { name: "Bookmarks Bar" }).click();
+    await expect(tile("Development")).toBeVisible();
+
+    // 14 nested bookmarks left in Development + 1 individual bookmark = 15.
+    await tile("Development").click({ modifiers: ["Shift"] });
+    await tile("GitHub").click({ modifiers: ["Shift"] });
+    await expect(main().locator("[data-selected]")).toHaveCount(2);
+
+    await tile("Development").click({ button: "right" });
+    await menu().getByRole("menuitem", { name: "Open all bookmarks (15)" }).click();
+    await expect(page.getByTestId("open-many-dialog")).toHaveCount(0);
+    const folderUrls = (await opened()).map((entry) => entry.url);
+    expect(folderUrls).toHaveLength(15);
+    expect(folderUrls).toContain("https://github.com");
+
+    await page.evaluate(() => {
+      window.__tesseraOpenedTabs = [];
+    });
+    await tile("GitHub").click({ button: "right" });
+    await menu().getByRole("menuitem", { name: "Open in new tab" }).click();
+    await expect(page.getByTestId("open-many-dialog")).toHaveCount(0);
+    expect((await opened()).map((entry) => entry.url)).toEqual(folderUrls);
+  });
+
+  test("a selected descendant inside a selected folder is not duplicated", async () => {
+    await tile("Development").click();
+    await expect(page.getByTestId("breadcrumbs")).toContainText("Development");
+    const frontendId = await tile("Frontend").getAttribute("data-node-id");
+    if (!frontendId) throw new Error("Frontend tile has no id");
+
+    // Keep Development open in the grid while the dock shows Frontend's own children.
+    await setMockConfig(page, { dock: { enabled: true, folderId: frontendId } });
+    await expect(page.getByTestId("breadcrumbs")).toContainText("Development");
+    await expect(dockTile("Vite")).toBeVisible();
+
+    await tile("Frontend").click({ modifiers: ["Shift"] });
+    await dockTile("Vite").click({ modifiers: ["Shift"] });
+    await expect(main().locator("[data-selected]")).toHaveCount(1);
+    await expect(page.getByTestId("dock").locator("[data-selected]")).toHaveCount(1);
+
+    await tile("Frontend").click({ button: "right" });
+    await expect(menu().getByRole("menuitem", { name: "Open all bookmarks (6)" })).toBeVisible();
+    await menu().getByRole("menuitem", { name: "Open all bookmarks (6)" }).click();
+    const folderUrls = (await opened()).map((entry) => entry.url);
+    expect(folderUrls).toHaveLength(6);
+    expect(folderUrls.filter((url) => url === "https://vite.dev")).toHaveLength(1);
+
+    await page.evaluate(() => {
+      window.__tesseraOpenedTabs = [];
+    });
+    await dockTile("Vite").click({ button: "right" });
+    await menu().getByRole("menuitem", { name: "Open in new tab" }).click();
+    await expect(page.getByTestId("open-many-dialog")).toHaveCount(0);
+    const bookmarkUrls = (await opened()).map((entry) => entry.url);
+    expect(bookmarkUrls).toEqual(folderUrls);
+    expect(bookmarkUrls.filter((url) => url === "https://vite.dev")).toHaveLength(1);
   });
 
   test("a selection made by a right-click does not outlive the menu", async () => {

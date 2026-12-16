@@ -8,7 +8,7 @@ import { useConfigStore } from "#app/newtab/state/config-store";
 import { useMediaQuery } from "#app/newtab/use-media-query";
 import type { BookmarkNode } from "#app/platform/types";
 import { withOpacity } from "#app/shared/color";
-import { gridMaxWidth, tileMetrics } from "#app/shared/layout";
+import { gridMaxWidth, tileMetrics, visibleDockItems } from "#app/shared/layout";
 import { isFolder } from "#app/shared/tree";
 
 /** Dock tiles are `icon + 38px` tall (`.tile--dock`). */
@@ -85,7 +85,7 @@ export function Dock() {
 
   const tile = tileMetrics(size);
   // At most one grid row of icons: as many as the grid has columns.
-  const items = (folder.children ?? []).slice(0, Math.max(1, layout.maxColumns));
+  const items = visibleDockItems(folder.children, layout.maxColumns);
   const iconSize = compact ? Math.min(tile.icon, COMPACT_DOCK_ICON) : tile.icon;
   const rowHeight = iconSize + DOCK_TILE_EXTRA_HEIGHT;
   const background =

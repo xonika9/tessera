@@ -1,18 +1,24 @@
+import { useEffect } from "react";
 import { deleteNodes } from "#app/newtab/actions";
 import { Dialog } from "#app/newtab/dialogs/Dialog";
 import { useT } from "#app/newtab/i18n";
+import { snapshotDeleted } from "#app/newtab/state/bookmark-history";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
-import type { BookmarkNode } from "#app/platform/types";
 import { countBookmarks, isFolder } from "#app/shared/tree";
 
 export function DeleteDialog({ ids, onClose }: { ids: string[]; onClose: () => void }) {
   const index = useBookmarksStore((s) => s.index);
-  const nodes = ids.map((id) => index.get(id)).filter((n): n is BookmarkNode => n !== undefined);
+  const nodes = snapshotDeleted(index, ids).map((item) => item.node);
   const first = nodes[0];
   const folders = nodes.filter(isFolder);
   const nested = folders.reduce((sum, f) => sum + countBookmarks(f), 0);
 
   const t = useT();
+  useEffect(() => {
+    if (nodes.length === 0) onClose();
+  }, [nodes.length, onClose]);
+  if (nodes.length === 0) return null;
+
   const title =
     nodes.length === 1 && first
       ? t("delete.titleOne", { title: first.title || first.url || "" })
