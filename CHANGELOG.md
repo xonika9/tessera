@@ -8,6 +8,64 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 ### Highlights
 
 - Updated `README.md` and `README.ru.md` to reflect shipped features, optional online favicon lookup, setup prerequisites, and links to `PRODUCT.md` and `AGENTS.md`.
+- Partial delete failures keep Undo for the bookmarks that were actually removed, and deleting a selection with nested or duplicate items only deletes and confirms the top-level roots.
+- Restoring a backup replaces wallpaper and custom icons in one step, keeps the previous images and settings if the restored settings cannot be saved, and says if recovering the previous images failed.
+- The demo page (`?mock=1`) now keeps its sample assets, cached text tone, and cross-page messages separate from real user data, so restoring a backup or editing assets in the demo cannot erase the real wallpaper or custom icons.
+- Turning off "Fetch missing favicons online" now cancels favicon downloads already in progress, without trying the second service or writing their late results to the cache; turning it back on fetches them again.
+- A malformed color in saved settings no longer resets every setting to defaults: only the bad field falls back, valid settings (including disabled toggles) stay intact, and backups with invalid colors are rejected with the field name.
+- Online favicon lookup no longer sends `.onion`, `.i2p`, `.test`, `.invalid`, or `.example` hostnames to third-party favicon services.
+- When settings or bookmarks can't be read at startup, New Tab, Settings, and the popup now show a localized message with a Retry button instead of staying blank; retrying never overwrites stored settings.
+- Undo now removes partial folder copies left behind when a paste fails partway, and keeps the clipboard ready for another try.
+- When moving several bookmarks fails partway through, the ones already moved can still be undone from the toast, and the cut clipboard keeps only the items that did not move.
+- Moved or externally deleted bookmarks are pruned from the selection and cut clipboard, so Delete only acts on what is still visible.
+- Restoring a backup now verifies that its wallpaper and custom icons decode as images before replacing current data, and exported image data URLs drop extra MIME parameters such as `charset`.
+- Saving a bookmark from the toolbar popup no longer creates duplicates on a rapid double-submit, and a warning appears when the bookmark was saved but the folder preference could not be stored.
+- If saving a setting fails, the changed control returns to the saved value and Settings shows an error instead of leaving an unsaved value on screen.
+- Config reads that finish out of order or after a page closes no longer overwrite newer settings from another Tessera page.
+- Moving or copying a folder together with selected items inside it now processes the folder and its descendants once, keeping moved children inside their folder and avoiding duplicate copies.
+- Backup restore keeps distinct custom icons for bookmarks that share the same URL, and rejects ambiguous icon conflicts without touching existing data.
+- Undoing a deleted folder now rebinds the dock folder, popup's saved folder, and pending rename/URL edits to the restored bookmarks' new IDs, without overriding a dock folder the user picked in the meantime.
+- Pressing Undo twice quickly now applies the undos one after another, so the bookmarks end up in the expected earlier state.
+- Backup and Restore in Settings disable both buttons while an operation is running, ignore overlapping clicks, and show a localized error if creating a backup fails.
+- Uploading a corrupted or unreadable wallpaper no longer replaces the working background or shows a false success; an error is shown, the existing wallpaper and its filename stay intact, and a later valid upload still works.
+- The toolbar popup recovers from a temporary failure to load folders or read the current tab: it shows a localized error with Retry, keeps a title you already typed, and falls back to an available folder when the remembered one no longer exists.
+- Opening a link or a group of pages no longer fails silently: if the browser refuses a link, the other tabs still open and a notice says how many links could not be opened.
+- Opening a folder that was moved or deleted keeps the breadcrumbs, URL, and Back/Forward history in sync, and bookmark links can no longer be opened as folders via the URL hash.
+- If the bookmark behind the Icon… dialog is deleted in another tab, the dialog closes instead of leaving search and keyboard shortcuts blocked.
+- Opening a mixed selection of folders and bookmarks now includes the whole selection from either a folder or a bookmark menu, counts each bookmark once, and keeps distinct bookmarks that share a URL.
+- Dropping a dragged tile in a row gap or the top padding of the grid now places it on the nearest row and horizontal slot; the drop target is recomputed on release after scrolling or when leaving the grid.
+- Marquee selection now follows scrolled content, ignores drags that start on buttons or inputs, and cleanly cancels with Escape, window blur, or pointer cancellation.
+- `Cmd/Ctrl+A`, `X`, `C`, and `V` now work on non-Latin keyboard layouts such as Russian.
+- The dock keeps its Tab stop on a visible tile after narrowing the window, so keyboard navigation no longer lands on a hidden overflow tile.
+- Keyboard navigation: `Left`/`Right` stay on the current row at its edges instead of wrapping into adjacent rows.
+- Opening a folder from search now moves focus to its first bookmark, so arrow keys work immediately even when the folder is on another branch.
+- Context menus that are taller than the window now scroll with the mouse wheel instead of closing, while a wheel tick outside the menu still dismisses it.
+- In narrow windows, root folder tabs scroll horizontally within the top bar instead of pushing Paste, clear, and Search off-screen.
+- Custom icons no longer show stale images when an icon is replaced or deleted while the page is loading, and a failed icon cache read retries on the next attempt.
+- Upgrading the favicon color cache after an update is now atomic, so opening several New Tab pages at once can no longer wipe freshly cached favicons.
+- Online favicon lookup now rejects invalid response headers before reading the body, verifies that raster icons decode, and falls back to the second provider when the first returns a corrupted image or fails.
+- Low-resolution favicons cached while "Load sharp and missing favicons online" was off are upgraded once when that setting is enabled later; if no sharper icon exists, the cached icon stays.
+- Refreshing a favicon no longer lets a stale in-flight lookup overwrite the new icon or its stored cache entry.
+- Opening Settings twice in quick succession now reuses a single settings window instead of creating duplicates, and recovers if the existing settings window closes while being focused.
+- Local services on different ports (for example `localhost:3000` and `localhost:5173`) now keep separate cached favicons instead of sharing one icon.
+- Middle-clicking a bookmark in the grid or dock now adds it to "Recently opened" in search, just like a normal click.
+- Multi-word searches now rank bookmarks whose title contains every query word above bookmarks that match only by URL, while keeping exact-phrase matches first.
+- Copying and pasting bookmarks or folders now copies their custom icons to the pasted copies, and undoing a paste removes only the copies' icons while keeping the originals.
+- Toasts now sit just above the dock at any icon size or viewport height (and near the bottom edge when the dock is hidden), and stay open while either the pointer or keyboard focus is on them.
+- The confirmation before opening many tabs now focuses "Cancel", so a stray Enter does not open dozens of tabs.
+- Dragging a tile near the top or bottom edge of a long folder now scrolls the grid, so off-screen positions can be reached in one gesture while the drop target follows the tiles under the pointer.
+- Cancelling a drag with Escape no longer swallows the next click when the window loses focus or the pointer gesture is cancelled.
+- Folders with an empty or whitespace-only name now show a localized fallback label ("Untitled folder" / "Папка без названия") on tiles, breadcrumbs, search results, and folder pickers without renaming the folder in the browser.
+- The New Tab page title now follows the selected interface language ("New Tab" / "Новая вкладка") instead of always staying in English.
+- Tiles with a custom icon no longer fetch the site's favicon in the grid, folder previews, or search; clearing the custom icon loads the normal favicon as before.
+- Tiles show the browser's local favicon immediately while a sharper online version loads, then upgrade if a larger icon arrives.
+- The New Tab page loads the icon designer dialog only when opened, reducing startup JavaScript.
+- Search over large bookmark collections is faster on repeated queries while keeping the same ranking and folder paths.
+- Dragging tiles in large folders stays smoother because drop-target hit-testing now runs at most once per animation frame while the drag ghost still follows the pointer.
+- Added an automated test covering batched bookmark refresh events during browser bookmark import, so the new tab page waits for an import to finish and reloads once.
+- Release checks now verify that every manifest locale message is present and non-empty, and that referenced icons and newtab/popup HTML entry files exist.
+- Release checks and release note extraction now reject duplicate `## Unreleased` headings, duplicate release version headings, and duplicate subsections within a release section.
+- Moved the extension service worker's `chrome.runtime.onInstalled` registration behind `src/platform/`; behavior is unchanged.
 
 ### Install / update
 
