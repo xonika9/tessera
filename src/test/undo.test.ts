@@ -1279,7 +1279,7 @@ describe("actions with undo and toast", () => {
     expect(urls).toHaveLength(17);
     expect(collectUrls([byTitle(index, "Empty folder").id])).toEqual([]);
 
-    const opened = vi.spyOn(getPlatform().tabs, "openMany").mockResolvedValue();
+    const opened = vi.spyOn(getPlatform().tabs, "openMany").mockResolvedValue(0);
     openUrlsConfirmed(urls.slice(0, OPEN_CONFIRM_THRESHOLD), "tab");
     expect(opened).toHaveBeenCalledTimes(1);
     expect(useUiStore.getState().dialog).toBeNull();

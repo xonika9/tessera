@@ -42,8 +42,12 @@ export interface FaviconAdapter {
    * returns it as a `data:` URL, or `null` when none is available. Callers must
    * pass only hosts accepted by `getPublicHost` (`src/shared/url.ts`). With
    * `minSize`, returns only an icon at least that many pixels wide (or `null`).
+   * Aborting `signal` cancels an in-flight request and skips remaining services.
    */
-  fetchRemoteFavicon(host: string, options?: { minSize?: number }): Promise<string | null>;
+  fetchRemoteFavicon(
+    host: string,
+    options?: { minSize?: number; signal?: AbortSignal },
+  ): Promise<string | null>;
 }
 
 /** Where a single link opens: in place, or in a new inactive/active tab. */
@@ -53,8 +57,11 @@ export type OpenTarget = OpenPlacement | "tab" | "window" | "incognito" | "exten
 
 export interface TabsAdapter {
   open(url: string, placement?: OpenPlacement): Promise<void>;
-  /** Opens several URLs: as inactive tabs, or together in one new (incognito) window. */
-  openMany(urls: string[], target: "tab" | "window" | "incognito"): Promise<void>;
+  /**
+   * Opens several URLs: as inactive tabs, or together in one new (incognito) window.
+   * Resolves with how many links could not be opened.
+   */
+  openMany(urls: string[], target: "tab" | "window" | "incognito"): Promise<number>;
   /** Opens a page of this extension (e.g. `newtab.html`) in a new active tab. */
   openExtensionPage(path: string): Promise<void>;
   /**

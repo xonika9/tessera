@@ -124,7 +124,7 @@ describe("opening a mixed selection from folder and bookmark menus", () => {
 
   it("opens 15 pages total from either menu without asking", () => {
     useBookmarksStore.setState({ index: mixedIndex(14) });
-    const opened = vi.spyOn(getPlatform().tabs, "openMany").mockResolvedValue();
+    const opened = vi.spyOn(getPlatform().tabs, "openMany").mockResolvedValue(0);
     const expected = [
       ...Array.from({ length: 14 }, (_, i) => `https://nested.example/${i + 1}`),
       "https://individual.example",

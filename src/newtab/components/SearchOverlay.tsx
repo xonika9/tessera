@@ -9,6 +9,7 @@ import {
   CommandList,
 } from "#app/components/ui/command";
 import { Dialog, DialogContent, DialogTitle } from "#app/components/ui/dialog";
+import { openUrl } from "#app/newtab/actions";
 import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
 import { faviconLayout, useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
 import { useT } from "#app/newtab/i18n";
@@ -16,7 +17,6 @@ import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { recordOpened, useRecentsStore } from "#app/newtab/state/recents";
 import { claimEscape, hasOverlay, useUiStore } from "#app/newtab/state/ui-store";
-import { getPlatform } from "#app/platform/index";
 import type { BookmarkNode } from "#app/platform/types";
 import { LIGHT_TILE_COLOR } from "#app/shared/color";
 import {
@@ -43,13 +43,13 @@ function ResultIcon({ node }: { node: BookmarkNode }) {
 }
 
 function BookmarkResultIcon({ id, url }: { id: string; url: string }) {
-  const visual = useFaviconVisual(url);
   const custom = useCustomIcon(id);
+  const visual = useFaviconVisual(url, custom.status === "absent");
   const tileStyle = useConfigStore((s) => s.config.icons.tileStyle);
-  if (custom) {
+  if (custom.status === "present") {
     return (
       <span className={ICON_BOX}>
-        <img src={custom} alt="" className="size-full object-cover" />
+        <img src={custom.url} alt="" className="size-full object-cover" />
       </span>
     );
   }
@@ -190,7 +190,7 @@ function SearchPanel({ initialQuery, caret }: { initialQuery: string; caret: "se
         ? "foreground"
         : "current";
     recordOpened(node.id);
-    void getPlatform().tabs.open(node.url, placement);
+    void openUrl(node.url, placement);
     if (!openInBackground.current) closeSearch();
   };
 

@@ -16,7 +16,7 @@ import {
   getKeyValueStore,
   KV_KEYS,
 } from "#app/shared/kv";
-import { getHostKey, getPublicHost } from "#app/shared/url";
+import { getFaviconHostKey, getPublicHost } from "#app/shared/url";
 
 /** Tile appearance derived from a bookmark's favicon; cached per host in IndexedDB. */
 export interface FaviconVisual {
@@ -30,6 +30,11 @@ export interface FaviconVisual {
    * an app icon. `color` is then the plate's edge color, shown behind its rounded corners.
    */
   fullBleed: boolean;
+  /**
+   * The browser's local favicon shown while a sharper online icon is still loading;
+   * tiles stay in `data-state="loading"` until the final visual is known.
+   */
+  provisional?: boolean;
 }
 
 interface CachedVisual {
@@ -66,6 +71,8 @@ const FULL_BLEED_MIN_SIZE = 64;
 const MISSING_FAVICON_PROBE = "https://tessera-missing-favicon.invalid/";
 
 const memory = new Map<string, FaviconVisual>();
+/** Local visuals shown while a sharper online favicon is still being fetched. */
+const provisional = new Map<string, FaviconVisual>();
 const pending = new Map<string, Promise<FaviconVisual>>();
 /**
  * Bumped whenever results are forgotten (all hosts, or one host), so an analysis that
@@ -99,6 +106,13 @@ const storedVisuals = createPrefixSnapshot<CachedVisual>(KV_KEYS.faviconPrefix, 
 /** The "Fetch missing favicons online" setting. */
 const onlineFallbackEnabled = () => useConfigStore.getState().config.icons.fetchMissingOnline;
 
+/** Cancels every in-flight online request so a setting change takes effect immediately. */
+let remoteFetches = new AbortController();
+function cancelRemoteFetches(): void {
+  remoteFetches.abort();
+  remoteFetches = new AbortController();
+}
+
 /** Re-resolves every tile when "Fetch missing favicons online" changes. */
 export function startFaviconConfigSync(): () => void {
   void whenCacheReady();
@@ -106,27 +120,79 @@ export function startFaviconConfigSync(): () => void {
     if (state.config.icons.fetchMissingOnline === prev.config.icons.fetchMissingOnline) return;
     generation += 1;
     memory.clear();
+    provisional.clear();
     pending.clear();
+    cancelRemoteFetches();
     faviconRevision.getState().bumpAll();
   });
 }
 
 let activeDownloads = 0;
-const downloadQueue: (() => void)[] = [];
 
-async function fetchRemoteLimited(
+interface DownloadWaiter {
+  grant(): void;
+  cancel(): void;
+}
+const downloadQueue: DownloadWaiter[] = [];
+
+/** Takes a download slot, or waits in FIFO order; `false` when aborted while waiting. */
+function acquireDownloadSlot(signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  if (activeDownloads < REMOTE_CONCURRENCY) {
+    activeDownloads += 1;
+    return Promise.resolve(true);
+  }
+  return new Promise<boolean>((resolve) => {
+    const waiter: DownloadWaiter = {
+      grant: () => finish(true),
+      cancel: () => finish(false),
+    };
+    const finish = (granted: boolean) => {
+      signal.removeEventListener("abort", onAbort);
+      resolve(granted);
+    };
+    const onAbort = () => {
+      const index = downloadQueue.indexOf(waiter);
+      if (index !== -1) downloadQueue.splice(index, 1);
+      finish(false);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    downloadQueue.push(waiter);
+  });
+}
+
+/** Hands a freed slot directly to the next waiter so a new caller cannot jump ahead. */
+function releaseDownloadSlot(): void {
+  const next = downloadQueue.shift();
+  if (next) next.grant();
+  else activeDownloads -= 1;
+}
+
+/**
+ * Fetches `host`'s favicon through the online adapter within the concurrency limit.
+ * Returns `null` when the online fallback was disabled or the result became stale
+ * before waiting for a slot, after getting one, or after the response arrives.
+ */
+export async function fetchRemoteLimited(
   host: string,
   options?: { minSize?: number },
+  startedAt?: string,
+  cacheHost: string = host,
 ): Promise<string | null> {
-  if (activeDownloads >= REMOTE_CONCURRENCY) {
-    await new Promise<void>((resume) => downloadQueue.push(resume));
-  }
-  activeDownloads += 1;
+  const expected = startedAt ?? generationOf(cacheHost);
+  const signal = remoteFetches.signal;
+  const allowed = () =>
+    onlineFallbackEnabled() && !signal.aborted && generationOf(cacheHost) === expected;
+  if (!allowed()) return null;
+  const granted = await acquireDownloadSlot(signal);
+  if (!granted) return null;
   try {
-    return await getPlatform().favicon.fetchRemoteFavicon(host, options);
+    // The setting or generation may have changed while this request was queued.
+    if (!allowed()) return null;
+    const url = await getPlatform().favicon.fetchRemoteFavicon(host, { ...options, signal });
+    return allowed() ? url : null;
   } finally {
-    activeDownloads -= 1;
-    downloadQueue.shift()?.();
+    releaseDownloadSlot();
   }
 }
 
@@ -222,15 +288,19 @@ async function fromBrowser(
 
 /** Tile style for an icon from the online services (`data:` URL kept as `url`). */
 async function fromNetwork(
-  host: string,
+  publicHost: string,
+  cacheHost: string,
+  startedAt: string,
   options?: { minSize?: number },
 ): Promise<{ visual: FaviconVisual; url: string } | null> {
-  const url = await fetchRemoteLimited(host, options).catch(() => null);
+  const url = await fetchRemoteLimited(publicHost, options, startedAt, cacheHost).catch(() => null);
   if (!url) return null;
   const visual = await loadImage(url)
     .then((img) => styleFor(url, img, img.naturalWidth, false))
     .catch(() => null);
-  return visual ? { visual, url } : null;
+  if (!visual) return null;
+  if (!onlineFallbackEnabled() || generationOf(cacheHost) !== startedAt) return null;
+  return { visual, url };
 }
 
 function getMissingSignature(): Promise<Uint8ClampedArray | null> {
@@ -321,32 +391,66 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
     (cached.hasFavicon || cached.onlineTried || !publicHost)
   ) {
     if (!cached.hasFavicon) return textTile;
-    return {
+    const cachedVisual: FaviconVisual = {
       color: cached.color,
       tone: cached.tone,
       fullBleed: cached.fullBleed ?? false,
       faviconUrl: cached.remoteFavicon ?? cached.localFavicon ?? faviconUrl,
     };
+    // Cached while online fetching was off: try once now that it is on, keeping the
+    // browser's icon if no sharper one exists, and remember the attempt either way.
+    if (!publicHost || cached.onlineTried || cached.remoteFavicon) return cachedVisual;
+    const existingUrl = cached.localFavicon ?? faviconUrl;
+    const existingWidth = existingUrl
+      ? await loadImage(existingUrl)
+          .then((img) => img.naturalWidth)
+          .catch(() => 0)
+      : 0;
+    const sharp = await fromNetwork(publicHost, host, startedAt, {
+      minSize: Math.ceil((existingWidth || FAVICON_SIZE) * HIRES_FACTOR),
+    });
+    const visual = sharp?.visual ?? cachedVisual;
+    if (generationOf(host) !== startedAt || !onlineFallbackEnabled()) return visual;
+    storedVisuals.invalidate(cacheKey);
+    await kv
+      .set<CachedVisual>(cacheKey, {
+        v: CACHE_SCHEMA_VERSION,
+        color: visual.color,
+        tone: visual.tone,
+        hasFavicon: visual.faviconUrl !== null,
+        fullBleed: visual.fullBleed,
+        remoteFavicon: sharp?.url,
+        localFavicon: cached.localFavicon,
+        onlineTried: true,
+      })
+      .catch(() => undefined);
+    return visual;
   }
 
   let found: { visual: FaviconVisual; remoteFavicon?: string; localFavicon?: string } | null = null;
   const local = faviconUrl ? await fromBrowser(faviconUrl) : null;
   if (local) {
-    // The browser's favicon is at most 32 px: swap in a sharper online version when one exists.
+    // The browser's favicon is at most 32 px: show it right away while a sharper online
+    // version is requested, and swap only when that larger icon arrives.
+    if (publicHost && generationOf(host) === startedAt) {
+      provisional.set(host, { ...local.visual, provisional: true });
+      faviconRevision.getState().bump(host);
+    }
     const minSize = Math.ceil(local.size * HIRES_FACTOR);
-    const sharp = publicHost ? await fromNetwork(publicHost, { minSize }) : null;
+    const sharp = publicHost ? await fromNetwork(publicHost, host, startedAt, { minSize }) : null;
     found = sharp
       ? { visual: sharp.visual, remoteFavicon: sharp.url }
       : { visual: local.visual, localFavicon: local.localFavicon };
   } else if (publicHost) {
     // The browser has no icon for this site (e.g. never visited in this profile): ask online once.
-    const remote = await fromNetwork(publicHost);
+    const remote = await fromNetwork(publicHost, host, startedAt);
     if (remote) found = { visual: remote.visual, remoteFavicon: remote.url };
   }
   const visual = found?.visual ?? textTile;
   const { remoteFavicon, localFavicon } = found ?? {};
 
   if (generationOf(host) !== startedAt) return visual;
+  if (!onlineFallbackEnabled() && publicHost !== null) return visual;
   storedVisuals.invalidate(cacheKey);
   await kv
     .set<CachedVisual>(cacheKey, {
@@ -364,7 +468,7 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
 }
 
 function resolveFaviconVisual(pageUrl: string): Promise<FaviconVisual> {
-  const host = getHostKey(pageUrl);
+  const host = getFaviconHostKey(pageUrl);
   const known = memory.get(host);
   if (known) return Promise.resolve(known);
   let promise = pending.get(host);
@@ -372,7 +476,10 @@ function resolveFaviconVisual(pageUrl: string): Promise<FaviconVisual> {
     const startedAt = generationOf(host);
     const analysis: Promise<FaviconVisual> = analyze(pageUrl, host)
       .then((visual) => {
-        if (generationOf(host) === startedAt) memory.set(host, visual);
+        if (generationOf(host) === startedAt) {
+          memory.set(host, visual);
+          provisional.delete(host);
+        }
         return visual;
       })
       .finally(() => {
@@ -384,36 +491,45 @@ function resolveFaviconVisual(pageUrl: string): Promise<FaviconVisual> {
   return promise;
 }
 
-/** Returns the cached visual synchronously when known, otherwise `null` until resolved. */
-export function useFaviconVisual(pageUrl: string): FaviconVisual | null {
-  const host = getHostKey(pageUrl);
+/**
+ * Returns the cached visual synchronously when known, otherwise `null` until resolved.
+ * With `enabled` false no lookup starts (though an existing in-memory hit is still returned
+ * so warm remounts do not flash a placeholder while waiting for custom-icon lookup).
+ */
+export function useFaviconVisual(pageUrl: string, enabled = true): FaviconVisual | null {
+  const host = getFaviconHostKey(pageUrl);
   const revision = faviconRevision((s) => `${s.all}:${s.byHost[host] ?? 0}`);
-  const [visual, setVisual] = useState<FaviconVisual | null>(() => memory.get(host) ?? null);
+  const [visual, setVisual] = useState<FaviconVisual | null>(
+    () => memory.get(host) ?? provisional.get(host) ?? null,
+  );
 
   useEffect(() => {
+    if (!enabled) return;
     let alive = true;
     const known = memory.get(host);
     if (known) {
       setVisual(known);
       return;
     }
-    setVisual(null);
+    setVisual(provisional.get(host) ?? null);
+    const startedAt = generationOf(host);
     void resolveFaviconVisual(pageUrl).then((next) => {
-      if (alive) setVisual(next);
+      if (alive && generationOf(host) === startedAt) setVisual(next);
     });
     return () => {
       alive = false;
     };
     // `revision` re-runs the lookup after `refreshFaviconVisual`.
-  }, [host, pageUrl, revision]);
+  }, [host, pageUrl, revision, enabled]);
 
-  return visual;
+  return enabled ? visual : (memory.get(host) ?? null);
 }
 
 /** Drops this page's in-memory results and its snapshot of the stored cache. */
 function dropMemory(): void {
   generation += 1;
   memory.clear();
+  provisional.clear();
   pending.clear();
   missingSignature = null;
   storedVisuals.reset();
@@ -431,20 +547,27 @@ export async function clearFaviconCache(): Promise<void> {
   await getKeyValueStore().deleteByPrefix(KV_KEYS.faviconPrefix);
 }
 
-/** Forgets this page's in-memory result for one host and re-resolves its tiles. */
-export function forgetFaviconHost(host: string): void {
+/** Drops this host's in-memory result, in-flight request, and snapshot of its stored cache. */
+function invalidateFaviconHost(host: string): void {
   hostGenerations.set(host, (hostGenerations.get(host) ?? 0) + 1);
   memory.delete(host);
+  provisional.delete(host);
   pending.delete(host);
   storedVisuals.invalidate(`${KV_KEYS.faviconPrefix}${host}`);
+}
+
+/** Forgets this page's in-memory result for one host and re-resolves its tiles. */
+export function forgetFaviconHost(host: string): void {
+  invalidateFaviconHost(host);
   faviconRevision.getState().bump(host);
 }
 
 /** Forgets the cached color/favicon of one host so it is analyzed again ("Refresh favicon"). */
 export async function refreshFaviconVisual(pageUrl: string): Promise<void> {
-  const host = getHostKey(pageUrl);
-  memory.delete(host);
-  pending.delete(host);
+  const host = getFaviconHostKey(pageUrl);
+  // Invalidate before awaiting cleanup so a stale in-flight analysis cannot write its
+  // result back to memory or IndexedDB while the cached entry is being deleted.
+  invalidateFaviconHost(host);
   await getKeyValueStore()
     .delete(`${KV_KEYS.faviconPrefix}${host}`)
     .catch(() => undefined);

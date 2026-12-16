@@ -88,7 +88,7 @@ export function IconDialog({ id, onClose }: { id: string; onClose: () => void })
         </div>
         <div className="flex min-w-0 flex-col items-start gap-2">
           <p className="text-muted-foreground">
-            {t(custom ? "icon.usingCustom" : "icon.usingFavicon")}
+            {t(custom.status === "present" ? "icon.usingCustom" : "icon.usingFavicon")}
           </p>
           <Button type="button" variant="outline" onClick={() => fileRef.current?.click()}>
             <ImageUp data-icon="inline-start" aria-hidden />
@@ -108,7 +108,7 @@ export function IconDialog({ id, onClose }: { id: string; onClose: () => void })
             }}
           >
             <RotateCcw data-icon="inline-start" aria-hidden />
-            {t(custom ? "icon.reset" : "icon.refresh")}
+            {t(custom.status === "present" ? "icon.reset" : "icon.refresh")}
           </Button>
           {error && (
             <p className="text-destructive text-sm" role="alert">

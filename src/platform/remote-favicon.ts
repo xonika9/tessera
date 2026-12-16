@@ -43,31 +43,60 @@ async function imageWidth(blob: Blob, type: string): Promise<number> {
   }
 }
 
+/** Normalized `image/*` MIME type from the response headers, or `null` when unusable. */
+function responseImageType(response: Response): string | null {
+  const header = response.headers.get("content-type");
+  if (!header) return null;
+  const type = (header.split(";", 1)[0] ?? "").trim().toLowerCase();
+  return /^image\/[a-z0-9.+-]+$/.test(type) ? type : null;
+}
+
+/** Rejects malformed or out-of-range `Content-Length` before the body is read. */
+function contentLengthAllowed(response: Response): boolean {
+  const header = response.headers.get("content-length");
+  if (header === null) return true;
+  const value = header.trim();
+  if (!/^\d+$/.test(value)) return false;
+  const length = Number(value);
+  return Number.isSafeInteger(length) && length >= MIN_BYTES && length <= MAX_BYTES;
+}
+
 /**
  * Fetches `host`'s favicon from the first source that has one; never sends private hosts.
  * With `minSize`, asks only Google for a large icon and returns it only when it really
  * is at least `minSize` px, so a sharp version can replace the browser's small favicon.
+ * Aborting `signal` stops the active request and never tries the remaining sources.
  */
 export async function fetchRemoteFavicon(
   host: string,
-  options: { minSize?: number } = {},
+  options: { minSize?: number; signal?: AbortSignal } = {},
 ): Promise<string | null> {
+  const { minSize, signal } = options;
+  if (signal?.aborted) return null;
   if (getPublicHost(`https://${host}/`) !== host) return null;
-  const { minSize } = options;
   for (const source of minSize ? [googleSource] : REMOTE_FAVICON_SOURCES) {
+    if (signal?.aborted) return null;
     try {
+      const timeout = AbortSignal.timeout(TIMEOUT_MS);
       const response = await fetch(source(host), {
         credentials: "omit",
         referrerPolicy: "no-referrer",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
+      if (signal?.aborted) return null;
       if (!response.ok) continue;
+      const type = responseImageType(response);
+      if (!type || !contentLengthAllowed(response)) continue;
       const blob = await response.blob();
-      const type = response.headers.get("content-type") ?? blob.type;
-      if (!type.startsWith("image/") || blob.size < MIN_BYTES || blob.size > MAX_BYTES) continue;
-      if (minSize && (await imageWidth(blob, type)) < minSize) continue;
-      return await blobToDataUrl(blob.type ? blob : new Blob([blob], { type }));
+      if (signal?.aborted) return null;
+      if (blob.size < MIN_BYTES || blob.size > MAX_BYTES) continue;
+      const width = await imageWidth(blob, type);
+      if (signal?.aborted) return null;
+      if (!(width > 0)) continue;
+      if (minSize && width < minSize) continue;
+      return await blobToDataUrl(blob.type === type ? blob : new Blob([blob], { type }));
     } catch {
+      if (signal?.aborted) return null;
       // Offline, timeout, or blocked: try the next source.
     }
   }

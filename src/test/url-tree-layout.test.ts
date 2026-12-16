@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { createMockPlatform } from "#app/platform/mock";
+import { fetchRemoteFavicon } from "#app/platform/remote-favicon";
 import type { BookmarkNode } from "#app/platform/types";
 import { gridMaxWidth, tileMetrics } from "#app/shared/layout";
 import {
@@ -10,7 +11,7 @@ import {
   pathToFolder,
   sanitizePath,
 } from "#app/shared/tree";
-import { getDomainStem, getHostKey, getPublicHost } from "#app/shared/url";
+import { getDomainStem, getFaviconHostKey, getHostKey, getPublicHost } from "#app/shared/url";
 
 describe("url helpers", () => {
   it.each([
@@ -26,7 +27,38 @@ describe("url helpers", () => {
 
   it("keys hosts without www and falls back to scheme", () => {
     expect(getHostKey("https://www.example.org/a")).toBe("example.org");
+    expect(getHostKey("http://localhost:5173/a")).toBe("localhost");
     expect(getHostKey("file:///Users/me/notes.html")).toBe("file");
+  });
+
+  it("gives local services on different ports distinct favicon keys", () => {
+    const a = getFaviconHostKey("http://localhost:3000/");
+    const b = getFaviconHostKey("http://localhost:5173/");
+    expect(a).toBe("localhost:3000");
+    expect(b).toBe("localhost:5173");
+    expect(a).not.toBe(b);
+    expect(getFaviconHostKey("http://127.0.0.1:3000/secret?q=1")).toBe("127.0.0.1:3000");
+    expect(getFaviconHostKey("http://[::1]:3000/")).toBe("[::1]:3000");
+    expect(getFaviconHostKey("http://printer.local:8080/status")).toBe("printer.local:8080");
+  });
+
+  it("ignores default ports in favicon keys", () => {
+    expect(getFaviconHostKey("http://localhost:80/")).toBe(getFaviconHostKey("http://localhost/"));
+    expect(getFaviconHostKey("https://localhost:443/")).toBe(
+      getFaviconHostKey("https://localhost/"),
+    );
+    expect(getFaviconHostKey("http://localhost:80/")).toBe("localhost");
+    expect(getFaviconHostKey("https://localhost:443/")).toBe("localhost");
+  });
+
+  it("keeps public-host favicon keys unchanged and never stores paths", () => {
+    expect(getFaviconHostKey("https://www.example.org/a/b?c=1")).toBe("example.org");
+    expect(getFaviconHostKey("https://example.org:8443/deep/path")).toBe("example.org");
+    expect(getFaviconHostKey("https://www.example.org/a")).toBe(
+      getHostKey("https://www.example.org/a"),
+    );
+    expect(getFaviconHostKey("file:///Users/me/notes.html")).toBe("file");
+    expect(getFaviconHostKey("chrome://extensions")).toBe("extensions");
   });
 });
 
@@ -35,6 +67,10 @@ describe("getPublicHost", () => {
     ["https://www.github.com/foo", "www.github.com"],
     ["http://news.bbc.co.uk/", "news.bbc.co.uk"],
     ["https://x.com", "x.com"],
+    ["https://example.com", "example.com"],
+    ["https://www.example.org/foo", "www.example.org"],
+    ["https://mytest.com", "mytest.com"],
+    ["https://test.example.com", "test.example.com"],
   ])("allows public host %s", (url, host) => {
     expect(getPublicHost(url)).toBe(host);
   });
@@ -56,8 +92,48 @@ describe("getPublicHost", () => {
     "about:blank",
     "https://user:secret@example.com",
     "not a url",
+    "https://hidden.onion",
+    "https://sub.hidden.i2p/",
+    "http://sharp.test",
+    "https://nested.sub.small.test/",
+    "https://site.invalid",
+    "https://www.example",
+    "https://sub.example/",
   ])("never exposes %s", (url) => {
     expect(getPublicHost(url)).toBeNull();
+  });
+
+  it.each([
+    "https://SHARP.TEST/",
+    "https://Hidden.Onion/",
+    "https://wiki.invalid./",
+    "https://a.b.example.test./",
+    "https://www.example./",
+  ])("blocks reserved host %s case-insensitively and despite a trailing dot", (url) => {
+    expect(getPublicHost(url)).toBeNull();
+  });
+});
+
+describe("remote favicon adapter", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    "hidden.onion",
+    "sub.hidden.i2p",
+    "sharp.test",
+    "nested.sub.small.test",
+    "site.invalid",
+    "sub.example",
+    "SHARP.TEST",
+    "wiki.invalid.",
+  ])("makes zero fetch calls for reserved host %s", async (host) => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await fetchRemoteFavicon(host, { minSize: 128 });
+    expect(result).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

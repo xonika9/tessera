@@ -1282,9 +1282,13 @@ test("toolbar popup bookmarks the active tab into the chosen folder and opens se
   expect(saved.popupFolder).toBe("2");
   expect(saved.maxColumns).toBe(5);
 
-  // Settings open in their own window (the real chrome.windows path), only once.
+  // Settings open in their own window (the real chrome.windows path), only once even when
+  // two requests are fired in the same task before the first lookup can finish.
   const opened = context.waitForEvent("page");
-  await popup.getByRole("button", { name: "Settings" }).click();
+  await popup.getByRole("button", { name: "Settings" }).evaluate((button) => {
+    (button as HTMLButtonElement).click();
+    (button as HTMLButtonElement).click();
+  });
   const settingsWindow = await opened;
   await settingsWindow.waitForURL(/settings\.html/);
   await expect(settingsWindow.getByTestId("settings")).toBeVisible();

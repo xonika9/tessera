@@ -108,6 +108,9 @@ const en = {
   "toast.edited": "Edited: {title}",
   "toast.copied": (p: Params) => `Copied ${p.count} ${enPlural(Number(p.count), "link", "links")}`,
   "toast.copyFailed": "Couldn't copy to the clipboard",
+  "toast.openFailed": "Couldn't open the link",
+  "toast.openManyFailed": (p: Params) =>
+    `Couldn't open ${p.count} ${enPlural(Number(p.count), "link", "links")}`,
   "icon.title": "Icon for “{title}”",
   "icon.usingCustom": "Using a custom image.",
   "icon.usingFavicon": "Using the site's favicon.",
@@ -406,6 +409,9 @@ const ru: Record<MessageKey, Message> = {
   "toast.copied": (p) =>
     `Скопировано: ${p.count} ${ruPlural(Number(p.count), "ссылка", "ссылки", "ссылок")}`,
   "toast.copyFailed": "Не удалось скопировать в буфер обмена",
+  "toast.openFailed": "Не удалось открыть ссылку",
+  "toast.openManyFailed": (p) =>
+    `Не удалось открыть ${p.count} ${ruPlural(Number(p.count), "ссылку", "ссылки", "ссылок")}`,
   "icon.title": "Иконка для «{title}»",
   "icon.usingCustom": "Используется своя картинка.",
   "icon.usingFavicon": "Используется фавиконка сайта.",

@@ -18,7 +18,7 @@ import { dismissToast, showToast } from "#app/newtab/state/toast-store";
 import { useUiStore } from "#app/newtab/state/ui-store";
 import { popUndo, pushUndo, rebindUndoIds } from "#app/newtab/state/undo-stack";
 import { getPlatform } from "#app/platform/index";
-import type { BookmarkNode, BookmarksAdapter } from "#app/platform/types";
+import type { BookmarkNode, BookmarksAdapter, OpenPlacement } from "#app/platform/types";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
 import { indexTree, type NodeIndex, topLevelIds } from "#app/shared/tree";
 import { folderHash } from "#app/shared/url";
@@ -49,8 +49,39 @@ export function collectUrls(ids: string[]): string[] {
   return urls;
 }
 
-export function openUrls(urls: string[], target: "tab" | "window" | "incognito") {
-  void getPlatform().tabs.openMany(urls, target);
+const OPEN_FAILURE_TOAST_MS = 5000;
+
+/** Opens one link and shows a localized notice if the browser refuses it. */
+export async function openUrl(url: string, placement: OpenPlacement = "current"): Promise<void> {
+  try {
+    await getPlatform().tabs.open(url, placement);
+  } catch (failure) {
+    console.warn("[tessera] couldn't open link:", failure);
+    showToast({ message: getT()("toast.openFailed"), durationMs: OPEN_FAILURE_TOAST_MS });
+  }
+}
+
+export async function openUrls(
+  urls: string[],
+  target: "tab" | "window" | "incognito",
+): Promise<void> {
+  if (urls.length === 0) return;
+  const t = getT();
+  try {
+    const failed = await getPlatform().tabs.openMany(urls, target);
+    if (failed > 0) {
+      showToast({
+        message: t("toast.openManyFailed", { count: failed }),
+        durationMs: OPEN_FAILURE_TOAST_MS,
+      });
+    }
+  } catch (failure) {
+    console.warn("[tessera] couldn't open links:", failure);
+    showToast({
+      message: t("toast.openManyFailed", { count: urls.length }),
+      durationMs: OPEN_FAILURE_TOAST_MS,
+    });
+  }
 }
 
 /** Like `openUrls`, but asks first when a lot of pages would open at once. */
@@ -59,7 +90,7 @@ export function openUrlsConfirmed(urls: string[], target: "tab" | "window" | "in
     useUiStore.getState().openDialog({ kind: "open-many", urls, target });
     return;
   }
-  openUrls(urls, target);
+  void openUrls(urls, target);
 }
 
 /** Records an undoable bookmark edit and offers Undo in a toast. */
@@ -169,7 +200,7 @@ export function folderPageUrl(folderId: string): string {
 }
 
 export function openBookmarkManager() {
-  void getPlatform().tabs.open("chrome://bookmarks/");
+  void openUrl("chrome://bookmarks/");
 }
 
 /** Copy also puts the links on the system clipboard (one per line) so they can be pasted anywhere. */

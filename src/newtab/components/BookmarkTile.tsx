@@ -33,15 +33,15 @@ export function BookmarkIcon({
   node: BookmarkNode & { url: string };
   iconSize: number;
 }) {
-  const visual = useFaviconVisual(node.url);
   const custom = useCustomIcon(node.id);
+  const visual = useFaviconVisual(node.url, custom.status === "absent");
   const tileStyle = useConfigStore((s) => s.config.icons.tileStyle);
   const stem = getDomainStem(node.url);
 
-  if (custom) {
+  if (custom.status === "present") {
     return (
       <span className="tile-icon tile-icon--custom" data-state="ready" aria-hidden>
-        <img className="custom-icon-img" src={custom} alt="" draggable={false} />
+        <img className="custom-icon-img" src={custom.url} alt="" draggable={false} />
       </span>
     );
   }
@@ -54,7 +54,7 @@ export function BookmarkIcon({
     <span
       className="tile-icon"
       style={style}
-      data-state={visual ? "ready" : "loading"}
+      data-state={visual && !visual.provisional ? "ready" : "loading"}
       data-tone={visual?.faviconUrl ? visual.tone : undefined}
       data-layout={layout}
       aria-hidden

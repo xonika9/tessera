@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { useStoredBlobUrl } from "#app/newtab/use-stored-blob-url";
+import { type StoredBlobState, useStoredBlobUrl } from "#app/newtab/use-stored-blob-url";
 import { broadcast } from "#app/shared/broadcast";
 import { createPrefixSnapshot, getKeyValueStore, KV_KEYS } from "#app/shared/kv";
 
@@ -92,8 +92,11 @@ export async function deleteCustomIcon(id: string): Promise<void> {
   broadcast({ type: "custom-icon-changed", id });
 }
 
-/** Object URL of the custom icon for a bookmark, or `null` when it uses its favicon. */
-export function useCustomIcon(id: string): string | null {
+/**
+ * Custom icon state for a bookmark: `pending` while looked up, `present` with its object
+ * URL, or `absent` (also used when the lookup fails, so tiles fall back to the favicon).
+ */
+export function useCustomIcon(id: string): StoredBlobState {
   const version = useIconVersions((s) => `${s.epoch}:${s.versions[id] ?? 0}`);
   return useStoredBlobUrl(() => storedIcons.get(`${KV_KEYS.iconPrefix}${id}`), `${id}:${version}`);
 }

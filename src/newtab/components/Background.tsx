@@ -14,10 +14,11 @@ export function reloadWallpaper() {
 function useWallpaperUrl(enabled: boolean, fileName: string | null): string | null {
   const revision = useWallpaperRevision((s) => s.revision);
   // `fileName`/`revision` change whenever a new wallpaper is uploaded or restored.
-  return useStoredBlobUrl(
+  const wallpaper = useStoredBlobUrl(
     () => getKeyValueStore().get<Blob>(KV_KEYS.wallpaper),
     enabled ? `${fileName}:${revision}` : null,
   );
+  return wallpaper.status === "present" ? wallpaper.url : null;
 }
 
 export function Background() {

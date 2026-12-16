@@ -32,13 +32,13 @@ function miniBackground(visual: FaviconVisual | null, layout: FaviconLayout | un
 }
 
 function MiniBookmark({ id, url }: { id: string; url: string }) {
-  const visual = useFaviconVisual(url);
   const custom = useCustomIcon(id);
+  const visual = useFaviconVisual(url, custom.status === "absent");
   const miniStyle = useConfigStore((s) => s.config.icons.miniStyle);
-  if (custom) {
+  if (custom.status === "present") {
     return (
       <span className="mini-cell mini-custom">
-        <img className="custom-icon-img" src={custom} alt="" draggable={false} />
+        <img className="custom-icon-img" src={custom.url} alt="" draggable={false} />
       </span>
     );
   }
@@ -47,7 +47,7 @@ function MiniBookmark({ id, url }: { id: string; url: string }) {
   return (
     <span
       className="mini-cell mini-bookmark"
-      data-state={visual ? "ready" : "loading"}
+      data-state={visual && !visual.provisional ? "ready" : "loading"}
       data-tone={visual?.faviconUrl ? visual.tone : undefined}
       data-layout={layout}
       style={{ backgroundColor: background }}

@@ -20,7 +20,7 @@ export function OpenManyDialog({
       initialFocus="cancel"
       onSubmit={() => {
         onClose();
-        openUrls(urls, target);
+        void openUrls(urls, target);
       }}
       onClose={onClose}
       testId="open-many-dialog"

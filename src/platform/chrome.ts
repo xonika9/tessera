@@ -2,6 +2,7 @@ import { isMockDocumentUrl } from "#app/platform/mode";
 import { fetchRemoteFavicon } from "#app/platform/remote-favicon";
 import { type BookmarkNode, type PlatformAdapters, SETTINGS_WINDOW } from "#app/platform/types";
 import { broadcast } from "#app/shared/broadcast";
+import type { SettingsSection } from "#app/shared/settings-sections";
 
 function mapChromeNode(node: chrome.bookmarks.BookmarkTreeNode): BookmarkNode {
   return {
@@ -14,7 +15,95 @@ function mapChromeNode(node: chrome.bookmarks.BookmarkTreeNode): BookmarkNode {
   };
 }
 
+function isBookmarklet(url: string): boolean {
+  return /^\s*javascript:/i.test(url);
+}
+
 export function createChromePlatform(): PlatformAdapters {
+  // Calls made through this adapter while a settings window is being opened share one
+  // in-flight run and use the latest requested section. This is not a cross-page lock.
+  let settingsRun: Promise<void> | null = null;
+  let settingsRequested = 0;
+  let settingsApplied = 0;
+  let latestSettingsSection: SettingsSection | undefined;
+
+  const applyLatestSettingsSection = () => {
+    const section = latestSettingsSection;
+    const applied = settingsRequested;
+    if (section) broadcast({ type: "settings-section", section });
+    settingsApplied = applied;
+  };
+
+  const runOpenSettings = async () => {
+    const base = chrome.runtime.getURL("settings.html");
+    const baseUrl = new URL(base);
+    const isRealSettingsDocument = (documentUrl?: string) => {
+      if (!documentUrl || isMockDocumentUrl(documentUrl)) return false;
+      try {
+        const url = new URL(documentUrl);
+        return url.origin === baseUrl.origin && url.pathname === baseUrl.pathname;
+      } catch {
+        return false;
+      }
+    };
+    const findOpen = async () => {
+      const contexts = await chrome.runtime.getContexts({
+        contextTypes: [chrome.runtime.ContextType.TAB],
+      });
+      return contexts.find((context) => isRealSettingsDocument(context.documentUrl));
+    };
+    let createdWindowId: number | undefined;
+
+    const openNewWindow = async () => {
+      const section = latestSettingsSection;
+      const applied = settingsRequested;
+      const created = await chrome.windows.create({
+        url: section ? `${base}#${section}` : base,
+        type: "popup",
+        width: SETTINGS_WINDOW.width,
+        height: SETTINGS_WINDOW.height,
+        focused: true,
+      });
+      settingsApplied = applied;
+      createdWindowId = created?.id;
+      if (createdWindowId === undefined && settingsApplied < settingsRequested) {
+        applyLatestSettingsSection();
+      }
+    };
+
+    while (settingsApplied < settingsRequested) {
+      if (createdWindowId !== undefined) {
+        await chrome.windows.update(createdWindowId, { focused: true });
+        applyLatestSettingsSection();
+        continue;
+      }
+      const open = await findOpen();
+      if (open) {
+        try {
+          await chrome.windows.update(open.windowId, { focused: true });
+        } catch (error) {
+          let current: Awaited<ReturnType<typeof findOpen>>;
+          try {
+            current = await findOpen();
+          } catch {
+            throw error;
+          }
+          // Still the same window: the focus failure is not a vanished window.
+          if (current?.windowId === open.windowId) throw error;
+          if (!current) {
+            // The settings window closed between lookup and focus; create one below.
+            await openNewWindow();
+            continue;
+          }
+          await chrome.windows.update(current.windowId, { focused: true });
+        }
+        applyLatestSettingsSection();
+        continue;
+      }
+      await openNewWindow();
+    }
+  };
+
   return {
     isExtension: true,
     bookmarks: {
@@ -97,6 +186,7 @@ export function createChromePlatform(): PlatformAdapters {
     },
     tabs: {
       async open(url, placement = "current") {
+        if (isBookmarklet(url)) throw new Error("Bookmarklets are not supported");
         if (placement !== "current") {
           await chrome.tabs.create({ url, active: placement === "foreground" });
           return;
@@ -110,44 +200,50 @@ export function createChromePlatform(): PlatformAdapters {
         }
       },
       async openMany(urls, target) {
-        if (urls.length === 0) return;
+        if (urls.length === 0) return 0;
         if (target === "tab") {
-          for (const url of urls) await chrome.tabs.create({ url, active: false });
-          return;
+          let failed = 0;
+          for (const url of urls) {
+            if (isBookmarklet(url)) {
+              failed += 1;
+              continue;
+            }
+            try {
+              await chrome.tabs.create({ url, active: false });
+            } catch (failure) {
+              failed += 1;
+              console.warn("[tessera] couldn't open tab:", failure);
+            }
+          }
+          return failed;
         }
-        await chrome.windows.create({ url: urls, incognito: target === "incognito" });
+        // Never pass a bookmarklet to the browser, and never retry an incognito failure
+        // as a normal window.
+        if (urls.some(isBookmarklet)) return urls.length;
+        try {
+          await chrome.windows.create({ url: urls, incognito: target === "incognito" });
+          return 0;
+        } catch (failure) {
+          console.warn(`[tessera] couldn't open ${target} window:`, failure);
+          return urls.length;
+        }
       },
       async openExtensionPage(path) {
         await chrome.tabs.create({ url: chrome.runtime.getURL(path) });
       },
       async openSettings(section) {
-        const base = chrome.runtime.getURL("settings.html");
-        const baseUrl = new URL(base);
-        const isRealSettingsDocument = (documentUrl?: string) => {
-          if (!documentUrl || isMockDocumentUrl(documentUrl)) return false;
-          try {
-            const url = new URL(documentUrl);
-            return url.origin === baseUrl.origin && url.pathname === baseUrl.pathname;
-          } catch {
-            return false;
-          }
-        };
-        const contexts = await chrome.runtime.getContexts({
-          contextTypes: [chrome.runtime.ContextType.TAB],
-        });
-        const open = contexts.find((context) => isRealSettingsDocument(context.documentUrl));
-        if (open) {
-          await chrome.windows.update(open.windowId, { focused: true });
-          if (section) broadcast({ type: "settings-section", section });
-          return;
+        latestSettingsSection = section;
+        settingsRequested += 1;
+        if (!settingsRun) {
+          settingsRun = (async () => {
+            try {
+              await runOpenSettings();
+            } finally {
+              settingsRun = null;
+            }
+          })();
         }
-        await chrome.windows.create({
-          url: section ? `${base}#${section}` : base,
-          type: "popup",
-          width: SETTINGS_WINDOW.width,
-          height: SETTINGS_WINDOW.height,
-          focused: true,
-        });
+        return settingsRun;
       },
       async getActive() {
         const isOwnPopup = (tab: chrome.tabs.Tab) =>

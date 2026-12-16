@@ -222,8 +222,15 @@ declare global {
     __tesseraFailNext?: { getTree?: number; getActive?: number };
     /** Bookmarks created through the mock platform, inspected by Playwright tests. */
     __tesseraCreatedBookmarks?: { parentId?: string; title?: string; url?: string }[];
+    /** URLs the mock platform refuses to open, configured by Playwright tests. */
+    __tesseraRejectedUrls?: string[];
   }
 }
+
+const isBookmarklet = (url: string) => /^\s*javascript:/i.test(url);
+const isRejected = (url: string) =>
+  isBookmarklet(url) ||
+  (typeof window !== "undefined" && (window.__tesseraRejectedUrls?.includes(url) ?? false));
 
 function cloneTree(nodes: BookmarkNode[]): BookmarkNode[] {
   return structuredClone(nodes);
@@ -386,6 +393,7 @@ export function createMockPlatform(): PlatformAdapters {
         return mockFaviconDataUrl(pageUrl);
       },
       async fetchRemoteFavicon(host, options) {
+        if (options?.signal?.aborted) return null;
         window.__tesseraRemoteFaviconHosts ??= [];
         window.__tesseraRemoteFaviconHosts.push(host);
         const spec = MOCK_FAVICONS[host.replace(/^www\./, "")];
@@ -396,10 +404,25 @@ export function createMockPlatform(): PlatformAdapters {
     tabs: {
       // The mock never navigates away so dev sessions and tests keep their state.
       async open(url, placement = "current") {
+        if (isRejected(url)) throw new Error(`Mock platform refused to open ${url}`);
         logOpened(url, placement);
       },
       async openMany(urls, target) {
+        if (urls.length === 0) return 0;
+        if (target === "tab") {
+          let failed = 0;
+          for (const url of urls) {
+            if (isRejected(url)) {
+              failed += 1;
+              continue;
+            }
+            logOpened(url, target);
+          }
+          return failed;
+        }
+        if (urls.some(isRejected)) return urls.length;
         for (const url of urls) logOpened(url, target);
+        return 0;
       },
       async openExtensionPage(path) {
         logOpened(path, "extension");

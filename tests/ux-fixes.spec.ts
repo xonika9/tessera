@@ -261,6 +261,35 @@ test.describe("menus", () => {
     expect(await opened()).toHaveLength(20);
   });
 
+  test("a skipped link shows a localized toast while the other tabs still open", async () => {
+    // The mock platform refuses the middle link of the folder.
+    await page.evaluate(() => {
+      window.__tesseraRejectedUrls = ["https://alistapart.com"];
+    });
+    await tile("Reading list").click({ button: "right" });
+    await menu().getByRole("menuitem", { name: "Open all bookmarks (3)" }).click();
+
+    await expect(page.getByTestId("open-many-dialog")).toHaveCount(0);
+    await expect(toast()).toContainText("Couldn't open 1 link");
+    await expect(page.getByRole("status")).toContainText("Couldn't open 1 link");
+    expect(await opened()).toEqual([
+      { url: "https://www.smashingmagazine.com", target: "tab" },
+      { url: "https://lobste.rs", target: "tab" },
+    ]);
+
+    // Cancelling a large-group dialog opens nothing.
+    await page.evaluate(() => {
+      window.__tesseraRejectedUrls = [];
+    });
+    await tile("Development").click({ button: "right" });
+    await menu().getByRole("menuitem", { name: "Open all bookmarks (17)" }).click();
+    const confirm = page.getByTestId("open-many-dialog");
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirm).toHaveCount(0);
+    expect(await opened()).toHaveLength(2);
+  });
+
   test("Move to… filters folders, excludes invalid targets, and can be undone", async () => {
     const before = await tileTitles();
     await tile("Development").click({ button: "right" });

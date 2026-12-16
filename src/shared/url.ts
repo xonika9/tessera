@@ -22,6 +22,23 @@ export function getHostKey(rawUrl: string): string {
   }
 }
 
+/**
+ * Cache key for a page's favicon visual: the host key, plus the non-default port for
+ * local/private HTTP(S) hosts so services on different ports do not share an icon.
+ * Public hosts keep host-only keying (one online lookup per host); paths never enter it.
+ */
+export function getFaviconHostKey(rawUrl: string): string {
+  const host = getHostKey(rawUrl);
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return host;
+    if (getPublicHost(rawUrl) !== null) return host;
+    return url.port ? `${host}:${url.port}` : host;
+  } catch {
+    return host;
+  }
+}
+
 /** Readable name for a text tile: `github.com` → `github`, `news.bbc.co.uk` → `bbc`. */
 export function getDomainStem(rawUrl: string): string {
   const host = getHostKey(rawUrl);
@@ -78,13 +95,27 @@ const PRIVATE_SUFFIXES = [
   ".home",
   ".corp",
   ".home.arpa",
+  ".onion",
+  ".i2p",
+  ".test",
+  ".invalid",
+  ".example",
 ];
+
+/** True when `host` equals a private suffix or sits beneath it on a label boundary. */
+function hasPrivateSuffix(host: string): boolean {
+  return PRIVATE_SUFFIXES.some((suffix) => {
+    const bare = suffix.slice(1);
+    return host === bare || host.endsWith(suffix);
+  });
+}
 
 /**
  * Hostname of an `http(s)` URL that may be sent to a third-party favicon service,
  * or `null` for anything local or private: `localhost`, single-label hosts,
- * private-use suffixes (`*.local`, `*.internal`, …), IP literals (`127.*`,
- * `10.*`, `192.168.*`, `172.16–31.*`, IPv6, …), and non-web schemes
+ * private-use, special-use, and reserved suffixes (`*.local`, `*.internal`,
+ * `*.onion`, `*.i2p`, `*.test`, `*.invalid`, `*.example`, …), IP literals
+ * (`127.*`, `10.*`, `192.168.*`, `172.16–31.*`, IPv6, …), and non-web schemes
  * (`chrome://`, `file://`, `about:`).
  */
 export function getPublicHost(rawUrl: string): string | null {
@@ -100,7 +131,7 @@ export function getPublicHost(rawUrl: string): string | null {
   if (!host.includes(".")) return null;
   // Any IP literal (IPv4 or bracketed IPv6) stays local; public IPs rarely have favicons worth fetching.
   if (host.startsWith("[") || /^[\d.]+$/.test(host)) return null;
-  if (PRIVATE_SUFFIXES.some((suffix) => host.endsWith(suffix))) return null;
+  if (hasPrivateSuffix(host)) return null;
   return host;
 }
 
