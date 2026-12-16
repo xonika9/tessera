@@ -111,12 +111,23 @@ export function topLevelIds(index: NodeIndex, ids: readonly string[]): string[] 
   );
 }
 
+/** Display name for a folder: empty or whitespace-only titles get the localized fallback. */
+export function displayFolderTitle(title: string, untitledTitle: string): string {
+  return title.trim() ? title : untitledTitle;
+}
+
 /** Folder titles from the top-level folder down to the node's parent. */
-export function folderTrail(index: NodeIndex, node: BookmarkNode): string[] {
+export function folderTrail(
+  index: NodeIndex,
+  node: BookmarkNode,
+  untitledTitle?: string,
+): string[] {
   const trail: string[] = [];
   let parent = node.parentId === undefined ? undefined : index.get(node.parentId);
   while (parent && parent.parentId !== undefined) {
-    trail.unshift(parent.title);
+    trail.unshift(
+      untitledTitle === undefined ? parent.title : displayFolderTitle(parent.title, untitledTitle),
+    );
     parent = index.get(parent.parentId);
   }
   return trail;
@@ -129,12 +140,16 @@ export interface FolderOption {
 }
 
 /** Every folder in display order with its nesting depth (for folder pickers). */
-export function listFolders(tree: BookmarkNode[]): FolderOption[] {
+export function listFolders(tree: BookmarkNode[], untitledTitle: string): FolderOption[] {
   const out: FolderOption[] = [];
   const walk = (nodes: BookmarkNode[], depth: number) => {
     for (const node of nodes) {
       if (!isFolder(node)) continue;
-      out.push({ id: node.id, title: node.title, depth });
+      out.push({
+        id: node.id,
+        title: displayFolderTitle(node.title, untitledTitle),
+        depth,
+      });
       walk(node.children ?? [], depth + 1);
     }
   };

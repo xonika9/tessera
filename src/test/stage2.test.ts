@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { anchorFor, canMoveInto, planMoves } from "#app/newtab/dnd/plan";
 import { pasteClipboard } from "#app/newtab/state/clipboard";
 import { createMockPlatform } from "#app/platform/mock";
-import type { BookmarksAdapter } from "#app/platform/types";
+import type { BookmarkNode, BookmarksAdapter } from "#app/platform/types";
 import { searchBookmarks } from "#app/shared/search";
-import { indexTree, type NodeIndex } from "#app/shared/tree";
+import { folderTrail, indexTree, type NodeIndex } from "#app/shared/tree";
 import { normalizeUrl } from "#app/shared/url";
 
 async function setup() {
@@ -20,6 +20,91 @@ const byTitle = (index: NodeIndex, title: string) => {
 };
 const titles = (index: NodeIndex, id: string) =>
   (index.get(id)?.children ?? []).map((c) => c.title);
+
+/** Straightforward sort-and-slice search used as the ordering reference. */
+function referenceSearch(index: NodeIndex, rawQuery: string, limit = 50) {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) return [];
+  const tokens = query.split(/\s+/);
+  const rank = (node: BookmarkNode) => {
+    const title = node.title.toLowerCase();
+    if (title.startsWith(query)) return 0;
+    if (title.split(/[\s\-_./]+/).some((word) => word.startsWith(query))) return 1;
+    if (title.includes(query)) return 2;
+    return 3;
+  };
+  const matches: { node: BookmarkNode; score: number }[] = [];
+  for (const node of index.values()) {
+    if (node.parentId === undefined || !index.get(node.parentId)?.parentId) continue;
+    const haystack = `${node.title}\n${node.url ?? ""}`.toLowerCase();
+    if (tokens.every((token) => haystack.includes(token))) {
+      matches.push({ node, score: rank(node) });
+    }
+  }
+  matches.sort(
+    (a, b) =>
+      a.score - b.score ||
+      a.node.title.length - b.node.title.length ||
+      a.node.title.localeCompare(b.node.title),
+  );
+  return matches.slice(0, limit).map(({ node }) => ({
+    id: node.id,
+    trail: folderTrail(index, node),
+  }));
+}
+
+function parityFixture(prefix: string, titleSuffix = ""): BookmarkNode[] {
+  const link = (id: string, parentId: string, title: string, url: string): BookmarkNode => ({
+    id: `${prefix}${id}`,
+    parentId,
+    title,
+    url,
+  });
+  return [
+    {
+      id: `${prefix}0`,
+      title: "",
+      children: [
+        {
+          id: `${prefix}1`,
+          parentId: `${prefix}0`,
+          title: "Bookmarks Bar",
+          children: [
+            {
+              id: `${prefix}10`,
+              parentId: `${prefix}1`,
+              title: `Docs ${titleSuffix}`.trim(),
+              children: [
+                link("100", `${prefix}10`, "Docs", "https://docs.example/a"),
+                link("101", `${prefix}10`, "Docs", "https://mirror.example/docs"),
+                link("102", `${prefix}10`, "Docs", "https://docs.example/b"),
+                link("103", `${prefix}10`, "Dev Docs", "https://dev.example/"),
+                link("104", `${prefix}10`, "TurboDocs", "https://turbo.example/"),
+                link("105", `${prefix}10`, "Docs - Guide", "https://guide.example/"),
+                link("106", `${prefix}10`, "Документация", "https://docs.example/ru"),
+              ],
+            },
+            {
+              id: `${prefix}11`,
+              parentId: `${prefix}1`,
+              title: "Разное",
+              children: [
+                link("110", `${prefix}11`, "Docs", "https://docs.example/c"),
+                link("111", `${prefix}11`, "Café Docs", "https://cafe.example/"),
+              ],
+            },
+          ],
+        },
+        {
+          id: `${prefix}2`,
+          parentId: `${prefix}0`,
+          title: "Other Bookmarks",
+          children: [link("200", `${prefix}2`, "Docs", "https://other.example/docs")],
+        },
+      ],
+    },
+  ];
+}
 
 /** Applies planned moves and returns the resulting child titles. */
 async function applyMoves(
@@ -52,11 +137,176 @@ describe("search", () => {
     expect(searchBookmarks(index, "google maps").map((r) => r.node.title)).toEqual(["Maps"]);
   });
 
+  it("ranks all query words in the title above URL-only matches", () => {
+    const index = indexTree([
+      {
+        id: "0",
+        title: "",
+        children: [
+          {
+            id: "1",
+            parentId: "0",
+            title: "Bar",
+            children: [
+              { id: "10", parentId: "1", title: "Modern CSS", url: "https://example.com/1" },
+              {
+                id: "11",
+                parentId: "1",
+                title: "Docs",
+                url: "https://example.com/css/modern",
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    // Shorter URL-only title would win a tie on title length without the extra tier.
+    expect(searchBookmarks(index, "css modern").map((r) => r.node.title)).toEqual([
+      "Modern CSS",
+      "Docs",
+    ]);
+  });
+
+  it("ranks separated and Russian title words above URL-only matches", () => {
+    const index = indexTree([
+      {
+        id: "0",
+        title: "",
+        children: [
+          {
+            id: "1",
+            parentId: "0",
+            title: "Bar",
+            children: [
+              {
+                id: "10",
+                parentId: "1",
+                title: "Modern guide to CSS",
+                url: "https://example.com/1",
+              },
+              { id: "11", parentId: "1", title: "Docs", url: "https://example.com/css/modern" },
+              {
+                id: "12",
+                parentId: "1",
+                title: "Книги: быстрый поиск",
+                url: "https://example.com/1",
+              },
+              { id: "13", parentId: "1", title: "X", url: "https://example.com/поиск/книги" },
+            ],
+          },
+        ],
+      },
+    ]);
+    expect(searchBookmarks(index, "css modern").map((r) => r.node.title)).toEqual([
+      "Modern guide to CSS",
+      "Docs",
+    ]);
+    expect(searchBookmarks(index, "книги поиск").map((r) => r.node.title)).toEqual([
+      "Книги: быстрый поиск",
+      "X",
+    ]);
+  });
+
+  it("keeps exact-phrase hits above all-words title hits and preserves single-word ranking", () => {
+    const index = indexTree([
+      {
+        id: "0",
+        title: "",
+        children: [
+          {
+            id: "1",
+            parentId: "0",
+            title: "Bar",
+            children: [
+              { id: "10", parentId: "1", title: "Modern CSS", url: "https://example.com/1" },
+              { id: "11", parentId: "1", title: "CSS Modern", url: "https://example.com/2" },
+              {
+                id: "12",
+                parentId: "1",
+                title: "Old CSS Modern guide",
+                url: "https://example.com/3",
+              },
+              { id: "13", parentId: "1", title: "Docs", url: "https://example.com/css/modern" },
+            ],
+          },
+        ],
+      },
+    ]);
+    expect(searchBookmarks(index, "css modern").map((r) => r.node.title)).toEqual([
+      "CSS Modern",
+      "Old CSS Modern guide",
+      "Modern CSS",
+      "Docs",
+    ]);
+    expect(searchBookmarks(index, "css").map((r) => r.node.title)).toEqual([
+      "CSS Modern",
+      "Modern CSS",
+      "Old CSS Modern guide",
+      "Docs",
+    ]);
+  });
+
+  it("keeps title-length then alphabetical tie-breaking within a tier", () => {
+    const index = indexTree([
+      {
+        id: "0",
+        title: "",
+        children: [
+          {
+            id: "1",
+            parentId: "0",
+            title: "Bar",
+            children: [
+              { id: "10", parentId: "1", title: "Modern CSS Again", url: "https://example.com/1" },
+              { id: "11", parentId: "1", title: "Modern CSS", url: "https://example.com/2" },
+              { id: "12", parentId: "1", title: "Zeta", url: "https://example.com/css/modern" },
+              { id: "13", parentId: "1", title: "Kilo", url: "https://example.com/css/modern" },
+            ],
+          },
+        ],
+      },
+    ]);
+    expect(searchBookmarks(index, "css modern").map((r) => r.node.title)).toEqual([
+      "Modern CSS",
+      "Modern CSS Again",
+      "Kilo",
+      "Zeta",
+    ]);
+  });
+
   it("ignores blank queries, top-level folders, and respects the limit", async () => {
     const index = await (await setup()).snapshot();
     expect(searchBookmarks(index, "   ")).toEqual([]);
     expect(searchBookmarks(index, "bookmarks bar")).toEqual([]);
     expect(searchBookmarks(index, "e", 5)).toHaveLength(5);
+  });
+
+  it("keeps exact reference ids, order, and trails across duplicates, limits, and index replacement", () => {
+    const index = indexTree(parityFixture("a"));
+    const queries = ["docs", "dev docs", "докум", "café"];
+    const limits = [undefined, 0, 1, 2, 3, 5, 20, 300, -1, 2.9];
+    for (const query of queries) {
+      for (const limit of limits) {
+        const actual = searchBookmarks(index, query, limit).map(({ node, trail }) => ({
+          id: node.id,
+          trail,
+        }));
+        expect(actual).toEqual(referenceSearch(index, query, limit === undefined ? 50 : limit));
+      }
+    }
+
+    // Replacing the index (new tree, reused ids) must not reuse old normalized strings.
+    const replaced = indexTree(parityFixture("b", "Renamed"));
+    const replacedNode = replaced.get("b100");
+    if (!replacedNode) throw new Error("missing b100");
+    replacedNode.title = "Fresh Docs";
+    for (const query of ["docs", "renamed", "fresh", "докум"]) {
+      const actual = searchBookmarks(replaced, query, 4).map(({ node, trail }) => ({
+        id: node.id,
+        trail,
+      }));
+      expect(actual).toEqual(referenceSearch(replaced, query, 4));
+    }
   });
 });
 

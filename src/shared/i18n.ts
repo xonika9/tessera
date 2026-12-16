@@ -75,6 +75,7 @@ const en = {
   "folder.addTitle": "Add folder",
   "folder.renameTitle": "Rename folder",
   "folder.defaultName": "New folder",
+  "folder.untitled": "Untitled folder",
   "folder.nameRequired": "Enter a folder name",
   "delete.titleOne": "Delete “{title}”?",
   "delete.titleMany": (p: Params) => `Delete ${p.count} items?`,
@@ -366,6 +367,7 @@ const ru: Record<MessageKey, Message> = {
   "folder.addTitle": "Новая папка",
   "folder.renameTitle": "Переименовать папку",
   "folder.defaultName": "Новая папка",
+  "folder.untitled": "Папка без названия",
   "folder.nameRequired": "Введите название папки",
   "delete.titleOne": "Удалить «{title}»?",
   "delete.titleMany": (p) =>

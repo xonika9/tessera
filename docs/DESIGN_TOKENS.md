@@ -48,6 +48,7 @@ The page has two layers:
 - **Background:** `var(--theme-dock-background-color)` (default `rgba(34, 44, 63, 0.12)`), edge `var(--theme-dock-box-shadow)` (default subtle shadow `0 0 4px 4px rgba(0, 0, 0, 0.03)`, hairline `inset 0 1px 0 …` in flat themes), optional glass `var(--theme-dock-backdrop-filter)`.
 - **Compact dock:** when the viewport is shorter than `800px` the dock icons shrink to `64px` (never larger than the grid's icon size) and the dock padding tightens to `4px 25px 2px`; icons stay centered on the grid's columns (grid-width tracks, or a wider gap in a centered row).
 - **Behavior:** centered horizontal row of tiles from configured dock folder, spaced by the grid's `columnGap` so dock and grid share one rhythm; double-click on dock opens folder.
+- **Toast placement:** fixed `16px` above the dock's measured height (`--dock-height`, updated on resize); with the dock hidden it sits `16px` from the viewport bottom. Hover and keyboard focus pause its auto-dismiss independently.
 
 ## Built-in Themes
 

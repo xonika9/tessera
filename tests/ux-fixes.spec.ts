@@ -152,6 +152,98 @@ test.describe("partial move failure", () => {
   });
 });
 
+test.describe("toast placement and dismissal", () => {
+  const copyToast = async () => {
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: async () => {} },
+      });
+    });
+    await tile("Reading list").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Copy" }).click();
+    await expect(toast()).toContainText("Copied 3 links");
+  };
+
+  const boxOf = async (locator: ReturnType<typeof toast>) => {
+    const box = await locator.boundingBox();
+    if (!box) throw new Error("element not visible");
+    return box;
+  };
+
+  test("hover and focus pause independently, whichever ends first", async () => {
+    const start = new Date("2026-01-01T00:00:00Z");
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(start);
+    const dismissButton = toast().getByRole("button", { name: "Dismiss" });
+
+    // hover + focus: leaving with the mouse keeps it paused while focus remains.
+    await copyToast();
+    await toast().hover();
+    await dismissButton.focus();
+    await page.mouse.move(2, 2);
+    await page.clock.fastForward(5000);
+    await expect(toast()).toBeVisible();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.clock.fastForward(1000);
+    await expect(toast()).toBeVisible();
+    await page.clock.fastForward(2000);
+    await expect(toast()).toHaveCount(0);
+
+    // focus + hover: blurring keeps it paused while the pointer remains on it.
+    await copyToast();
+    await dismissButton.focus();
+    await toast().hover();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.clock.fastForward(5000);
+    await expect(toast()).toBeVisible();
+    await page.mouse.move(2, 2);
+    await page.clock.fastForward(1000);
+    await expect(toast()).toBeVisible();
+    await page.clock.fastForward(2000);
+    await expect(toast()).toHaveCount(0);
+  });
+
+  test("toast stays above large dock icons", async () => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await setMockConfig(page, { icons: { size: "large" } });
+    await copyToast();
+    const dock = page.getByTestId("dock");
+    await expect(dock.locator(".tile-icon").first()).toHaveCSS("width", "96px");
+    const dockBox = await boxOf(dock);
+    const toastBox = await boxOf(toast());
+    const gap = dockBox.y - (toastBox.y + toastBox.height);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(24);
+  });
+
+  test("toast stays above a compact dock", async () => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await copyToast();
+    const dock = page.getByTestId("dock");
+    await expect(dock.locator(".tile-icon").first()).toHaveCSS("width", "64px");
+    const dockBox = await boxOf(dock);
+    const toastBox = await boxOf(toast());
+    const gap = dockBox.y - (toastBox.y + toastBox.height);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(24);
+  });
+
+  test("toast sits near the bottom edge when the dock is hidden", async () => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await setMockConfig(page, { dock: { enabled: false } });
+    await expect(page.getByTestId("dock")).toHaveCount(0);
+    await copyToast();
+    const toastBox = await boxOf(toast());
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("no viewport");
+    const gap = viewport.height - (toastBox.y + toastBox.height);
+    expect(gap).toBeGreaterThanOrEqual(8);
+    expect(gap).toBeLessThanOrEqual(24);
+  });
+});
+
 test.describe("copy and clipboard", () => {
   test("Copy writes the links to the system clipboard and says so", async () => {
     await page.evaluate(() => {

@@ -15,7 +15,7 @@ import { useConfigStore } from "#app/newtab/state/config-store";
 import type { BookmarkNode } from "#app/platform/types";
 import { LIGHT_TILE_COLOR, withOpacity } from "#app/shared/color";
 import { planFolderPreview } from "#app/shared/folder-preview";
-import { countBookmarks } from "#app/shared/tree";
+import { countBookmarks, displayFolderTitle } from "#app/shared/tree";
 import { getDomainStem } from "#app/shared/url";
 
 interface FolderTileProps {
@@ -100,7 +100,8 @@ export function FolderTile({ node, variant = "grid", tabIndex }: FolderTileProps
   const openFolder = useBookmarksStore((s) => s.openFolder);
   const interaction = useTileInteraction(node, () => folderPageUrl(node.id));
   const t = useT();
-  const label = t("tile.folderLabel", { title: node.title, count: countBookmarks(node) });
+  const displayTitle = displayFolderTitle(node.title, t("folder.untitled"));
+  const label = t("tile.folderLabel", { title: displayTitle, count: countBookmarks(node) });
 
   return (
     <button
@@ -108,7 +109,7 @@ export function FolderTile({ node, variant = "grid", tabIndex }: FolderTileProps
       tabIndex={tabIndex}
       aria-label={label}
       className={`tile tile--${variant} ${interaction.className}`}
-      title={node.title}
+      title={displayTitle}
       data-selected={interaction.selected || undefined}
       data-testid="bookmark-tile"
       data-kind="folder"
@@ -129,7 +130,7 @@ export function FolderTile({ node, variant = "grid", tabIndex }: FolderTileProps
           <Folder aria-hidden />
         </span>
       )}
-      <span className="tile-label">{node.title}</span>
+      <span className="tile-label">{displayTitle}</span>
     </button>
   );
 }

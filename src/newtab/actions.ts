@@ -19,11 +19,18 @@ import { useUiStore } from "#app/newtab/state/ui-store";
 import { popUndo, pushUndo, rebindUndoIds } from "#app/newtab/state/undo-stack";
 import { getPlatform } from "#app/platform/index";
 import type { BookmarkNode, BookmarksAdapter, OpenPlacement } from "#app/platform/types";
+import type { Translate } from "#app/shared/i18n";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
-import { indexTree, type NodeIndex, topLevelIds } from "#app/shared/tree";
+import { displayFolderTitle, indexTree, type NodeIndex, topLevelIds } from "#app/shared/tree";
 import { folderHash } from "#app/shared/url";
 
 const node = (id: string) => useBookmarksStore.getState().index.get(id);
+
+function displayNodeTitle(node: BookmarkNode | undefined, t: Translate): string {
+  if (!node) return "";
+  if (node.url === undefined) return displayFolderTitle(node.title, t("folder.untitled"));
+  return node.title || node.url;
+}
 
 /** Opening more pages than this at once asks for confirmation first. */
 export const OPEN_CONFIRM_THRESHOLD = 15;
@@ -168,7 +175,7 @@ async function recordMove(before: PositionItem[]) {
   const first = (after ?? useBookmarksStore.getState().index).get(moved[0]?.id ?? "");
   recordUndo(
     moved.length === 1
-      ? t("toast.movedOne", { title: first?.title || first?.url || "" })
+      ? t("toast.movedOne", { title: displayNodeTitle(first, t) })
       : t("toast.movedMany", { count: moved.length }),
     () => restorePositions(bookmarks, moved),
   );
@@ -288,7 +295,7 @@ export async function paste(parentId: string, afterId?: string) {
     const source = index.get(ids[0] ?? "");
     recordUndo(
       copies.size === 1
-        ? t("toast.pastedOne", { title: source?.title || source?.url || "" })
+        ? t("toast.pastedOne", { title: displayNodeTitle(source, t) })
         : t("toast.pastedMany", { count: copies.size }),
       () => removePastedCopies(bookmarks, copies),
     );
@@ -350,7 +357,7 @@ export async function deleteNodes(ids: string[]) {
       failed
         ? t("toast.deletedPartial", { count: deleted.length })
         : deleted.length === 1
-          ? t("toast.deletedOne", { title: first?.title || first?.url || "" })
+          ? t("toast.deletedOne", { title: displayNodeTitle(first, t) })
           : t("toast.deletedMany", { count: deleted.length }),
       async () => {
         const created = new Map<string, string>();

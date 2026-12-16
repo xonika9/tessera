@@ -17,7 +17,7 @@ import {
   startFaviconConfigSync,
 } from "#app/newtab/favicon/favicon-visual";
 import { useDocumentLanguage, useDocumentTitle } from "#app/newtab/i18n";
-import { resolveGlobalKey } from "#app/newtab/keyboard";
+import { resolveEditShortcut, resolveGlobalKey } from "#app/newtab/keyboard";
 import { beginMarquee } from "#app/newtab/marquee";
 import { openContextMenu } from "#app/newtab/menus";
 import {
@@ -76,6 +76,7 @@ function handleKeyDown(event: KeyboardEvent) {
   const selected = ui.selection.ids.filter((id) => visible.has(id));
   const focused = focusedTileId();
   const targets = selected.length > 0 ? selected : focused ? [focused] : [];
+  const shortcut = resolveEditShortcut(event);
 
   if (event.key === "Escape") {
     if (selected.length > 0) ui.clearSelection();
@@ -83,14 +84,17 @@ function handleKeyDown(event: KeyboardEvent) {
   } else if ((event.key === "Delete" || event.key === "Backspace") && targets.length > 0) {
     event.preventDefault();
     ui.openDialog({ kind: "delete", ids: targets });
-  } else if (mod && event.key.toLowerCase() === "a" && folderId) {
+  } else if (shortcut === "selectAll" && folderId) {
     event.preventDefault();
     ui.select((bookmarks.index.get(folderId)?.children ?? []).map((c) => c.id));
-  } else if (mod && event.key.toLowerCase() === "x" && targets.length > 0) {
+  } else if (shortcut === "cut" && targets.length > 0) {
+    event.preventDefault();
     cutOrCopy("cut", targets);
-  } else if (mod && event.key.toLowerCase() === "c" && targets.length > 0) {
+  } else if (shortcut === "copy" && targets.length > 0) {
+    event.preventDefault();
     cutOrCopy("copy", targets);
-  } else if (mod && event.key.toLowerCase() === "v" && folderId) {
+  } else if (shortcut === "paste" && folderId && ui.clipboard) {
+    event.preventDefault();
     void paste(folderId);
   } else if (mod && !event.shiftKey && (event.key.toLowerCase() === "z" || event.code === "KeyZ")) {
     // `event.code` keeps it working on non-Latin layouts (Russian "я").

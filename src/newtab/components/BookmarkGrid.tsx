@@ -15,6 +15,8 @@ export function BookmarkGrid({ items }: { items: BookmarkNode[] }) {
   const layout = useConfigStore((s) => s.config.layout);
   const size = useConfigStore((s) => s.config.icons.size);
   const path = useBookmarksStore((s) => s.path);
+  const focusFirstTileFor = useBookmarksStore((s) => s.focusFirstTileFor);
+  const clearFocusFirstTileRequest = useBookmarksStore((s) => s.clearFocusFirstTileRequest);
   const tile = tileMetrics(size);
   const t = useT();
   const openDialog = useUiStore((s) => s.openDialog);
@@ -31,9 +33,11 @@ export function BookmarkGrid({ items }: { items: BookmarkNode[] }) {
     const previous = previousPath.current;
     previousPath.current = path;
     if (!previous) return;
-    const target = focusTargetAfterNavigation(previous, path, ids);
+    const explicit = focusFirstTileFor !== null && focusFirstTileFor === path[path.length - 1];
+    if (focusFirstTileFor !== null) clearFocusFirstTileRequest();
+    const target = focusTargetAfterNavigation(previous, path, ids, explicit);
     if (target) focusTile(target);
-  }, [pathKey, focusTile]);
+  }, [pathKey, focusFirstTileFor, clearFocusFirstTileRequest, focusTile]);
 
   if (items.length === 0) {
     const folderId = path[path.length - 1];

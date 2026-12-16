@@ -14,7 +14,7 @@ import { canMoveInto } from "#app/newtab/dnd/plan";
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { claimEscape } from "#app/newtab/state/ui-store";
-import { folderTrail, listFolders } from "#app/shared/tree";
+import { displayFolderTitle, folderTrail, listFolders } from "#app/shared/tree";
 
 /** "Move to…": a filterable list of every folder the selection can legally go into. */
 export function MoveDialog({ ids, onClose }: { ids: string[]; onClose: () => void }) {
@@ -22,25 +22,31 @@ export function MoveDialog({ ids, onClose }: { ids: string[]; onClose: () => voi
   const tree = useBookmarksStore((s) => s.tree);
   const index = useBookmarksStore((s) => s.index);
   const [query, setQuery] = useState("");
+  const untitledTitle = t("folder.untitled");
 
   const title = useMemo(() => {
     const first = index.get(ids[0] ?? "");
     return ids.length === 1 && first
-      ? t("move.titleOne", { title: first.title || first.url || "" })
+      ? t("move.titleOne", {
+          title:
+            first.url === undefined
+              ? displayFolderTitle(first.title, untitledTitle)
+              : first.title || first.url || "",
+        })
       : t("move.titleMany", { count: ids.length });
-  }, [ids, index, t]);
+  }, [ids, index, t, untitledTitle]);
 
   const options = useMemo(() => {
     const parents = new Set(ids.map((id) => index.get(id)?.parentId));
     const needle = query.trim().toLowerCase();
     return (
-      listFolders(tree)
+      listFolders(tree, untitledTitle)
         .filter((folder) => canMoveInto(index, ids, folder.id))
         // Already there: moving would change nothing.
         .filter((folder) => !(parents.size === 1 && parents.has(folder.id)))
         .map((folder) => {
           const node = index.get(folder.id);
-          return { ...folder, trail: node ? folderTrail(index, node) : [] };
+          return { ...folder, trail: node ? folderTrail(index, node, untitledTitle) : [] };
         })
         .filter(
           (folder) =>
@@ -48,7 +54,7 @@ export function MoveDialog({ ids, onClose }: { ids: string[]; onClose: () => voi
             `${folder.title} ${folder.trail.join(" ")}`.toLowerCase().includes(needle),
         )
     );
-  }, [tree, index, ids, query]);
+  }, [tree, index, ids, query, untitledTitle]);
   const filtering = query.trim() !== "";
 
   return (

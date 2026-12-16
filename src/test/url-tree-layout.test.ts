@@ -6,8 +6,11 @@ import type { BookmarkNode } from "#app/platform/types";
 import { gridMaxWidth, tileMetrics } from "#app/shared/layout";
 import {
   currentPathTo,
+  displayFolderTitle,
+  folderTrail,
   getRootFolders,
   indexTree,
+  listFolders,
   pathToFolder,
   sanitizePath,
 } from "#app/shared/tree";
@@ -210,5 +213,62 @@ describe("tree helpers", () => {
     // Deleted folders fall back to the deepest one that still exists.
     expect(currentPathTo(index, ["1", dev, "missing"])).toEqual(["1", dev]);
     expect(currentPathTo(index, ["missing"])).toBeNull();
+  });
+
+  it("uses a localized display fallback for empty or whitespace-only folder titles", () => {
+    const tree: BookmarkNode[] = [
+      {
+        id: "0",
+        title: "",
+        children: [
+          {
+            id: "1",
+            parentId: "0",
+            index: 0,
+            title: "Bookmarks Bar",
+            children: [
+              {
+                id: "f1",
+                parentId: "1",
+                index: 0,
+                title: " \t ",
+                children: [
+                  { id: "f2", parentId: "f1", index: 0, title: "", children: [] },
+                  {
+                    id: "b1",
+                    parentId: "f1",
+                    index: 1,
+                    title: "Example",
+                    url: "https://example.com/",
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    expect(displayFolderTitle("Dev", "Untitled folder")).toBe("Dev");
+    expect(displayFolderTitle("", "Untitled folder")).toBe("Untitled folder");
+    expect(displayFolderTitle("  \n", "Папка без названия")).toBe("Папка без названия");
+
+    expect(
+      listFolders(tree, "Untitled folder").map(({ id, title, depth }) => ({ id, title, depth })),
+    ).toEqual([
+      { id: "1", title: "Bookmarks Bar", depth: 0 },
+      { id: "f1", title: "Untitled folder", depth: 1 },
+      { id: "f2", title: "Untitled folder", depth: 2 },
+    ]);
+    const index = indexTree(tree);
+    const example = index.get("b1");
+    if (!example) throw new Error("fixture has no Example bookmark");
+    expect(folderTrail(index, example, "Untitled folder")).toEqual([
+      "Bookmarks Bar",
+      "Untitled folder",
+    ]);
+    // Display helpers never rewrite the original tree titles.
+    expect(tree[0]?.children?.[0]?.title).toBe("Bookmarks Bar");
+    expect(tree[0]?.children?.[0]?.children?.[0]?.title).toBe(" \t ");
+    expect(tree[0]?.children?.[0]?.children?.[0]?.children?.[0]?.title).toBe("");
   });
 });

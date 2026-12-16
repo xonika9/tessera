@@ -25,7 +25,7 @@ export function DialogHost() {
     case "icon":
       return (
         <Suspense fallback={null}>
-          <IconDialog id={dialog.id} onClose={closeDialog} />
+          <IconDialog key={dialog.id} dialog={dialog} onClose={closeDialog} />
         </Suspense>
       );
     case "move":

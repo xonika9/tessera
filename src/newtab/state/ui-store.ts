@@ -49,6 +49,8 @@ interface UiState {
   keepMenuSelection(): void;
   openDialog(dialog: DialogState): void;
   closeDialog(): void;
+  /** Closes `dialog` only while it is still the open one, leaving a newer dialog alone. */
+  closeDialogIf(dialog: DialogState): void;
   openSearch(query?: string, caret?: SearchState["caret"]): void;
   closeSearch(): void;
   /** Opens (or focuses) the separate settings window. */
@@ -87,6 +89,7 @@ export const useUiStore = create<UiState>((set) => ({
     ),
   openDialog: (dialog) => set({ dialog, menu: null }),
   closeDialog: () => set({ dialog: null }),
+  closeDialogIf: (dialog) => set((s) => (s.dialog === dialog ? { dialog: null } : s)),
   openSearch: (query = "", caret = "select") =>
     set({ search: { open: true, query, caret }, menu: null }),
   closeSearch: () => set({ search: SEARCH_CLOSED }),

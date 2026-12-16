@@ -39,22 +39,27 @@ export function ContextMenu() {
   const open = menu !== null;
 
   // Without a trigger element Base UI cannot tell an outside press, so close it here
-  // (outside pointer press, scroll wheel, resize, or the window losing focus).
+  // (outside pointer press, scroll wheel outside the menu, resize, or the window losing focus).
   useEffect(() => {
     if (!open) return;
+    const inMenu = (target: EventTarget | null) =>
+      target instanceof Element && target.closest('[data-slot="context-menu-content"]') !== null;
     const onPointerDown = (event: PointerEvent) => {
-      if (!(event.target as Element).closest?.('[data-slot="context-menu-content"]')) closeMenu();
+      if (!inMenu(event.target)) closeMenu();
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (!inMenu(event.target)) closeMenu();
     };
     const onClose = () => closeMenu();
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("resize", onClose);
     window.addEventListener("blur", onClose);
-    window.addEventListener("wheel", onClose, { passive: true });
+    window.addEventListener("wheel", onWheel, { passive: true });
     return () => {
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("resize", onClose);
       window.removeEventListener("blur", onClose);
-      window.removeEventListener("wheel", onClose);
+      window.removeEventListener("wheel", onWheel);
     };
   }, [open, closeMenu]);
 

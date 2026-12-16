@@ -4,7 +4,7 @@ import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { useUiStore } from "#app/newtab/state/ui-store";
-import { getRootFolders, visibleRootFolders } from "#app/shared/tree";
+import { displayFolderTitle, getRootFolders, visibleRootFolders } from "#app/shared/tree";
 
 export function TopBar() {
   const t = useT();
@@ -19,26 +19,39 @@ export function TopBar() {
   const setClipboard = useUiStore((s) => s.setClipboard);
   const roots = visibleRootFolders(getRootFolders(tree), path[0]);
   const crumbs = path.map((id) => index.get(id)).filter((n) => n !== undefined);
+  const untitledTitle = t("folder.untitled");
   // Inside a folder the trail replaces the root tabs; its first crumb leads back to the root.
   const inFolder = crumbs.length > 1;
 
   return (
     <header className="topbar" data-testid="topbar">
       {!inFolder && (
-        <nav className="topbar-roots" aria-label={t("app.rootFolders")}>
-          {roots.map((root) => (
-            <button
-              key={root.id}
-              type="button"
-              className="topbar-item topbar-root"
-              aria-current={root.id === path[0] ? "page" : undefined}
-              data-label={root.title}
-              data-drop-folder={root.id}
-              onClick={() => openRoot(root.id)}
-            >
-              {root.title}
-            </button>
-          ))}
+        <nav
+          className="topbar-roots"
+          aria-label={t("app.rootFolders")}
+          onFocus={(event) => {
+            // Keep the keyboard-focused root tab fully visible inside the horizontal strip.
+            if (event.target instanceof HTMLElement) {
+              event.target.scrollIntoView({ block: "nearest", inline: "nearest" });
+            }
+          }}
+        >
+          {roots.map((root) => {
+            const label = displayFolderTitle(root.title, untitledTitle);
+            return (
+              <button
+                key={root.id}
+                type="button"
+                className="topbar-item topbar-root"
+                aria-current={root.id === path[0] ? "page" : undefined}
+                data-label={label}
+                data-drop-folder={root.id}
+                onClick={() => openRoot(root.id)}
+              >
+                {label}
+              </button>
+            );
+          })}
         </nav>
       )}
 
@@ -46,12 +59,13 @@ export function TopBar() {
         <nav className="breadcrumbs" aria-label={t("app.breadcrumb")} data-testid="breadcrumbs">
           {crumbs.map((node, i) => {
             const isLast = i === crumbs.length - 1;
+            const label = displayFolderTitle(node.title, untitledTitle);
             return (
               <span key={node.id} className="breadcrumb">
                 {i > 0 && <ChevronRight className="breadcrumb-sep" aria-hidden />}
                 {isLast ? (
                   <span className="topbar-item breadcrumb-current" aria-current="location">
-                    {node.title}
+                    {label}
                   </span>
                 ) : (
                   <button
@@ -60,7 +74,7 @@ export function TopBar() {
                     data-drop-folder={node.id}
                     onClick={() => goTo(node.id)}
                   >
-                    {node.title}
+                    {label}
                   </button>
                 )}
               </span>

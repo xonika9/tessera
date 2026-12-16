@@ -61,6 +61,41 @@ export function resolveGlobalKey(
   return null;
 }
 
+export type EditShortcutAction = "selectAll" | "cut" | "copy" | "paste";
+
+const EDIT_SHORTCUT_KEYS: Record<string, EditShortcutAction> = {
+  a: "selectAll",
+  x: "cut",
+  c: "copy",
+  v: "paste",
+};
+
+const EDIT_SHORTCUT_CODES: Record<string, EditShortcutAction> = {
+  KeyA: "selectAll",
+  KeyX: "cut",
+  KeyC: "copy",
+  KeyV: "paste",
+};
+
+/**
+ * `⌘`/`Ctrl` + A/X/C/V by the character typed or the physical key, so the shortcuts keep
+ * working on non-Latin layouts (Russian `ф`, `ч`, `с`, `м`). Rejects extra modifiers
+ * (`Alt`, `Shift`), both Ctrl and Meta together, and IME composition.
+ */
+function lookupEditShortcut(event: KeyLike): EditShortcutAction | null {
+  return (
+    EDIT_SHORTCUT_KEYS[event.key.toLowerCase()] ??
+    (event.code === undefined ? undefined : EDIT_SHORTCUT_CODES[event.code]) ??
+    null
+  );
+}
+
+export function resolveEditShortcut(event: KeyLike): EditShortcutAction | null {
+  if (event.isComposing || event.keyCode === 229) return null;
+  if (event.ctrlKey === event.metaKey || event.altKey || event.shiftKey) return null;
+  return lookupEditShortcut(event);
+}
+
 export type NavigationKey = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Home" | "End";
 
 export const NAVIGATION_KEYS: readonly string[] = [
@@ -72,12 +107,22 @@ export const NAVIGATION_KEYS: readonly string[] = [
   "End",
 ];
 
-/** Number of columns in a laid-out grid: how many leading tiles share the first tile's row. */
-export function countColumns(tops: readonly number[]): number {
-  const first = tops[0];
-  if (first === undefined) return 1;
-  const next = tops.findIndex((top) => Math.abs(top - first) > 1);
-  return next === -1 ? tops.length : Math.max(1, next);
+/**
+ * Number of columns in a laid-out grid: how many leading tiles share the first tile's row.
+ * Stops reading `tops` as soon as the second row starts, so callers can stream measurements.
+ */
+export function countColumns(tops: Iterable<number>): number {
+  let first: number | undefined;
+  let count = 0;
+  for (const top of tops) {
+    if (first === undefined) {
+      first = top;
+    } else if (Math.abs(top - first) > 1) {
+      return Math.max(1, count);
+    }
+    count++;
+  }
+  return Math.max(1, count);
 }
 
 /**
@@ -98,9 +143,9 @@ export function navigateIndex(
   const rowStart = Math.floor(current / cols) * cols;
   switch (key) {
     case "ArrowLeft":
-      return Math.max(0, current - 1);
+      return Math.max(rowStart, current - 1);
     case "ArrowRight":
-      return Math.min(last, current + 1);
+      return Math.min(last, rowStart + cols - 1, current + 1);
     case "ArrowUp":
       return current - cols >= 0 ? current - cols : current;
     case "ArrowDown":
@@ -116,13 +161,16 @@ export function navigateIndex(
 /**
  * Which tile to focus after the shown folder changed from `previous` to `next` (folder id
  * paths). Entering a folder focuses its first tile; going up focuses the tile of the folder
- * just left. Other changes (switching the root tab, a repaired path) leave focus alone.
+ * just left. A folder explicitly chosen by the user (search) focuses its first tile on any
+ * branch. Other changes (switching the root tab, a repaired path) leave focus alone.
  */
 export function focusTargetAfterNavigation(
   previous: readonly string[],
   next: readonly string[],
   childIds: readonly string[],
+  explicitFolder = false,
 ): string | null {
+  if (explicitFolder) return childIds[0] ?? null;
   const startsWith = (path: readonly string[], prefix: readonly string[]) =>
     prefix.every((id, i) => path[i] === id);
   if (next.length > previous.length && startsWith(next, previous)) return childIds[0] ?? null;

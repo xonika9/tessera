@@ -16,7 +16,8 @@ export function Toaster() {
       role="status"
       aria-live="polite"
       aria-atomic="true"
-      className="pointer-events-none fixed inset-x-0 bottom-32 z-[70] flex justify-center px-4"
+      className="pointer-events-none fixed inset-x-0 z-[70] flex justify-center px-4"
+      style={{ bottom: "calc(var(--dock-height, 0px) + 1rem)" }}
     >
       {toast && <ToastView key={toast.id} toast={toast} />}
     </div>
@@ -27,7 +28,9 @@ export function Toaster() {
 function ToastView({ toast }: { toast: Toast }) {
   const dismiss = useToastStore((s) => s.dismiss);
   const t = useT();
-  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const paused = hovered || focused;
 
   useEffect(() => {
     if (paused) return;
@@ -40,10 +43,17 @@ function ToastView({ toast }: { toast: Toast }) {
     <div
       data-testid="toast"
       className="pointer-events-auto flex max-w-[min(32rem,100%)] items-center gap-2 rounded-xl bg-popover py-1.5 pr-1.5 pl-4 text-popover-foreground text-sm shadow-lg ring-1 ring-foreground/10 duration-150 animate-in fade-in-0 slide-in-from-bottom-2"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        if (
+          !(event.relatedTarget instanceof Node) ||
+          !event.currentTarget.contains(event.relatedTarget)
+        ) {
+          setFocused(false);
+        }
+      }}
     >
       <span className="min-w-0 truncate" data-testid="toast-message">
         {toast.message}

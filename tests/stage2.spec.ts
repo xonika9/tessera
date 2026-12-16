@@ -1,5 +1,5 @@
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
-import { launchExtension, tileByLabel, waitForTiles } from "./helpers";
+import { launchExtension, setMockConfig, tileByLabel, waitForTiles } from "./helpers";
 
 let context: BrowserContext;
 let page: Page;
@@ -22,6 +22,43 @@ const menu = () => page.getByTestId("context-menu");
 const menuItems = () => menu().getByRole("menuitem").locator("[data-menu-label]");
 const tileTitles = () => main().locator(".tile-label").allInnerTexts();
 const opened = () => page.evaluate(() => window.__tesseraOpenedTabs ?? []);
+const selectedIds = () =>
+  main()
+    .locator("[data-node-id][data-selected]")
+    .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.nodeId as string));
+
+async function marqueeHits(anchor: { x: number; y: number }, end: { x: number; y: number }) {
+  return main().evaluate(
+    (el, points) => {
+      const node = el as HTMLElement;
+      const origin = node.getBoundingClientRect();
+      const endPoint = {
+        x: points.end.x - origin.left + node.scrollLeft,
+        y: points.end.y - origin.top + node.scrollTop,
+      };
+      const rect = {
+        left: Math.min(points.anchor.x, endPoint.x),
+        top: Math.min(points.anchor.y, endPoint.y),
+        width: Math.abs(endPoint.x - points.anchor.x),
+        height: Math.abs(endPoint.y - points.anchor.y),
+      };
+      const hits: string[] = [];
+      for (const item of node.querySelectorAll<HTMLElement>("[data-node-id]")) {
+        const box = item.getBoundingClientRect();
+        const left = box.left - origin.left + node.scrollLeft;
+        const top = box.top - origin.top + node.scrollTop;
+        const intersects =
+          left < rect.left + rect.width &&
+          left + box.width > rect.left &&
+          top < rect.top + rect.height &&
+          top + box.height > rect.top;
+        if (intersects && item.dataset.nodeId) hits.push(item.dataset.nodeId);
+      }
+      return hits;
+    },
+    { anchor, end },
+  );
+}
 
 async function rightClickEmpty() {
   await main().click({ button: "right", position: { x: 700, y: 600 } });
@@ -39,6 +76,49 @@ async function drag(from: Locator, to: { x: number; y: number }) {
   await page.mouse.down();
   await page.mouse.move(start.x + 20, start.y + 10, { steps: 4 });
   await page.mouse.move(to.x, to.y, { steps: 10 });
+}
+
+/**
+ * Starts a drag with synthetic pointer events so tests of aborted gestures do not leave the
+ * Playwright mouse physically pressed without a matching pointerup.
+ */
+async function syntheticDrag(from: Locator, to: { x: number; y: number }) {
+  const start = await center(from.locator(".tile-icon"));
+  await from.evaluate(
+    (el, point) => {
+      el.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          isPrimary: true,
+          button: 0,
+          buttons: 1,
+          clientX: point.x,
+          clientY: point.y,
+        }),
+      );
+    },
+    { x: start.x, y: start.y },
+  );
+  await page.evaluate(
+    (points) => {
+      for (const point of points) {
+        window.dispatchEvent(
+          new PointerEvent("pointermove", {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 1,
+            isPrimary: true,
+            buttons: 1,
+            clientX: point.x,
+            clientY: point.y,
+          }),
+        );
+      }
+    },
+    [{ x: start.x + 20, y: start.y + 10 }, to],
+  );
 }
 
 test.describe("context menus", () => {
@@ -144,6 +224,60 @@ test.describe("context menus", () => {
     await rightClickEmpty();
     await page.mouse.click(10, 70);
     await expect(menu()).toHaveCount(0);
+  });
+
+  test("wheel scrolls an overflowing menu; wheel outside the menu closes it", async () => {
+    await page.setViewportSize({ width: 1440, height: 320 });
+    await waitForTiles(page);
+
+    await tile("Reading list").click({ button: "right" });
+    const content = menu();
+    await expect(content).toBeVisible();
+    const overflow = await content.evaluate((el) => ({
+      clientHeight: el.clientHeight,
+      scrollHeight: el.scrollHeight,
+      scrollTop: el.scrollTop,
+    }));
+    expect(overflow.scrollHeight).toBeGreaterThan(overflow.clientHeight);
+    expect(overflow.scrollTop).toBe(0);
+
+    const box = await center(content);
+    await page.mouse.move(box.x, box.y);
+    await page.mouse.wheel(0, 2000);
+    await page.waitForTimeout(150);
+    await expect(content).toBeVisible();
+    await expect
+      .poll(() => content.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+      .toBeLessThanOrEqual(4);
+
+    const last = content.getByRole("menuitem", { name: "Delete…" });
+    const lastBox = await last.boundingBox();
+    const scrolledBox = await content.boundingBox();
+    expect(lastBox).toBeTruthy();
+    expect(scrolledBox).toBeTruthy();
+    expect(lastBox?.y).toBeGreaterThanOrEqual(scrolledBox?.y ?? 0);
+    expect((lastBox?.y ?? 0) + (lastBox?.height ?? 0)).toBeLessThanOrEqual(
+      (scrolledBox?.y ?? 0) + (scrolledBox?.height ?? 0) + 1,
+    );
+    await expect(content).toBeVisible();
+    await last.click();
+    await expect(menu()).toHaveCount(0);
+    await expect(page.getByTestId("delete-dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("delete-dialog")).toHaveCount(0);
+
+    await tile("Reading list").click({ button: "right" });
+    const reopened = menu();
+    await expect(reopened).toBeVisible();
+    const menuBox = await reopened.boundingBox();
+    expect(menuBox).toBeTruthy();
+    const outside = {
+      x: (menuBox?.x ?? 0) > 80 ? 10 : 1430,
+      y: 10,
+    };
+    await page.mouse.move(outside.x, outside.y);
+    await page.mouse.wheel(0, 100);
+    await expect(reopened).toHaveCount(0);
   });
 });
 
@@ -415,9 +549,134 @@ test.describe("clipboard and selection", () => {
     await expect(tile("External Beta")).toHaveCount(0);
     await expect(chip).toHaveCount(0);
   });
+
+  async function verifyMarqueeDuringScroll(additive: boolean) {
+    await page.setViewportSize({ width: 1440, height: 520 });
+    await waitForTiles(page);
+    let priorId: string | null = null;
+    if (additive) {
+      priorId = await tile("Notion").getAttribute("data-node-id");
+      await tile("Notion").click({ modifiers: ["Shift"] });
+    }
+    const box = await main().boundingBox();
+    if (!box) throw new Error("main not visible");
+    const start = { x: box.x + 50, y: box.y + 20 };
+    const end = { x: box.x + 310, y: box.y + box.height - 40 };
+    const anchor = await main().evaluate((el, point) => {
+      const node = el as HTMLElement;
+      const rect = node.getBoundingClientRect();
+      return {
+        x: point.x - rect.left + node.scrollLeft,
+        y: point.y - rect.top + node.scrollTop,
+      };
+    }, start);
+    const rowPitch = await main().evaluate((el) => {
+      const rects = [...(el as HTMLElement).querySelectorAll<HTMLElement>("[data-node-id]")].map(
+        (item) => item.getBoundingClientRect(),
+      );
+      const first = rects[0];
+      const next = rects.find((rect) => first && rect.top > first.bottom);
+      return first && next ? next.top - first.top : 0;
+    });
+    expect(rowPitch).toBeGreaterThan(0);
+
+    if (additive) await page.keyboard.down("Shift");
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 8 });
+    await expect(page.getByTestId("marquee")).toBeVisible();
+    const beforeHits = await marqueeHits(anchor, end);
+    const beforeExpected =
+      additive && priorId ? [...new Set([priorId, ...beforeHits])] : beforeHits;
+    await expect
+      .poll(async () => (await selectedIds()).slice().sort())
+      .toEqual(beforeExpected.slice().sort());
+
+    await main().evaluate((el, delta) => {
+      (el as HTMLElement).scrollTop += delta;
+    }, rowPitch);
+    const afterHits = await marqueeHits(anchor, end);
+    const afterExpected = additive && priorId ? [...new Set([priorId, ...afterHits])] : afterHits;
+    expect(afterHits.length).toBeGreaterThan(beforeHits.length);
+    await expect
+      .poll(async () => (await selectedIds()).slice().sort())
+      .toEqual(afterExpected.slice().sort());
+    await expect(page.getByTestId("marquee")).toBeVisible();
+
+    await page.mouse.up();
+    await expect(page.getByTestId("marquee")).toHaveCount(0);
+    if (additive) await page.keyboard.up("Shift");
+    expect((await selectedIds()).slice().sort()).toEqual(afterExpected.slice().sort());
+  }
+
+  test("marquee tracks scrolled content while dragging", async () => {
+    await verifyMarqueeDuringScroll(false);
+  });
+
+  test("Shift+marquee tracks scrolled content while dragging", async () => {
+    await verifyMarqueeDuringScroll(true);
+  });
+
+  for (const kind of ["Escape", "blur", "pointercancel"] as const) {
+    test(`${kind} cancels a marquee and restores the previous selection`, async () => {
+      const priorId = await tile("Notion").getAttribute("data-node-id");
+      await tile("Notion").click({ modifiers: ["Shift"] });
+      expect(await selectedIds()).toEqual([priorId]);
+
+      const a = await center(tile("GitHub"));
+      const b = await center(tile("MDN Web Docs"));
+      await page.mouse.move(a.box.x - 20, a.box.y - 20);
+      await page.mouse.down();
+      await page.mouse.move(b.x, b.y, { steps: 8 });
+      await expect(page.getByTestId("marquee")).toBeVisible();
+      await expect.poll(async () => (await selectedIds()).length).toBeGreaterThan(1);
+
+      if (kind === "Escape") await page.keyboard.press("Escape");
+      else if (kind === "blur") await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+      else await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointercancel")));
+
+      await expect(page.getByTestId("marquee")).toHaveCount(0);
+      expect(await selectedIds()).toEqual([priorId]);
+      await expect(main()).toHaveAttribute("data-folder-id", "1");
+
+      await page.mouse.move(b.x + 120, b.y + 80, { steps: 5 });
+      await expect(page.getByTestId("marquee")).toHaveCount(0);
+      expect(await selectedIds()).toEqual([priorId]);
+      await page.mouse.up();
+      expect(await selectedIds()).toEqual([priorId]);
+    });
+  }
+
+  test("dragging from the empty folder Add button does not start a marquee", async () => {
+    await tile("Empty folder").click();
+    const empty = page.getByTestId("empty-folder");
+    await expect(empty).toBeVisible();
+    const add = empty.getByRole("button", { name: "Add bookmark" });
+    const start = await center(add);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 120, start.y + 80, { steps: 6 });
+    await expect(page.getByTestId("marquee")).toHaveCount(0);
+    await page.mouse.up();
+    await expect(page.getByTestId("marquee")).toHaveCount(0);
+  });
 });
 
 test.describe("drag and drop", () => {
+  async function openThreeRowFolder() {
+    await setMockConfig(page, { layout: { maxColumns: 4, columnGap: 46, rowGap: 120 } });
+    await tile("Development").click();
+    await waitForTiles(page);
+    const rowTops = await main()
+      .locator(".tile")
+      .evaluateAll((tiles) =>
+        [...new Set(tiles.map((el) => Math.round(el.getBoundingClientRect().top)))].sort(
+          (a, b) => a - b,
+        ),
+      );
+    expect(rowTops).toHaveLength(3);
+  }
+
   test("reorders tiles with an insertion indicator", async () => {
     const target = await center(tile("Hacker News").locator(".tile-icon"));
     await drag(tile("GitHub"), { x: target.box.x + target.box.width + 20, y: target.y });
@@ -523,6 +782,395 @@ test.describe("drag and drop", () => {
     // The cancelled drag must not swallow the next real click.
     await tile("web.dev").click();
     await expect.poll(async () => (await opened()).length).toBe(1);
+  });
+
+  test("snaps a drop in a row gap to the nearest row and insertion slot", async () => {
+    await openThreeRowFolder();
+    const backend = await center(tile("Backend"));
+    await drag(tile("TypeScript Handbook"), {
+      x: backend.box.x + 12,
+      y: backend.box.y - 20,
+    });
+    await expect(tile("Backend")).toHaveClass(/tile--drop-before/);
+    await page.mouse.up();
+    expect(await tileTitles()).toEqual([
+      "React",
+      "Frontend",
+      "Bun",
+      "Playwright",
+      "TypeScript Handbook",
+      "Backend",
+      "npm",
+      "Rust",
+      "Go",
+      "Stack Overflow",
+      "Local dev server",
+    ]);
+  });
+
+  test("appends a tile dropped below the last row", async () => {
+    await openThreeRowFolder();
+    const last = await center(tile("Local dev server"));
+    const mainBox = await main().boundingBox();
+    if (!mainBox) throw new Error("main not visible");
+    const belowY = last.box.y + last.box.height + 8;
+    expect(belowY).toBeLessThan(mainBox.y + mainBox.height);
+    await drag(tile("React"), { x: last.x, y: belowY });
+    await expect(
+      main().locator(".tile--drop-before, .tile--drop-after, .tile--drop-into"),
+    ).toHaveCount(0);
+    await page.mouse.up();
+    expect(await tileTitles()).toEqual([
+      "TypeScript Handbook",
+      "Frontend",
+      "Bun",
+      "Playwright",
+      "Backend",
+      "npm",
+      "Rust",
+      "Go",
+      "Stack Overflow",
+      "Local dev server",
+      "React",
+    ]);
+  });
+
+  test("recomputes the drop target on release after scrolling without moving the mouse", async () => {
+    await openThreeRowFolder();
+    await page.setViewportSize({ width: 1440, height: 560 });
+    const react = await center(tile("React"));
+    await drag(tile("TypeScript Handbook"), { x: react.x + 20, y: react.y });
+    await expect(tile("React")).toHaveClass(/tile--drop-after/);
+    await main().evaluate((el) => {
+      el.scrollTop = 280;
+    });
+    expect(await main().evaluate((el) => el.scrollTop)).toBeGreaterThan(200);
+    // The pointer stays put; row 2's "Backend" column now sits under it when released.
+    await page.mouse.up();
+    expect(await tileTitles()).toEqual([
+      "React",
+      "Frontend",
+      "Bun",
+      "Playwright",
+      "Backend",
+      "TypeScript Handbook",
+      "npm",
+      "Rust",
+      "Go",
+      "Stack Overflow",
+      "Local dev server",
+    ]);
+  });
+
+  test("releasing outside the grid and dock cancels the drag", async () => {
+    await openThreeRowFolder();
+    const before = await tileTitles();
+    const react = await center(tile("React"));
+    await drag(tile("TypeScript Handbook"), { x: react.x + 20, y: react.y });
+    await expect(tile("React")).toHaveClass(/tile--drop-after/);
+    await page.mouse.move(10, 28, { steps: 4 });
+    await expect(
+      main().locator(".tile--drop-before, .tile--drop-after, .tile--drop-into"),
+    ).toHaveCount(0);
+    await page.mouse.up();
+    await expect(page.getByTestId("drag-ghost")).toHaveCount(0);
+    expect(await tileTitles()).toEqual(before);
+  });
+
+  test("Escape-cancelled drag clears click suppression after pointerup", async () => {
+    const target = await center(tile("Hacker News").locator(".tile-icon"));
+    await drag(tile("GitHub"), {
+      x: target.box.x + target.box.width + 20,
+      y: target.y,
+    });
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    expect(await opened()).toEqual([]);
+
+    await tile("GitHub").click();
+    await expect.poll(async () => (await opened()).length).toBe(1);
+    expect(await opened()).toEqual([{ url: "https://github.com", target: "current" }]);
+
+    // A fresh drag after the cancelled one still reorders without opening a bookmark.
+    await drag(tile("GitHub"), {
+      x: target.box.x + target.box.width + 20,
+      y: target.y,
+    });
+    await expect(page.getByTestId("drag-ghost")).toContainText("GitHub");
+    await page.mouse.up();
+    expect((await tileTitles()).slice(0, 5)).toEqual([
+      "Wikipedia",
+      "MDN Web Docs",
+      "Development",
+      "Hacker News",
+      "GitHub",
+    ]);
+    expect(await opened()).toHaveLength(1);
+  });
+
+  for (const release of [
+    {
+      name: "window blur",
+      emit: () => page.evaluate(() => window.dispatchEvent(new Event("blur"))),
+    },
+    {
+      name: "pointercancel",
+      emit: () =>
+        page.evaluate(() =>
+          window.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true })),
+        ),
+    },
+  ]) {
+    test(`Escape-cancelled drag clears click suppression after ${release.name}`, async () => {
+      const target = await center(tile("Hacker News").locator(".tile-icon"));
+      await syntheticDrag(tile("GitHub"), {
+        x: target.box.x + target.box.width + 20,
+        y: target.y,
+      });
+      await expect(page.getByTestId("drag-ghost")).toContainText("GitHub");
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("drag-ghost")).toHaveCount(0);
+      await release.emit();
+      expect(await opened()).toEqual([]);
+
+      await tile("GitHub").click();
+      await expect.poll(async () => (await opened()).length).toBe(1);
+      expect(await opened()).toEqual([{ url: "https://github.com", target: "current" }]);
+
+      // A fresh drag after the aborted gesture still reorders without opening a bookmark.
+      await drag(tile("GitHub"), {
+        x: target.box.x + target.box.width + 20,
+        y: target.y,
+      });
+      await expect(page.getByTestId("drag-ghost")).toContainText("GitHub");
+      await page.mouse.up();
+      expect((await tileTitles()).slice(0, 5)).toEqual([
+        "Wikipedia",
+        "MDN Web Docs",
+        "Development",
+        "Hacker News",
+        "GitHub",
+      ]);
+      expect(await opened()).toHaveLength(1);
+    });
+  }
+
+  test("dragging near a vertical edge auto-scrolls a long folder", async () => {
+    await page.setViewportSize({ width: 1440, height: 420 });
+    // Let the compact dock (short-viewport media query) settle before measuring `.main`.
+    await page.locator('[data-testid="dock"][data-compact]').waitFor();
+    await waitForTiles(page);
+    const box = await main().boundingBox();
+    if (!box) throw new Error("main not visible");
+    const scrollTop = () => main().evaluate((el) => el.scrollTop);
+    const maxScroll = await main().evaluate((el) => el.scrollHeight - el.clientHeight);
+    expect(maxScroll).toBeGreaterThan(0);
+
+    // Bottom edge: the pointer stays still while the grid scrolls under it.
+    const topTile = await center(tile("GitHub").locator(".tile-icon"));
+    await page.mouse.move(topTile.x, topTile.y);
+    await page.mouse.down();
+    await page.mouse.move(topTile.x + 20, topTile.y + 10, { steps: 4 });
+    await page.mouse.move(topTile.x + 10, box.y + box.height - 40, { steps: 10 });
+    await expect.poll(scrollTop).toBeGreaterThan(0);
+    await expect.poll(scrollTop).toBe(maxScroll);
+    // The tile that scrolled under the stationary pointer is now the drop target.
+    await expect(tile("Подписки - YouTube")).toHaveClass(/tile--drop-after/);
+    await page.mouse.up();
+    expect((await tileTitles()).slice(-2)).toEqual(["Подписки - YouTube", "GitHub"]);
+
+    // Top edge: start from the bottom, drag GitHub back up, and drop after Wikipedia.
+    await main().evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect.poll(scrollTop).toBe(maxScroll);
+    const bottomTile = await center(tile("GitHub").locator(".tile-icon"));
+    await page.mouse.move(bottomTile.x, bottomTile.y);
+    await page.mouse.down();
+    await page.mouse.move(bottomTile.x + 20, bottomTile.y + 10, { steps: 4 });
+    await page.mouse.move(bottomTile.x + 10, box.y + 44, { steps: 10 });
+    await expect.poll(scrollTop).toBe(0);
+    await expect(tile("Wikipedia")).toHaveClass(/tile--drop-after/);
+    await page.mouse.up();
+    const titles = await tileTitles();
+    expect(titles.indexOf("GitHub")).toBe(titles.indexOf("Wikipedia") + 1);
+  });
+
+  test("auto-scroll stops on Escape, pointerup, and moving over the dock", async () => {
+    await page.setViewportSize({ width: 1440, height: 420 });
+    // Let the compact dock (short-viewport media query) settle before measuring `.main`.
+    await page.locator('[data-testid="dock"][data-compact]').waitFor();
+    await waitForTiles(page);
+    const box = await main().boundingBox();
+    if (!box) throw new Error("main not visible");
+    const scrollTop = () => main().evaluate((el) => el.scrollTop);
+    const resetScroll = () =>
+      main().evaluate((el) => {
+        el.scrollTop = 0;
+      });
+    const dragToBottomEdge = async (name: string) => {
+      const start = await center(tile(name).locator(".tile-icon"));
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x + 20, start.y + 10, { steps: 4 });
+      await page.mouse.move(start.x, box.y + box.height - 40, { steps: 10 });
+      await expect.poll(scrollTop).toBeGreaterThan(10);
+    };
+
+    await dragToBottomEdge("GitHub");
+    await page.keyboard.press("Escape");
+    const afterEscape = await scrollTop();
+    await page.waitForTimeout(200);
+    expect(await scrollTop()).toBe(afterEscape);
+    await expect(page.getByTestId("drag-ghost")).toHaveCount(0);
+    await page.mouse.up();
+
+    await resetScroll();
+    await dragToBottomEdge("Wikipedia");
+    await page.mouse.up();
+    const afterUp = await scrollTop();
+    await page.waitForTimeout(200);
+    expect(await scrollTop()).toBe(afterUp);
+    await expect(page.getByTestId("drag-ghost")).toHaveCount(0);
+
+    await resetScroll();
+    await dragToBottomEdge("GitHub");
+    const dock = await page.getByTestId("dock").boundingBox();
+    if (!dock) throw new Error("dock not visible");
+    await page.mouse.move(dock.x + dock.width / 2, dock.y + dock.height / 2, { steps: 6 });
+    const afterDock = await scrollTop();
+    await page.waitForTimeout(200);
+    expect(await scrollTop()).toBe(afterDock);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await expect(page.getByTestId("drag-ghost")).toHaveCount(0);
+  });
+
+  test("a fast flick drops at its final position even before the next frame runs", async () => {
+    const from = await center(tile("GitHub").locator(".tile-icon"));
+    const to = await center(tile("Hacker News").locator(".tile-icon"));
+    const end = { x: to.box.x + to.box.width + 20, y: to.y };
+    await page.evaluate(
+      ({ from, end }) => {
+        const source = [...document.querySelectorAll<HTMLElement>("[data-node-id]")].find(
+          (el) => el.querySelector(".tile-label")?.textContent === "GitHub",
+        );
+        if (!source) throw new Error("GitHub tile not found");
+        source.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            button: 0,
+            clientX: from.x,
+            clientY: from.y,
+            pointerId: 1,
+          }),
+        );
+        const move = (x: number, y: number) =>
+          window.dispatchEvent(
+            new PointerEvent("pointermove", {
+              bubbles: true,
+              clientX: x,
+              clientY: y,
+              pointerId: 1,
+            }),
+          );
+        move(from.x + 20, from.y + 10);
+        // Flick across the grid and release in the same frame, leaving the rAF hit-test pending.
+        for (let i = 1; i <= 12; i++) {
+          const t = i / 12;
+          move(from.x + 20 + (end.x - from.x - 20) * t, from.y + 10 + (end.y - from.y - 10) * t);
+        }
+        window.dispatchEvent(
+          new PointerEvent("pointerup", {
+            bubbles: true,
+            button: 0,
+            clientX: end.x,
+            clientY: end.y,
+            pointerId: 1,
+          }),
+        );
+      },
+      { from: { x: from.x, y: from.y }, end },
+    );
+    await expect
+      .poll(async () => (await tileTitles()).slice(0, 5))
+      .toEqual(["Wikipedia", "MDN Web Docs", "Development", "Hacker News", "GitHub"]);
+    await expect(page.getByTestId("drag-ghost")).toHaveCount(0);
+    await expect(
+      main().locator(".tile--drop-before, .tile--drop-after, .tile--drop-into"),
+    ).toHaveCount(0);
+  });
+
+  test("Escape cancels a pending hit-test so no late drop indicator appears", async () => {
+    const from = await center(tile("GitHub").locator(".tile-icon"));
+    const to = await center(tile("Hacker News").locator(".tile-icon"));
+    const end = { x: to.box.x + to.box.width + 20, y: to.y };
+    await page.evaluate(
+      ({ from, end }) => {
+        const source = [...document.querySelectorAll<HTMLElement>("[data-node-id]")].find(
+          (el) => el.querySelector(".tile-label")?.textContent === "GitHub",
+        );
+        if (!source) throw new Error("GitHub tile not found");
+        source.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            button: 0,
+            clientX: from.x,
+            clientY: from.y,
+            pointerId: 1,
+          }),
+        );
+        const move = (x: number, y: number) =>
+          window.dispatchEvent(
+            new PointerEvent("pointermove", {
+              bubbles: true,
+              clientX: x,
+              clientY: y,
+              pointerId: 1,
+            }),
+          );
+        move(from.x + 20, from.y + 10);
+        for (let i = 1; i <= 12; i++) {
+          const t = i / 12;
+          move(from.x + 20 + (end.x - from.x - 20) * t, from.y + 10 + (end.y - from.y - 10) * t);
+        }
+        // Cancel before the pending animation frame has a chance to hit-test.
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        window.dispatchEvent(
+          new PointerEvent("pointerup", {
+            bubbles: true,
+            button: 0,
+            clientX: end.x,
+            clientY: end.y,
+            pointerId: 1,
+          }),
+        );
+      },
+      { from: { x: from.x, y: from.y }, end },
+    );
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
+    await expect(page.getByTestId("drag-ghost")).toHaveCount(0);
+    await expect(
+      main().locator(".tile--drop-before, .tile--drop-after, .tile--drop-into"),
+    ).toHaveCount(0);
+    expect((await tileTitles()).slice(0, 5)).toEqual([
+      "GitHub",
+      "Wikipedia",
+      "MDN Web Docs",
+      "Development",
+      "Hacker News",
+    ]);
   });
 });
 

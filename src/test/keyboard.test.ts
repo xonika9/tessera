@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   countColumns,
+  type EditShortcutAction,
   focusTargetAfterNavigation,
   isPrintableKey,
   type KeyLike,
   navigateIndex,
+  resolveEditShortcut,
   resolveGlobalKey,
 } from "#app/newtab/keyboard";
 import { createTranslator } from "#app/shared/i18n";
@@ -101,6 +103,48 @@ describe("resolveGlobalKey", () => {
   });
 });
 
+describe("resolveEditShortcut", () => {
+  it("matches Latin A/X/C/V by character or physical key under Ctrl and Meta", () => {
+    expect(resolveEditShortcut(press("a", { ctrlKey: true }))).toBe("selectAll");
+    expect(resolveEditShortcut(press("x", { metaKey: true, code: "KeyX" }))).toBe("cut");
+    expect(resolveEditShortcut(press("C", { ctrlKey: true, code: "KeyC" }))).toBe("copy");
+    expect(resolveEditShortcut(press("v", { metaKey: true, code: "KeyV" }))).toBe("paste");
+    // The typed Latin character wins over a mismatched physical key (e.g. Dvorak).
+    expect(resolveEditShortcut(press("c", { ctrlKey: true, code: "KeyJ" }))).toBe("copy");
+  });
+
+  it("matches Russian ф, ч, с, м by physical key under Ctrl and Meta", () => {
+    const cases: [string, string, EditShortcutAction][] = [
+      ["ф", "KeyA", "selectAll"],
+      ["ч", "KeyX", "cut"],
+      ["с", "KeyC", "copy"],
+      ["м", "KeyV", "paste"],
+    ];
+    for (const [key, code, action] of cases) {
+      expect(resolveEditShortcut(press(key, { ctrlKey: true, code })), key).toBe(action);
+      expect(resolveEditShortcut(press(key, { metaKey: true, code })), key).toBe(action);
+      expect(resolveEditShortcut(press(key.toUpperCase(), { ctrlKey: true, code })), key).toBe(
+        action,
+      );
+    }
+  });
+
+  it("ignores extra modifiers, Ctrl+Meta together, IME composition, and other keys", () => {
+    for (const event of [
+      press("ф", { ctrlKey: true, altKey: true, code: "KeyA" }),
+      press("a", { metaKey: true, altKey: true }),
+      press("a", { ctrlKey: true, shiftKey: true }),
+      press("a", { ctrlKey: true, metaKey: true }),
+      press("ф", { ctrlKey: true, code: "KeyA", isComposing: true }),
+      press("a", { ctrlKey: true, keyCode: 229 }),
+      press("a"),
+      press("z", { ctrlKey: true, code: "KeyZ" }),
+    ]) {
+      expect(resolveEditShortcut(event), event.key).toBeNull();
+    }
+  });
+});
+
 describe("countColumns", () => {
   it("counts the leading tiles that share a row", () => {
     expect(countColumns([10, 10, 10, 10, 120, 120])).toBe(4);
@@ -110,6 +154,17 @@ describe("countColumns", () => {
     expect(countColumns([5, 5, 5])).toBe(3);
     expect(countColumns([5])).toBe(1);
     expect(countColumns([])).toBe(1);
+  });
+  it("stops reading tops once the second row starts", () => {
+    let reads = 0;
+    function* tops() {
+      for (const top of [10, 10, 10, 10, 120, 120, 120]) {
+        reads++;
+        yield top;
+      }
+    }
+    expect(countColumns(tops())).toBe(4);
+    expect(reads).toBe(5);
   });
 });
 
@@ -123,6 +178,24 @@ describe("navigateIndex", () => {
     expect(go("ArrowRight", 6)).toBe(6);
     expect(go("ArrowLeft", 4)).toBe(3);
     expect(go("ArrowLeft", 0)).toBe(0);
+  });
+
+  it("stops horizontal movement at row edges", () => {
+    expect(go("ArrowRight", 2)).toBe(2);
+    expect(go("ArrowLeft", 3)).toBe(3);
+    expect(go("ArrowRight", 5)).toBe(5);
+    expect(go("ArrowLeft", 6)).toBe(6);
+    expect(go("ArrowRight", 6)).toBe(6);
+  });
+
+  it("stops horizontal movement at the edges of a partial last row", () => {
+    // 8 tiles in 3 columns: 0 1 2 / 3 4 5 / 6 7
+    const partial = (key: Parameters<typeof navigateIndex>[0], from: number) =>
+      navigateIndex(key, from, 8, 3);
+    expect(partial("ArrowRight", 7)).toBe(7);
+    expect(partial("ArrowLeft", 6)).toBe(6);
+    expect(partial("ArrowRight", 6)).toBe(7);
+    expect(partial("ArrowLeft", 7)).toBe(6);
   });
 
   it("moves by a full row vertically and stays at the edges", () => {
@@ -151,8 +224,12 @@ describe("navigateIndex", () => {
   it("works for a single row and a single column", () => {
     expect(navigateIndex("ArrowDown", 1, 4, 4)).toBe(1);
     expect(navigateIndex("ArrowRight", 1, 4, 4)).toBe(2);
+    expect(navigateIndex("ArrowRight", 3, 4, 4)).toBe(3);
+    expect(navigateIndex("ArrowLeft", 0, 4, 4)).toBe(0);
     expect(navigateIndex("ArrowDown", 1, 4, 1)).toBe(2);
     expect(navigateIndex("ArrowUp", 0, 4, 1)).toBe(0);
+    expect(navigateIndex("ArrowRight", 1, 4, 1)).toBe(1);
+    expect(navigateIndex("ArrowLeft", 1, 4, 1)).toBe(1);
     expect(navigateIndex("ArrowRight", 0, 0, 3)).toBe(-1);
   });
 
@@ -178,8 +255,17 @@ describe("focusTargetAfterNavigation", () => {
 
   it("leaves focus alone for root switches and repaired paths", () => {
     expect(focusTargetAfterNavigation(["a"], ["b"], ["x"])).toBeNull();
+    expect(focusTargetAfterNavigation(["root", "dev"], ["root", "reading"], ["x"])).toBeNull();
     expect(focusTargetAfterNavigation(["root", "gone"], ["root"], ["x"])).toBeNull();
     expect(focusTargetAfterNavigation(["root"], ["root"], ["x"])).toBeNull();
+  });
+
+  it("focuses the first tile of a folder explicitly chosen on another branch", () => {
+    expect(focusTargetAfterNavigation(["root", "dev"], ["root", "reading"], ["a", "b"], true)).toBe(
+      "a",
+    );
+    expect(focusTargetAfterNavigation(["root", "dev"], ["root", "reading"], [], true)).toBeNull();
+    expect(focusTargetAfterNavigation(["root", "dev"], ["root", "dev"], ["a"], true)).toBe("a");
   });
 });
 
@@ -191,6 +277,11 @@ describe("folder tile label plural forms", () => {
     expect(label("en", 1)).toBe("Dev, folder, 1 bookmark");
     expect(label("en", 0)).toBe("Dev, folder, empty");
     expect(label("en", 17)).toBe("Dev, folder, 17 bookmarks");
+  });
+
+  it("formats untitled folder labels in both locales", () => {
+    expect(createTranslator("en")("folder.untitled")).toBe("Untitled folder");
+    expect(createTranslator("ru")("folder.untitled")).toBe("Папка без названия");
   });
 
   it("uses all three Russian forms", () => {

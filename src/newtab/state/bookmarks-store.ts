@@ -23,8 +23,11 @@ interface BookmarksState {
   error: boolean;
   /** Folder ids from the active top-level folder down to the folder shown in the grid. */
   path: string[];
+  /** One-shot request to focus the first tile of the folder just opened explicitly. */
+  focusFirstTileFor: string | null;
   openRoot(id: string): void;
-  openFolder(id: string): void;
+  openFolder(id: string, options?: { focusFirstTile?: boolean }): void;
+  clearFocusFirstTileRequest(): void;
   /** Truncates the path so `id` becomes the current folder (breadcrumb navigation). */
   goTo(id: string): void;
   goUp(): boolean;
@@ -36,22 +39,27 @@ export const useBookmarksStore = create<BookmarksState>((set, get) => ({
   loaded: false,
   error: false,
   path: [],
+  focusFirstTileFor: null,
   openRoot(id) {
     const { path } = get();
     if (path.length === 1 && path[0] === id) return;
     set({ path: [id] });
   },
-  openFolder(id) {
+  openFolder(id, options) {
     const { index, path } = get();
     const node = index.get(id);
     if (!node || !isFolder(node)) return;
     const current = path[path.length - 1];
+    const focus = options?.focusFirstTile ? { focusFirstTileFor: id } : {};
     if (node.parentId === current) {
-      set({ path: [...path, id] });
+      set({ path: [...path, id], ...focus });
       return;
     }
     const full = pathToFolder(index, id);
-    if (full) set({ path: full });
+    if (full) set({ path: full, ...focus });
+  },
+  clearFocusFirstTileRequest() {
+    if (get().focusFirstTileFor !== null) set({ focusFirstTileFor: null });
   },
   goTo(id) {
     const { path } = get();

@@ -144,8 +144,21 @@ body {
 
 .topbar-roots {
   display: flex;
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-width: 0;
   gap: 20px;
+  /* Padding gives the focus ring room inside the scrollport; negative margins keep the visual layout unchanged. */
+  padding: 6px;
+  margin: -6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-inline: contain;
+  scroll-padding-inline: 6px;
+  scrollbar-width: none;
+}
+
+.topbar-roots::-webkit-scrollbar {
+  display: none;
 }
 
 .topbar-item {
@@ -169,6 +182,7 @@ body {
 /* Root tabs: the active one is bolder; a hidden bold copy reserves its width so tabs don't shift. */
 .topbar-root {
   display: inline-grid;
+  flex-shrink: 0;
   justify-items: center;
 }
 
@@ -534,7 +548,8 @@ body {
   /* A compact dock has smaller tiles than the grid's columns: center each in its column. */
   justify-items: center;
   margin: 0 auto;
-  overflow: hidden;
+  /* `clip` rather than `hidden`: the overflow row must never become a scrollable target. */
+  overflow: clip;
 }
 
 /* Short viewport: tighter dock (Dock.tsx also shrinks its icons) so the grid keeps its height. */

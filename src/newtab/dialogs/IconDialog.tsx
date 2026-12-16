@@ -1,5 +1,5 @@
 import { ImageUp, RotateCcw } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "#app/components/ui/button";
 import { ColorInput } from "#app/components/ui/color-input";
 import { Input } from "#app/components/ui/input";
@@ -16,12 +16,21 @@ import {
 } from "#app/newtab/favicon/glyph-icon";
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
+import { type DialogState, hasOverlay, useUiStore } from "#app/newtab/state/ui-store";
 import { getDomainStem } from "#app/shared/url";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
-export function IconDialog({ id, onClose }: { id: string; onClose: () => void }) {
+export function IconDialog({
+  dialog,
+  onClose,
+}: {
+  dialog: Extract<DialogState, { kind: "icon" }>;
+  onClose: () => void;
+}) {
+  const { id } = dialog;
   const node = useBookmarksStore((s) => s.index.get(id));
+  const closeDialogIf = useUiStore((s) => s.closeDialogIf);
   const custom = useCustomIcon(id);
   const fileRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -31,12 +40,32 @@ export function IconDialog({ id, onClose }: { id: string; onClose: () => void })
   const [emoji, setEmoji] = useState("");
   /** Icon writes run one after another, so the last pick (or Reset) is what stays. */
   const writes = useRef<Promise<void>>(Promise.resolve());
+  const opener = useRef<Element | null>(
+    typeof document === "undefined" ? null : document.activeElement,
+  );
   const t = useT();
   const enqueue = (write: () => Promise<void>) => {
     const next = writes.current.catch(() => undefined).then(write);
     writes.current = next;
     return next;
   };
+  const missing = !node?.url;
+  // The bookmark was deleted elsewhere: close this dialog instance (not a newer one) and put
+  // focus somewhere usable instead of leaving keyboard shortcuts blocked on a stale overlay.
+  useEffect(() => {
+    if (!missing) return;
+    closeDialogIf(dialog);
+    queueMicrotask(() => {
+      const active = document.activeElement;
+      if (hasOverlay() || (active && active !== document.body)) return;
+      const previous = opener.current;
+      const target =
+        previous instanceof HTMLElement && previous.isConnected && previous !== document.body
+          ? previous
+          : document.querySelector<HTMLElement>('[data-testid="search-button"], [data-node-id]');
+      target?.focus();
+    });
+  }, [missing, dialog, closeDialogIf]);
 
   if (!node?.url) return null;
   const url = node.url;

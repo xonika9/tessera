@@ -3,6 +3,7 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -19,22 +20,56 @@ const tilesOf = (container: HTMLElement) => [
   ...container.querySelectorAll<HTMLElement>("[data-node-id]"),
 ];
 
+function* tileRowTops(tiles: readonly HTMLElement[]): Generator<number> {
+  for (const tile of tiles) yield Math.round(tile.getBoundingClientRect().top);
+}
+
 /**
  * Roving tabindex for a group of tiles: the group is a single Tab stop (the tile that last had
  * focus, the first one at the start), arrow keys move focus by the grid's real columns, and the
  * keys a mouse user gets from clicking work on the focused tile: `Space` selects, `Shift+F10` /
  * the Menu key opens its context menu. `Enter` and `⌘Enter` are the tile's own click.
- * `singleRow` is for the dock, where tiles that wrap out of view are not reachable.
+ * `singleRow` is for the dock, where tiles that wrap out of view are not reachable: the Tab stop
+ * follows the visible first row and reconciles when the row shrinks past the focused tile.
  */
 export function useRovingFocus(ids: readonly string[], { singleRow = false } = {}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const lastIndex = useRef(0);
   const previousIds = useRef(ids);
+  const [visibleCount, setVisibleCount] = useState(ids.length);
 
-  const activeIndex = activeId === null ? -1 : ids.indexOf(activeId);
+  const measureRow = useCallback(() => {
+    const container = containerRef.current;
+    if (!singleRow || !container) return;
+    const tiles = tilesOf(container);
+    if (tiles.length === 0) return;
+    const columns = countColumns(tiles.map((el) => Math.round(el.getBoundingClientRect().top)));
+    setVisibleCount((current) => (current === columns ? current : columns));
+  }, [singleRow]);
+
+  // Layout changes from config or items arrive through React renders; container width changes
+  // from the viewport arrive through the ResizeObserver.
+  useLayoutEffect(() => {
+    if (!singleRow) return;
+    measureRow();
+  });
+
+  useEffect(() => {
+    if (!singleRow) return;
+    const container = containerRef.current;
+    if (!container) return;
+    measureRow();
+    const observer = new ResizeObserver(measureRow);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [singleRow, measureRow]);
+
+  const visibleLimit = singleRow ? Math.max(1, Math.min(visibleCount, ids.length)) : ids.length;
+  const visibleIds = singleRow ? ids.slice(0, visibleLimit) : ids;
+  const activeIndex = activeId === null ? -1 : visibleIds.indexOf(activeId);
   const tabStopId =
-    ids[activeIndex >= 0 ? activeIndex : Math.min(lastIndex.current, ids.length - 1)];
+    visibleIds[activeIndex >= 0 ? activeIndex : Math.min(lastIndex.current, visibleIds.length - 1)];
 
   const focusTile = useCallback((id: string) => {
     const container = containerRef.current;
@@ -43,6 +78,24 @@ export function useRovingFocus(ids: readonly string[], { singleRow = false } = {
     tile?.focus();
     return tile !== undefined;
   }, []);
+
+  // The dock row shrank past its focused tile: bring the roving stop back into the visible row,
+  // and move focus with it only when focus is inside the dock.
+  useEffect(() => {
+    if (!singleRow || activeId === null) return;
+    const index = ids.indexOf(activeId);
+    if (index < visibleLimit) return;
+    const nextIndex = Math.max(0, Math.min(lastIndex.current, visibleLimit - 1));
+    const nextId = ids[nextIndex];
+    if (nextId === undefined) return;
+    lastIndex.current = nextIndex;
+    const container = containerRef.current;
+    const focused = document.activeElement;
+    if (container && focused instanceof HTMLElement && container.contains(focused)) {
+      focusTile(nextId);
+    }
+    setActiveId(nextId);
+  }, [singleRow, activeId, ids, visibleLimit, focusTile]);
 
   // The focused tile was deleted or moved away: keep focus in the group instead of on <body>.
   useEffect(() => {
@@ -73,7 +126,7 @@ export function useRovingFocus(ids: readonly string[], { singleRow = false } = {
       // `⌘←`/`Alt+←` are the browser's Back; arrows with Shift or ⌘ are left to it.
       if (!plain || ((event.ctrlKey || event.metaKey) && !toEnds)) return;
       const tiles = tilesOf(event.currentTarget);
-      const columns = countColumns(tiles.map((el) => Math.round(el.getBoundingClientRect().top)));
+      const columns = countColumns(tileRowTops(tiles));
       const reachable = singleRow ? tiles.slice(0, columns) : tiles;
       const from = reachable.indexOf(tile);
       if (from < 0) return;

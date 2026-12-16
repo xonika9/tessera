@@ -26,7 +26,7 @@ import {
   type SearchResult,
   searchBookmarks,
 } from "#app/shared/search";
-import { getRootFolders } from "#app/shared/tree";
+import { displayFolderTitle, getRootFolders } from "#app/shared/tree";
 import { displayUrl, getDomainStem } from "#app/shared/url";
 
 const ICON_BOX = "flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md";
@@ -104,6 +104,10 @@ interface ResultRowProps {
 function ResultRow({ result, query, mainFolderTitle, onPointerDown, onSelect }: ResultRowProps) {
   const t = useT();
   const { node } = result;
+  const title =
+    node.url === undefined
+      ? displayFolderTitle(node.title, t("folder.untitled"))
+      : node.title || displayUrl(node.url);
   const path = resultPath(result.trail, mainFolderTitle).join(" › ");
   return (
     <CommandItem
@@ -116,7 +120,7 @@ function ResultRow({ result, query, mainFolderTitle, onPointerDown, onSelect }: 
       <ResultIcon node={node} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-medium">
-          <Highlight text={node.title || displayUrl(node.url ?? "")} query={query} />
+          <Highlight text={title} query={query} />
         </span>
         <span className="truncate text-muted-foreground text-xs">
           {node.url === undefined ? (
@@ -152,9 +156,17 @@ function SearchPanel({ initialQuery, caret }: { initialQuery: string; caret: "se
   const openInBackground = useRef(false);
   const tree = useBookmarksStore((s) => s.tree);
   const recentIds = useRecentsStore((s) => s.ids);
-  const results = useMemo(() => searchBookmarks(index, query), [index, query]);
-  const recent = useMemo(() => resultsForIds(index, recentIds), [index, recentIds]);
-  const mainFolderTitle = getRootFolders(tree)[0]?.title;
+  const untitledTitle = t("folder.untitled");
+  const results = useMemo(
+    () => searchBookmarks(index, query, 50, untitledTitle),
+    [index, query, untitledTitle],
+  );
+  const recent = useMemo(
+    () => resultsForIds(index, recentIds, untitledTitle),
+    [index, recentIds, untitledTitle],
+  );
+  const mainRoot = getRootFolders(tree)[0];
+  const mainFolderTitle = mainRoot ? displayFolderTitle(mainRoot.title, untitledTitle) : undefined;
   const searching = query.trim() !== "";
 
   // Focus before the dialog took it (`autoFocus` runs before Base UI looks, so it cannot know).
@@ -180,7 +192,7 @@ function SearchPanel({ initialQuery, caret }: { initialQuery: string; caret: "se
     if (!result) return;
     const { node } = result;
     if (node.url === undefined) {
-      openFolder(node.id);
+      openFolder(node.id, { focusFirstTile: true });
       closeSearch();
       return;
     }

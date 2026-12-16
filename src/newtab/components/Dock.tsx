@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { type MouseEvent, useLayoutEffect, useRef } from "react";
 import { Tile } from "#app/newtab/components/Tile";
 import { useRovingFocus } from "#app/newtab/components/use-roving-focus";
 import { useT } from "#app/newtab/i18n";
@@ -9,7 +9,7 @@ import { useMediaQuery } from "#app/newtab/use-media-query";
 import type { BookmarkNode } from "#app/platform/types";
 import { withOpacity } from "#app/shared/color";
 import { gridMaxWidth, tileMetrics, visibleDockItems } from "#app/shared/layout";
-import { isFolder } from "#app/shared/tree";
+import { displayFolderTitle, isFolder } from "#app/shared/tree";
 
 /** Dock tiles are `icon + 38px` tall (`.tile--dock`). */
 const DOCK_TILE_EXTRA_HEIGHT = 38;
@@ -80,6 +80,30 @@ export function Dock() {
   const openFolder = useBookmarksStore((s) => s.openFolder);
   const t = useT();
   const compact = useMediaQuery(SHORT_VIEWPORT);
+  const dockRef = useRef<HTMLElement>(null);
+  const visible = dock.enabled && folder !== undefined && isFolder(folder);
+  const folderTitle = folder ? displayFolderTitle(folder.title, t("folder.untitled")) : "";
+
+  // Publish the rendered dock height so the fixed toast sits just above it (or near the
+  // bottom edge when the dock is hidden). ResizeObserver tracks compact/large icon changes.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (!visible || !dockRef.current) {
+      root.style.removeProperty("--dock-height");
+      return;
+    }
+    const el = dockRef.current;
+    const publish = () => {
+      root.style.setProperty("--dock-height", `${el.getBoundingClientRect().height}px`);
+    };
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--dock-height");
+    };
+  }, [visible]);
 
   if (!dock.enabled || !folder || !isFolder(folder)) return null;
 
@@ -101,19 +125,20 @@ export function Dock() {
 
   return (
     <section
+      ref={dockRef}
       className="dock"
       data-testid="dock"
       data-align={dock.align}
       data-compact={compact || undefined}
-      aria-label={`${t("settings.nav.dock")}: ${folder.title}`}
-      title={dock.doubleClickOpensFolder ? t("app.dockHint", { title: folder.title }) : undefined}
+      aria-label={`${t("settings.nav.dock")}: ${folderTitle}`}
+      title={dock.doubleClickOpensFolder ? t("app.dockHint", { title: folderTitle }) : undefined}
       style={{ background }}
       onDoubleClick={onDoubleClick}
       onContextMenu={(event) => openContextMenu(event, folder.id)}
       data-drop-container={folder.id}
     >
       {items.length === 0 ? (
-        <p className="dock-empty">{t("app.dockEmpty", { title: folder.title })}</p>
+        <p className="dock-empty">{t("app.dockEmpty", { title: folderTitle })}</p>
       ) : (
         <DockRow
           items={items}

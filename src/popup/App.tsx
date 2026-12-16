@@ -61,7 +61,7 @@ export function PopupApp() {
     platform.bookmarks.getTree().then(
       (tree) => {
         if (!mounted.current || requestId !== folderRequest.current) return;
-        const list = listFolders(tree);
+        const list = listFolders(tree, t("folder.untitled"));
         const remembered = useConfigStore.getState().config.popup.folderId;
         setFolders(list);
         setFolderId((current) => {
@@ -76,7 +76,7 @@ export function PopupApp() {
         setFoldersStatus("error");
       },
     );
-  }, [platform]);
+  }, [platform, t]);
 
   useEffect(() => {
     if (!loaded) return;

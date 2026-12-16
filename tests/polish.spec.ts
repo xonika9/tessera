@@ -1,4 +1,4 @@
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
 import {
   launchExtension,
   seedWallpaper,
@@ -400,6 +400,146 @@ test.describe("folders", () => {
     await expect(tile("GitHub")).toHaveCount(0);
     await tile("Empty folder").click();
     await expect(tile("GitHub")).toBeVisible();
+  });
+});
+
+test.describe("narrow top bar", () => {
+  const topbar = () => page.getByTestId("topbar");
+  const rootsStrip = () => page.locator(".topbar-roots");
+  const rootTabs = () => page.locator(".topbar-root");
+  const boxOf = async (locator: Locator) => {
+    const box = await locator.boundingBox();
+    if (!box) throw new Error("element is not visible");
+    return box;
+  };
+  const cutTile = async () => {
+    await tile("GitHub").click({ modifiers: ["Shift"] });
+    await page.keyboard.press("ControlOrMeta+x");
+    await expect(page.getByTestId("cut-indicator")).toBeVisible();
+  };
+
+  for (const width of [480, 640]) {
+    for (const locale of ["en", "ru"] as const) {
+      test(`${locale} at ${width}px: clipboard controls stay visible and root tabs scroll with focus`, async () => {
+        if (locale === "ru") await setMockConfig(page, { language: "ru" });
+        await page.setViewportSize({ width, height: 900 });
+        await cutTile();
+        const chip = page.getByTestId("cut-indicator");
+        await expect(chip).toContainText(
+          locale === "ru" ? "Вырезано: 1 · Вставить сюда" : "Cut: 1 · Paste here",
+        );
+        await expect(rootTabs()).toHaveCount(3);
+
+        expect((await boxOf(topbar())).height).toBe(56);
+
+        const strip = await boxOf(rootsStrip());
+        expect(strip.x).toBeGreaterThanOrEqual(0);
+        expect(strip.x + strip.width).toBeLessThanOrEqual(width);
+
+        // Paste, clear, and search never get pushed off-screen by the root tabs.
+        const controls = [
+          page.getByTestId("cut-paste"),
+          page.getByTestId("cut-clear"),
+          page.getByTestId("search-button"),
+        ];
+        for (const control of controls) {
+          const box = await boxOf(control);
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(width);
+          expect(box.y).toBeGreaterThanOrEqual(0);
+          expect(box.y + box.height).toBeLessThanOrEqual(56);
+          await control.click({ trial: true });
+        }
+        // The roots strip shrinks to the remaining space instead of overlapping its neighbors.
+        const pasteBox = await boxOf(page.getByTestId("cut-paste"));
+        expect(strip.x + strip.width).toBeLessThanOrEqual(pasteBox.x);
+
+        const checkFocusedRoot = async (root: Locator) => {
+          await expect(root).toBeFocused();
+          // Focusing scrolls the tab into the strip, with room for its 2px outline + 2px offset.
+          await expect
+            .poll(async () => {
+              const box = await root.boundingBox();
+              return box
+                ? box.x - 4 >= strip.x - 0.5 && box.x + box.width + 4 <= strip.x + strip.width + 0.5
+                : false;
+            })
+            .toBe(true);
+          const box = await boxOf(root);
+          expect(box.y - 4).toBeGreaterThanOrEqual(strip.y - 0.5);
+          expect(box.y + box.height + 4).toBeLessThanOrEqual(strip.y + strip.height + 0.5);
+          await expect(root).toHaveCSS("outline-style", "solid");
+          await expect(root).toHaveCSS("outline-width", "2px");
+          await root.click({ trial: true });
+        };
+        // Reach the outer root tabs with Tab so the keyboard focus ring is active.
+        const activeRoot = () =>
+          page.evaluate(() => {
+            const roots = [...document.querySelectorAll(".topbar-root")];
+            return roots.indexOf(document.activeElement as Element);
+          });
+        for (let presses = 0; presses < 20 && (await activeRoot()) !== 0; presses++) {
+          await page.keyboard.press("Tab");
+        }
+        expect(await activeRoot()).toBe(0);
+        await checkFocusedRoot(rootTabs().first());
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Tab");
+        await checkFocusedRoot(rootTabs().last());
+
+        // Both outermost root tabs can be clicked and switch the active folder.
+        await rootTabs().last().click();
+        await expect(rootTabs().last()).toHaveAttribute("aria-current", "page");
+        await waitForTiles(page);
+        await rootTabs().first().click();
+        await expect(rootTabs().first()).toHaveAttribute("aria-current", "page");
+        await waitForTiles(page);
+      });
+    }
+  }
+
+  test("wide screens keep the original centered geometry", async () => {
+    await cutTile();
+    expect((await boxOf(topbar())).height).toBe(56);
+
+    const strip = rootsStrip();
+    const roots = rootTabs();
+    await expect(roots).toHaveCount(3);
+    const controls = [
+      roots.nth(0),
+      roots.nth(1),
+      roots.nth(2),
+      page.getByTestId("cut-indicator"),
+      page.getByTestId("cut-paste"),
+      page.getByTestId("cut-clear"),
+      page.getByTestId("search-button"),
+    ];
+    const boxes = await Promise.all(controls.map((control) => boxOf(control)));
+    for (const box of boxes) {
+      expect(box.y).toBe(18);
+      expect(box.height).toBe(20);
+    }
+    const [first, second, third, clipboard, , , search] = boxes;
+    if (!first || !second || !third || !clipboard || !search) {
+      throw new Error("top bar controls not visible");
+    }
+    // Root gap stays 20px, top bar group gap stays 24px, and the whole row stays centered.
+    expect(second.x - (first.x + first.width)).toBeCloseTo(20, 1);
+    expect(third.x - (second.x + second.width)).toBeCloseTo(20, 1);
+    expect(clipboard.x - (third.x + third.width)).toBeCloseTo(24, 1);
+    expect(search.x - (clipboard.x + clipboard.width)).toBeCloseTo(24, 1);
+    expect((first.x + search.x + search.width) / 2).toBeCloseTo(1440 / 2, 1);
+    expect(first.x).toBeGreaterThanOrEqual(25);
+    expect(search.x + search.width).toBeLessThanOrEqual(1440 - 25);
+
+    // On wide screens the roots strip neither scrolls nor clips anything.
+    const overflow = await strip.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      scrollLeft: el.scrollLeft,
+    }));
+    expect(overflow.scrollWidth).toBe(overflow.clientWidth);
+    expect(overflow.scrollLeft).toBe(0);
   });
 });
 

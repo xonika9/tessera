@@ -208,7 +208,7 @@ export function DockSection() {
   const { config, patch } = useConfig();
   const tree = useBookmarksStore((s) => s.tree);
   const dock = config.dock;
-  const folders = listFolders(tree);
+  const folders = listFolders(tree, t("folder.untitled"));
   return (
     <>
       <SectionTitle>{t("settings.nav.dock")}</SectionTitle>
