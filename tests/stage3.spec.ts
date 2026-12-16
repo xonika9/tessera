@@ -102,7 +102,7 @@ async function seedKv(target: Page, entries: KvSeed[]) {
           for (const item of items) {
             const value =
               item.bytes !== undefined
-                ? new Blob([new Uint8Array(item.bytes)], { type: item.type ?? "image/png" })
+                ? new Blob([new Uint8Array(item.bytes)], { type: item.type ?? "image/svg+xml" })
                 : item.value;
             store.put(value, item.key);
           }
@@ -1058,22 +1058,22 @@ test("Restore rejects broken files with a readable error", async () => {
   expect((await gridStyle()).columns).toBe(8);
 });
 
-const OLD_WALLPAPER = [1, 2, 3];
-const OLD_GITHUB_ICON = [11, 12];
-const OLD_STALE_ICON = [9];
-const NEW_WALLPAPER = [4, 5, 6];
-const NEW_GITHUB_ICON = [7, 8, 9];
-const NEW_WIKI_ICON = [10, 10, 10];
+const OLD_WALLPAPER = [...LIGHT_SVG];
+const OLD_GITHUB_ICON = [...SVG];
+const OLD_STALE_ICON = [...BLUE_SVG];
+const NEW_WALLPAPER = [...BLUE_SVG];
+const NEW_GITHUB_ICON = [...LIGHT_SVG];
+const NEW_WIKI_ICON = [...SVG];
 const FAVICON_SENTINEL = { v: 1, color: "#123456", hasFavicon: true };
 const KV_TEST_KEYS = ["wallpaper", "icon:1-1", "icon:1-2", "icon:old", "favicon:sentinel.test"];
 const backupPayload = {
   app: "tessera",
   exportedAt: "2026-12-15T00:00:00.000Z",
   config: { layout: { maxColumns: 4 } },
-  backgroundDataUrl: "data:image/png;base64,BAUG",
+  backgroundDataUrl: `data:image/svg+xml;base64,${Buffer.from(NEW_WALLPAPER).toString("base64")}`,
   customIcons: {
-    "1-1": "data:image/png;base64,BwgJ",
-    "1-2": "data:image/png;base64,CgoK",
+    "1-1": `data:image/svg+xml;base64,${Buffer.from(NEW_GITHUB_ICON).toString("base64")}`,
+    "1-2": `data:image/svg+xml;base64,${Buffer.from(NEW_WIKI_ICON).toString("base64")}`,
   },
   customIconUrls: {
     "1-1": "https://github.com",
@@ -1081,15 +1081,15 @@ const backupPayload = {
   },
 };
 const oldKvSnapshot = {
-  wallpaper: { type: "image/png", bytes: OLD_WALLPAPER },
-  "icon:1-1": { type: "image/png", bytes: OLD_GITHUB_ICON },
-  "icon:old": { type: "image/png", bytes: OLD_STALE_ICON },
+  wallpaper: { type: "image/svg+xml", bytes: OLD_WALLPAPER },
+  "icon:1-1": { type: "image/svg+xml", bytes: OLD_GITHUB_ICON },
+  "icon:old": { type: "image/svg+xml", bytes: OLD_STALE_ICON },
   "favicon:sentinel.test": FAVICON_SENTINEL,
 };
 const newKvSnapshot = {
-  wallpaper: { type: "image/png", bytes: NEW_WALLPAPER },
-  "icon:1-1": { type: "image/png", bytes: NEW_GITHUB_ICON },
-  "icon:1-2": { type: "image/png", bytes: NEW_WIKI_ICON },
+  wallpaper: { type: "image/svg+xml", bytes: NEW_WALLPAPER },
+  "icon:1-1": { type: "image/svg+xml", bytes: NEW_GITHUB_ICON },
+  "icon:1-2": { type: "image/svg+xml", bytes: NEW_WIKI_ICON },
   "favicon:sentinel.test": FAVICON_SENTINEL,
 };
 
@@ -1322,7 +1322,10 @@ async function putKvBlob(page: Page, dbName: string, key: string, bytes: number[
         req.onsuccess = () => {
           const db = req.result;
           const tx = db.transaction("kv", "readwrite");
-          tx.objectStore("kv").put(new Blob([new Uint8Array(bytes)], { type: "image/png" }), key);
+          tx.objectStore("kv").put(
+            new Blob([new Uint8Array(bytes)], { type: "image/svg+xml" }),
+            key,
+          );
           tx.oncomplete = () => {
             db.close();
             done();
@@ -1392,8 +1395,8 @@ test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from rea
   await mockPage2.goto(`${origin}/newtab.html?mock=1`);
   await waitForTiles(mockPage2);
 
-  const MOCK_ICON = [101, 102, 103, 104];
-  const REAL_ICON = [201, 202, 203, 204];
+  const MOCK_ICON = [...SVG];
+  const REAL_ICON = [...BLUE_SVG];
 
   // Distinct mock images: generated wallpaper and a custom icon in the mock namespace.
   await seedWallpaper(page);

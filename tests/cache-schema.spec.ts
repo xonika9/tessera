@@ -5,14 +5,25 @@ import { launchExtension, MOCK_DB_NAME, waitForTiles } from "./helpers";
 const OLD_VERSION = CACHE_SCHEMA_VERSION - 1;
 const STALE_KEY = `${KV_KEYS.faviconPrefix}stale.example`;
 const FRESH_KEY = `${KV_KEYS.faviconPrefix}github.com`;
-const WALLPAPER_TEXT = "seeded-wallpaper-bytes";
-const ICON_TEXT = "seeded-custom-icon-bytes";
+const WALLPAPER_TEXT =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="green"/></svg>';
+const ICON_TEXT =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="blue"/></svg>';
 
 type StoreSnapshot = Record<string, unknown>;
 
 async function seedOldSchema(page: Page) {
   await page.evaluate(
-    async ({ dbName, oldVersion, versionKey, staleKey, wallpaperKey, iconKey }) => {
+    async ({
+      dbName,
+      oldVersion,
+      versionKey,
+      staleKey,
+      wallpaperKey,
+      iconKey,
+      wallpaper,
+      icon,
+    }) => {
       await new Promise<void>((resolve, reject) => {
         const request = indexedDB.open(dbName, 1);
         request.onupgradeneeded = () => request.result.createObjectStore("kv");
@@ -24,8 +35,8 @@ async function seedOldSchema(page: Page) {
           store.clear();
           store.put(oldVersion, versionKey);
           store.put({ v: oldVersion, color: "#111111" }, staleKey);
-          store.put(new Blob(["seeded-wallpaper-bytes"], { type: "image/png" }), wallpaperKey);
-          store.put(new Blob(["seeded-custom-icon-bytes"], { type: "image/png" }), iconKey);
+          store.put(new Blob([wallpaper], { type: "image/svg+xml" }), wallpaperKey);
+          store.put(new Blob([icon], { type: "image/svg+xml" }), iconKey);
           tx.oncomplete = () => {
             db.close();
             resolve();
@@ -38,10 +49,12 @@ async function seedOldSchema(page: Page) {
     {
       dbName: MOCK_DB_NAME,
       oldVersion: OLD_VERSION,
+      wallpaper: WALLPAPER_TEXT,
+      icon: ICON_TEXT,
       versionKey: KV_KEYS.cacheSchemaVersion,
       staleKey: STALE_KEY,
       wallpaperKey: KV_KEYS.wallpaper,
-      iconKey: `${KV_KEYS.iconPrefix}1-1`,
+      iconKey: `${KV_KEYS.iconPrefix}1-2`,
     },
   );
 }
@@ -92,8 +105,8 @@ async function launchWithSeededOldSchema() {
 }
 
 const userDataSnapshot = {
-  [KV_KEYS.wallpaper]: { blobType: "image/png", text: WALLPAPER_TEXT },
-  [`${KV_KEYS.iconPrefix}1-1`]: { blobType: "image/png", text: ICON_TEXT },
+  [KV_KEYS.wallpaper]: { blobType: "image/svg+xml", text: WALLPAPER_TEXT },
+  [`${KV_KEYS.iconPrefix}1-2`]: { blobType: "image/svg+xml", text: ICON_TEXT },
 };
 
 test("a fresh favicon written by the first tab survives a second tab's startup", async () => {
