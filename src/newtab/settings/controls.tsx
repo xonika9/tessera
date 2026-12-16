@@ -237,13 +237,20 @@ export function Button({
   children,
   onClick,
   primary,
+  disabled,
 }: {
   children: ReactNode;
   onClick: () => void;
   primary?: boolean;
+  disabled?: boolean;
 }) {
   return (
-    <UiButton type="button" variant={primary ? "default" : "outline"} onClick={onClick}>
+    <UiButton
+      type="button"
+      variant={primary ? "default" : "outline"}
+      onClick={onClick}
+      disabled={disabled}
+    >
       {children}
     </UiButton>
   );

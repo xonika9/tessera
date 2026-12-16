@@ -1,3 +1,4 @@
+import { isMockDocumentUrl } from "#app/platform/mode";
 import { fetchRemoteFavicon } from "#app/platform/remote-favicon";
 import { type BookmarkNode, type PlatformAdapters, SETTINGS_WINDOW } from "#app/platform/types";
 import { broadcast } from "#app/shared/broadcast";
@@ -121,10 +122,20 @@ export function createChromePlatform(): PlatformAdapters {
       },
       async openSettings(section) {
         const base = chrome.runtime.getURL("settings.html");
+        const baseUrl = new URL(base);
+        const isRealSettingsDocument = (documentUrl?: string) => {
+          if (!documentUrl || isMockDocumentUrl(documentUrl)) return false;
+          try {
+            const url = new URL(documentUrl);
+            return url.origin === baseUrl.origin && url.pathname === baseUrl.pathname;
+          } catch {
+            return false;
+          }
+        };
         const contexts = await chrome.runtime.getContexts({
           contextTypes: [chrome.runtime.ContextType.TAB],
         });
-        const open = contexts.find((context) => context.documentUrl?.startsWith(base));
+        const open = contexts.find((context) => isRealSettingsDocument(context.documentUrl));
         if (open) {
           await chrome.windows.update(open.windowId, { focused: true });
           if (section) broadcast({ type: "settings-section", section });

@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import { useRef, useState } from "react";
+import { decode } from "#app/newtab/favicon/custom-icons";
 import { clearFaviconCache } from "#app/newtab/favicon/favicon-visual";
 import { useT } from "#app/newtab/i18n";
 import {
@@ -22,7 +23,7 @@ import {
   backupFileName,
   createBackup,
   readBackup,
-  restoreBackup,
+  restoreBackupWithRollback,
 } from "#app/shared/backup";
 import { broadcast } from "#app/shared/broadcast";
 import { BlendModeSchema, TEXT_COLOR_MODES, type TesseraConfig } from "#app/shared/config";
@@ -34,10 +35,13 @@ import { listFolders } from "#app/shared/tree";
 function useConfig() {
   const config = useConfigStore((s) => s.config);
   const patchConfig = useConfigStore((s) => s.patchConfig);
+  // The store reports failures in `saveError`; this handler only avoids unhandled rejections.
+  const save = (recipe: (config: TesseraConfig) => TesseraConfig) =>
+    void patchConfig(recipe).catch(() => undefined);
   /** Shallow-merges into one top-level section of the config. */
   const patch = <K extends keyof TesseraConfig>(key: K, value: Partial<TesseraConfig[K]>) =>
-    void patchConfig((c) => ({ ...c, [key]: { ...(c[key] as object), ...value } }));
-  return { config, patch, patchConfig };
+    save((c) => ({ ...c, [key]: { ...(c[key] as object), ...value } }));
+  return { config, patch, save };
 }
 
 const percent = (value: number) => `${Math.round(value * 100)}%`;
@@ -444,7 +448,18 @@ export function BackgroundSection() {
       return;
     }
     setError(null);
-    await getKeyValueStore().set(KV_KEYS.wallpaper, file);
+    try {
+      await decode(file);
+    } catch {
+      setError(t("background.readError"));
+      return;
+    }
+    try {
+      await getKeyValueStore().set(KV_KEYS.wallpaper, file);
+    } catch {
+      setError(t("background.saveError"));
+      return;
+    }
     patch("theme", { backgroundSource: "file", backgroundFileName: file.name });
     broadcast({ type: "wallpaper-changed" });
   };
@@ -573,7 +588,7 @@ export function SearchSection() {
 
 export function LanguageSection() {
   const t = useT();
-  const { config, patchConfig } = useConfig();
+  const { config, save } = useConfig();
   const detected = resolveLocale("auto", getPlatform().i18n.getUILanguage());
   return (
     <>
@@ -587,11 +602,26 @@ export function LanguageSection() {
             { value: "en", label: LANGUAGE_NAMES.en },
             { value: "ru", label: LANGUAGE_NAMES.ru },
           ]}
-          onChange={(language) => void patchConfig((c) => ({ ...c, language }))}
+          onChange={(language) => save((c) => ({ ...c, language }))}
         />
       </Group>
     </>
   );
+}
+
+/** Decodes an image through a temporary object URL so unreadable bytes fail before restore. */
+async function validateImage(blob: Blob): Promise<void> {
+  const url = URL.createObjectURL(blob);
+  const image = new Image();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error("image could not be decoded"));
+      image.src = url;
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 function download(name: string, text: string) {
@@ -609,36 +639,87 @@ export function BackupSection() {
   const updateConfig = useConfigStore((s) => s.updateConfig);
   const tree = useBookmarksStore((s) => s.tree);
   const fileRef = useRef<HTMLInputElement>(null);
+  const busyRef = useRef(false);
+  const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const backup = async () => {
-    const payload = await createBackup(config, getKeyValueStore(), tree);
-    download(backupFileName(), JSON.stringify(payload, null, 2));
-    setStatus({ ok: true, text: t("backup.saved") });
+  const exclusive = async (task: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await task();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   };
 
-  const restore = async (file: File | undefined) => {
-    if (!file) return;
-    try {
-      const payload = readBackup(await file.text());
-      const next = await restoreBackup(payload, getKeyValueStore(), tree);
-      await updateConfig(next);
-      broadcast({ type: "wallpaper-changed" });
-      broadcast({ type: "custom-icons-changed" });
-      setStatus({ ok: true, text: t("backup.restored") });
-    } catch (error) {
-      let text: string;
-      if (!(error instanceof BackupError)) {
-        text = t("backup.errorRestore", {
-          detail: error instanceof Error ? error.message : String(error),
+  const backup = () =>
+    exclusive(async () => {
+      try {
+        const payload = await createBackup(config, getKeyValueStore(), tree);
+        download(backupFileName(), JSON.stringify(payload, null, 2));
+        setStatus({ ok: true, text: t("backup.saved") });
+      } catch (error) {
+        setStatus({
+          ok: false,
+          text: t("backup.errorExport", {
+            detail: error instanceof Error ? error.message : String(error),
+          }),
         });
-      } else if (error.kind === "json") {
-        text = t("backup.errorJson");
-      } else {
-        text = t("backup.errorFormat", { detail: error.detail });
       }
-      setStatus({ ok: false, text });
-    }
+    });
+
+  const restore = (file: File | undefined) => {
+    if (!file) return;
+    const errorDetail = (error: unknown) =>
+      error instanceof Error ? error.message : String(error);
+    return exclusive(async () => {
+      try {
+        const payload = readBackup(await file.text());
+        const restored = await restoreBackupWithRollback(
+          payload,
+          getKeyValueStore(),
+          tree,
+          validateImage,
+        );
+        try {
+          await updateConfig(restored.config);
+        } catch (error) {
+          try {
+            await restored.rollback();
+          } catch (rollbackError) {
+            setStatus({
+              ok: false,
+              text: t("backup.errorRestoreRollbackFailed", {
+                detail: errorDetail(error),
+                rollbackDetail: errorDetail(rollbackError),
+              }),
+            });
+            return;
+          }
+          setStatus({
+            ok: false,
+            text: t("backup.errorRestoreRolledBack", { detail: errorDetail(error) }),
+          });
+          return;
+        }
+        broadcast({ type: "wallpaper-changed" });
+        broadcast({ type: "custom-icons-changed" });
+        setStatus({ ok: true, text: t("backup.restored") });
+      } catch (error) {
+        let text: string;
+        if (!(error instanceof BackupError)) {
+          text = t("backup.errorRestore", { detail: errorDetail(error) });
+        } else if (error.kind === "json") {
+          text = t("backup.errorJson");
+        } else {
+          text = t("backup.errorFormat", { detail: error.detail });
+        }
+        setStatus({ ok: false, text });
+      }
+    });
   };
 
   return (
@@ -647,7 +728,7 @@ export function BackupSection() {
       <Group title={t("backup.backup")}>
         <Hint>{t("backup.backupHint")}</Hint>
         <div className="flex items-center gap-3">
-          <Button primary onClick={() => void backup()}>
+          <Button primary disabled={busy} onClick={() => void backup()}>
             {t("backup.backup")}
           </Button>
         </div>
@@ -655,7 +736,9 @@ export function BackupSection() {
       <Group title={t("backup.restore")}>
         <Hint>{t("backup.restoreHint")}</Hint>
         <div className="flex items-center gap-3">
-          <Button onClick={() => fileRef.current?.click()}>{t("backup.restore")}</Button>
+          <Button disabled={busy} onClick={() => fileRef.current?.click()}>
+            {t("backup.restore")}
+          </Button>
           <input
             ref={fileRef}
             type="file"
@@ -663,8 +746,9 @@ export function BackupSection() {
             hidden
             data-testid="restore-input"
             onChange={(e) => {
-              void restore(e.target.files?.[0]);
+              const file = e.target.files?.[0];
               e.target.value = "";
+              void restore(file);
             }}
           />
         </div>

@@ -3,6 +3,9 @@ import { type BrowserContext, chromium, type Page, type Worker } from "@playwrig
 
 const distPath = resolve(import.meta.dirname, "../dist");
 
+export const REAL_DB_NAME = "tessera";
+export const MOCK_DB_NAME = "tessera:mock";
+
 export async function launchExtension(
   viewport = { width: 1440, height: 900 },
   locale = "en-US",
@@ -137,37 +140,44 @@ export function tileByLabel(page: Page, label: string) {
 
 /** Generates a gradient wallpaper in-page and stores it where the app reads uploaded files. */
 export async function seedWallpaper(page: Page, stops = ["#f2b36b", "#e0607e", "#4b3f8f"]) {
-  await page.evaluate(async (colors) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 1440;
-    canvas.height = 900;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("no 2d context");
-    const gradient = ctx.createLinearGradient(0, 0, 1440, 900);
-    colors.forEach((color, i) => {
-      gradient.addColorStop(i / (colors.length - 1), color);
-    });
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, 1440, 900);
-    for (let i = 0; i < 14; i++) {
-      ctx.fillStyle = `rgba(255, 255, 255, ${0.04 + (i % 4) * 0.02})`;
-      ctx.beginPath();
-      ctx.arc((i * 211) % 1440, (i * 137) % 900, 60 + ((i * 47) % 180), 0, Math.PI * 2);
-      ctx.fill();
-    }
-    const blob = await new Promise<Blob>((done, fail) =>
-      canvas.toBlob((b) => (b ? done(b) : fail(new Error("toBlob failed"))), "image/png"),
-    );
-    await new Promise<void>((done, fail) => {
-      const request = indexedDB.open("tessera", 1);
-      request.onupgradeneeded = () => request.result.createObjectStore("kv");
-      request.onerror = () => fail(request.error);
-      request.onsuccess = () => {
-        const tx = request.result.transaction("kv", "readwrite");
-        tx.objectStore("kv").put(blob, "wallpaper");
-        tx.oncomplete = () => done();
-        tx.onerror = () => fail(tx.error);
-      };
-    });
-  }, stops);
+  const dbName = new URL(page.url()).searchParams.get("mock") === "1" ? MOCK_DB_NAME : REAL_DB_NAME;
+  await page.evaluate(
+    async ({ colors, dbName }) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1440;
+      canvas.height = 900;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("no 2d context");
+      const gradient = ctx.createLinearGradient(0, 0, 1440, 900);
+      colors.forEach((color, i) => {
+        gradient.addColorStop(i / (colors.length - 1), color);
+      });
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 1440, 900);
+      for (let i = 0; i < 14; i++) {
+        ctx.fillStyle = `rgba(255, 255, 255, ${0.04 + (i % 4) * 0.02})`;
+        ctx.beginPath();
+        ctx.arc((i * 211) % 1440, (i * 137) % 900, 60 + ((i * 47) % 180), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const blob = await new Promise<Blob>((done, fail) =>
+        canvas.toBlob((b) => (b ? done(b) : fail(new Error("toBlob failed"))), "image/png"),
+      );
+      await new Promise<void>((done, fail) => {
+        const request = indexedDB.open(dbName, 1);
+        request.onupgradeneeded = () => request.result.createObjectStore("kv");
+        request.onerror = () => fail(request.error);
+        request.onsuccess = () => {
+          const tx = request.result.transaction("kv", "readwrite");
+          tx.objectStore("kv").put(blob, "wallpaper");
+          tx.oncomplete = () => {
+            request.result.close();
+            done();
+          };
+          tx.onerror = () => fail(tx.error);
+        };
+      });
+    },
+    { colors: stops, dbName },
+  );
 }

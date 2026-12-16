@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "#app/components/ui/button";
+import { LoadError } from "#app/newtab/components/LoadError";
 import { useDocumentLanguage, useT } from "#app/newtab/i18n";
 import {
   BackgroundSection,
@@ -22,8 +23,12 @@ import {
   SearchSection,
   ThemeSection,
 } from "#app/newtab/settings/sections";
-import { startBookmarksSync, useBookmarksStore } from "#app/newtab/state/bookmarks-store";
-import { startConfigSync, useConfigStore } from "#app/newtab/state/config-store";
+import {
+  retryBookmarksSync,
+  startBookmarksSync,
+  useBookmarksStore,
+} from "#app/newtab/state/bookmarks-store";
+import { retryConfigSync, startConfigSync, useConfigStore } from "#app/newtab/state/config-store";
 import { onBroadcast } from "#app/shared/broadcast";
 import type { MessageKey } from "#app/shared/i18n";
 import { SETTINGS_SECTIONS, type SettingsSection } from "#app/shared/settings-sections";
@@ -77,8 +82,12 @@ export function SettingsApp() {
   const t = useT();
   // Backup reads the bookmark tree (icons are saved and matched by URL): wait for both.
   const configLoaded = useConfigStore((s) => s.loaded);
+  const configError = useConfigStore((s) => s.error);
+  const saveError = useConfigStore((s) => s.saveError);
   const bookmarksLoaded = useBookmarksStore((s) => s.loaded);
+  const bookmarksError = useBookmarksStore((s) => s.error);
   const loaded = configLoaded && bookmarksLoaded;
+  const failed = !loaded && (configError || bookmarksError);
   const [section, setSectionState] = useState<SettingsSection>(sectionFromHash);
   useDocumentLanguage();
 
@@ -119,6 +128,10 @@ export function SettingsApp() {
   }, []);
 
   const Section = SECTIONS[section];
+  const retry = () => {
+    if (useConfigStore.getState().error) retryConfigSync();
+    if (useBookmarksStore.getState().error) retryBookmarksSync();
+  };
 
   return (
     <div className="flex h-full text-sm" data-testid="settings">
@@ -156,7 +169,17 @@ export function SettingsApp() {
         className="flex min-w-0 flex-1 flex-col gap-6 overflow-y-auto px-8 pt-5 pb-7"
         data-testid={`settings-${section}`}
       >
+        {saveError && (
+          <p
+            className="shrink-0 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive text-sm"
+            role="alert"
+            data-testid="settings-save-error"
+          >
+            {t("settings.saveError")}
+          </p>
+        )}
         {loaded && <Section />}
+        {failed && <LoadError onRetry={retry} className="flex-1" />}
       </main>
     </div>
   );

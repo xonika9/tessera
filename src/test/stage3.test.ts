@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { BookmarkNode } from "#app/platform/types";
-import { BackupError, createBackup, readBackup, restoreBackup } from "#app/shared/backup";
+import {
+  BackupError,
+  createBackup,
+  readBackup,
+  restoreBackup,
+  restoreBackupWithRollback,
+} from "#app/shared/backup";
 import { DEFAULT_CONFIG, TesseraConfigSchema } from "#app/shared/config";
 import { createTranslator, resolveLocale } from "#app/shared/i18n";
 import { createMemoryStore, KV_KEYS } from "#app/shared/kv";
@@ -183,6 +189,141 @@ describe("backup", () => {
     expect(payload.config.theme.filterColor).toBe("#aabbcc");
   });
 
+  it("round-trips distinct custom icons for bookmarks sharing a URL in both key orders", async () => {
+    const tree = treeWith([
+      { id: "1-1", url: "https://example.com/same" },
+      { id: "1-2", url: "http://www.example.com/same/#fragment" },
+    ]);
+    const orders = [
+      ["1-1", "1-2"],
+      ["1-2", "1-1"],
+    ] as const;
+    for (const order of orders) {
+      const source = createMemoryStore();
+      for (const id of order) {
+        const data = id === "1-1" ? [1, 1, 1] : [2, 2, 2];
+        await source.set(
+          `${KV_KEYS.iconPrefix}${id}`,
+          new Blob([new Uint8Array(data)], { type: "image/png" }),
+        );
+      }
+      const payload = await createBackup(DEFAULT_CONFIG, source, tree);
+      expect(Object.keys(payload.customIcons ?? {})).toEqual([...order]);
+
+      const target = createMemoryStore();
+      await restoreBackup(readBackup(JSON.stringify(payload)), target, tree);
+      expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}1-1`))).toEqual([1, 1, 1]);
+      expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}1-2`))).toEqual([2, 2, 2]);
+    }
+  });
+
+  it("assigns a single icon entry to every bookmark with the same normalized URL", async () => {
+    const source = createMemoryStore();
+    await source.set(
+      `${KV_KEYS.iconPrefix}10`,
+      new Blob([new Uint8Array([5, 6])], { type: "image/png" }),
+    );
+    const payload = await createBackup(
+      DEFAULT_CONFIG,
+      source,
+      treeWith([{ id: "10", url: "https://example.com/page" }]),
+    );
+
+    const target = createMemoryStore();
+    await restoreBackup(
+      readBackup(JSON.stringify(payload)),
+      target,
+      treeWith([
+        { id: "70", url: "https://www.example.com/page/" },
+        { id: "71", url: "http://example.com/page#top" },
+      ]),
+    );
+    expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}70`))).toEqual([5, 6]);
+    expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}71`))).toEqual([5, 6]);
+  });
+
+  it("rejects conflicting icons for the same URL without an exact id match before writing", async () => {
+    const source = createMemoryStore();
+    await source.set(
+      `${KV_KEYS.iconPrefix}10`,
+      new Blob([new Uint8Array([1])], { type: "image/png" }),
+    );
+    await source.set(
+      `${KV_KEYS.iconPrefix}11`,
+      new Blob([new Uint8Array([2])], { type: "image/png" }),
+    );
+    const payload = await createBackup(
+      DEFAULT_CONFIG,
+      source,
+      treeWith([
+        { id: "10", url: "https://example.com/same" },
+        { id: "11", url: "https://example.com/same" },
+      ]),
+    );
+
+    const target = createMemoryStore();
+    await target.set(KV_KEYS.wallpaper, png());
+    await target.set(
+      `${KV_KEYS.iconPrefix}existing`,
+      new Blob([new Uint8Array([9, 9])], { type: "image/png" }),
+    );
+    const error = await restoreBackup(
+      readBackup(JSON.stringify(payload)),
+      target,
+      treeWith([
+        { id: "500", url: "https://example.com/same" },
+        { id: "501", url: "http://www.example.com/same/" },
+      ]),
+    ).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(BackupError);
+    expect((error as BackupError).kind).toBe("format");
+    expect((error as BackupError).detail).toMatch(/conflicting custom icons/);
+    expect(await bytes(await target.get<Blob>(KV_KEYS.wallpaper))).toEqual([...PNG_BYTES]);
+    expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}existing`))).toEqual([9, 9]);
+    expect(await target.get(`${KV_KEYS.iconPrefix}500`)).toBeUndefined();
+    expect(await target.get(`${KV_KEYS.iconPrefix}501`)).toBeUndefined();
+  });
+
+  it("restores legacy icons by id for bookmarks only, skipping folders and missing ids", async () => {
+    const target = createMemoryStore();
+    const raw = JSON.stringify({
+      app: "tessera",
+      exportedAt: "x",
+      config: {},
+      customIcons: {
+        folder: "data:image/png;base64,AQ==",
+        bookmark: "data:image/png;base64,Ag==",
+        missing: "data:image/png;base64,Aw==",
+      },
+    });
+    const tree: BookmarkNode[] = [
+      {
+        id: "0",
+        title: "",
+        children: [
+          {
+            id: "1",
+            parentId: "0",
+            title: "Bar",
+            children: [
+              { id: "folder", parentId: "1", title: "Folder", children: [] },
+              { id: "bookmark", parentId: "1", title: "Bookmark", url: "https://a.b/" },
+            ],
+          },
+        ],
+      },
+    ];
+
+    await restoreBackup(readBackup(raw), target, tree);
+    expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}bookmark`))).toEqual([2]);
+    expect(await target.get(`${KV_KEYS.iconPrefix}folder`)).toBeUndefined();
+    expect(await target.get(`${KV_KEYS.iconPrefix}missing`)).toBeUndefined();
+    expect((await target.entries(KV_KEYS.iconPrefix)).map(([key]) => key)).toEqual([
+      `${KV_KEYS.iconPrefix}bookmark`,
+    ]);
+  });
+
   it("keeps the current assets when the backup's image data is broken", async () => {
     const target = createMemoryStore();
     const wallpaper = png();
@@ -206,6 +347,74 @@ describe("backup", () => {
     expect(error).toBeInstanceOf(BackupError);
     expect(await target.get(KV_KEYS.wallpaper)).toBe(wallpaper);
     expect(await target.get(`${KV_KEYS.iconPrefix}1-1`)).toBeInstanceOf(Blob);
+  });
+
+  it("replaces wallpaper and icons in one change and leaves favicon entries alone", async () => {
+    const store = createMemoryStore();
+    const favicon = { v: 1, color: "#000", hasFavicon: true };
+    await store.set(KV_KEYS.wallpaper, png());
+    await store.set(`${KV_KEYS.iconPrefix}old`, png());
+    await store.set(`${KV_KEYS.faviconPrefix}github.com`, favicon);
+    await store.replace({
+      prefixes: [KV_KEYS.iconPrefix],
+      keys: [KV_KEYS.wallpaper],
+      puts: [
+        [KV_KEYS.wallpaper, new Blob([new Uint8Array([4, 5, 6])])],
+        [`${KV_KEYS.iconPrefix}1-1`, new Blob([new Uint8Array([7, 8])])],
+      ],
+    });
+    expect(await bytes(await store.get<Blob>(KV_KEYS.wallpaper))).toEqual([4, 5, 6]);
+    expect(await bytes(await store.get<Blob>(`${KV_KEYS.iconPrefix}1-1`))).toEqual([7, 8]);
+    expect(await store.get(`${KV_KEYS.iconPrefix}old`)).toBeUndefined();
+    expect(await store.get(`${KV_KEYS.faviconPrefix}github.com`)).toEqual(favicon);
+  });
+
+  it("returns a rollback that restores the previous image snapshot", async () => {
+    const store = createMemoryStore();
+    await store.set(KV_KEYS.wallpaper, new Blob([new Uint8Array([1, 2, 3])]));
+    await store.set(`${KV_KEYS.iconPrefix}1-1`, new Blob([new Uint8Array([9, 9])]));
+    await store.set(`${KV_KEYS.iconPrefix}stale`, new Blob([new Uint8Array([8])]));
+    await store.set(`${KV_KEYS.faviconPrefix}github.com`, { v: 1 });
+    const raw = JSON.stringify({
+      app: "tessera",
+      exportedAt: "x",
+      config: {},
+      backgroundDataUrl: "data:image/png;base64,BAUG",
+      customIcons: { "1-1": "data:image/png;base64,BwgJ" },
+    });
+    const sameTargetTree = treeWith([{ id: "1-1", url: "https://a.b/" }]);
+    const restored = await restoreBackupWithRollback(readBackup(raw), store, sameTargetTree);
+    expect(await bytes(await store.get<Blob>(KV_KEYS.wallpaper))).toEqual([4, 5, 6]);
+    expect(await bytes(await store.get<Blob>(`${KV_KEYS.iconPrefix}1-1`))).toEqual([7, 8, 9]);
+    expect(await store.get(`${KV_KEYS.iconPrefix}stale`)).toBeUndefined();
+
+    await restored.rollback();
+    expect(await bytes(await store.get<Blob>(KV_KEYS.wallpaper))).toEqual([1, 2, 3]);
+    expect(await bytes(await store.get<Blob>(`${KV_KEYS.iconPrefix}1-1`))).toEqual([9, 9]);
+    expect(await bytes(await store.get<Blob>(`${KV_KEYS.iconPrefix}stale`))).toEqual([8]);
+    expect(await store.get(`${KV_KEYS.faviconPrefix}github.com`)).toEqual({ v: 1 });
+  });
+
+  it("rejects the rollback when writing the previous snapshot fails", async () => {
+    const store = createMemoryStore();
+    await store.set(KV_KEYS.wallpaper, png());
+    let calls = 0;
+    const flaky = {
+      ...store,
+      async replace(change: Parameters<typeof store.replace>[0]) {
+        calls += 1;
+        if (calls === 2) throw new Error("rollback write failed");
+        await store.replace(change);
+      },
+    };
+    const raw = JSON.stringify({
+      app: "tessera",
+      exportedAt: "x",
+      config: {},
+      backgroundDataUrl: "data:image/png;base64,BAUG",
+    });
+    const restored = await restoreBackupWithRollback(readBackup(raw), flaky, []);
+    await expect(restored.rollback()).rejects.toThrow("rollback write failed");
   });
 });
 

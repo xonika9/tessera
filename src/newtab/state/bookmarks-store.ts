@@ -19,6 +19,8 @@ interface BookmarksState {
   tree: BookmarkNode[];
   index: NodeIndex;
   loaded: boolean;
+  /** The last tree read failed; a loaded tree still keeps its last good snapshot. */
+  error: boolean;
   /** Folder ids from the active top-level folder down to the folder shown in the grid. */
   path: string[];
   openRoot(id: string): void;
@@ -32,6 +34,7 @@ export const useBookmarksStore = create<BookmarksState>((set, get) => ({
   tree: [],
   index: new Map(),
   loaded: false,
+  error: false,
   path: [],
   openRoot(id) {
     const { path } = get();
@@ -90,8 +93,16 @@ export function visibleBookmarkIds(
   return visible;
 }
 
+let retryBookmarks: (() => void) | null = null;
+
+/** Retries the active bookmark sync after a failed tree read. */
+export function retryBookmarksSync(): void {
+  retryBookmarks?.();
+}
+
 export function startBookmarksSync(): () => void {
   const { bookmarks } = getPlatform();
+  let alive = true;
   const load = async () => {
     const tree = await bookmarks.getTree();
     if (!alive) return;
@@ -101,7 +112,7 @@ export function startBookmarksSync(): () => void {
     const current = currentPathTo(index, state.path) ?? [];
     const fromHash = state.loaded ? null : folderFromHash(index);
     const path = fromHash ?? (current.length > 0 ? current : roots[0] ? [roots[0].id] : []);
-    useBookmarksStore.setState({ tree, index, path, loaded: true });
+    useBookmarksStore.setState({ tree, index, path, loaded: true, error: false });
     useUiStore
       .getState()
       .reconcileBookmarks(
@@ -111,11 +122,12 @@ export function startBookmarksSync(): () => void {
   };
   // One reload at a time; changes arriving meanwhile collapse into a single follow-up
   // reload. This keeps a burst of events (moving a selection) from piling up `getTree`
-  // calls and an older tree from landing after a newer one.
-  let alive = true;
+  // calls and an older tree from landing after a newer one. A failed read still lets the
+  // coalesced reload run next, and keeps the last good snapshot for loaded pages.
   let running = false;
   let again = false;
   const refresh = async () => {
+    if (!alive) return;
     if (running) {
       again = true;
       return;
@@ -124,16 +136,23 @@ export function startBookmarksSync(): () => void {
     try {
       do {
         again = false;
-        await load();
+        try {
+          await load();
+        } catch {
+          if (alive) useBookmarksStore.setState({ error: true });
+        }
       } while (again && alive);
     } finally {
       running = false;
     }
   };
+  const retry = () => void refresh();
+  retryBookmarks = retry;
   void refresh();
   const stop = bookmarks.subscribe(() => void refresh());
   return () => {
     alive = false;
+    if (retryBookmarks === retry) retryBookmarks = null;
     stop();
   };
 }

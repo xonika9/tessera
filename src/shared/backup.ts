@@ -2,7 +2,7 @@ import { ZodError } from "zod";
 import type { BookmarkNode } from "#app/platform/types";
 import { type BackupPayload, parseBackupJson, type TesseraConfig } from "#app/shared/config";
 import { type KeyValueStore, KV_KEYS } from "#app/shared/kv";
-import { indexTree, type NodeIndex } from "#app/shared/tree";
+import { indexTree, isBookmark } from "#app/shared/tree";
 import { bookmarkUrlKey } from "#app/shared/url";
 
 /** Raised by `readBackup`; `kind` selects the localized message. */
@@ -22,7 +22,8 @@ export async function blobToDataUrl(blob: Blob): Promise<string> {
   for (let i = 0; i < bytes.length; i += 0x8000) {
     binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   }
-  const type = blob.type.startsWith("image/") ? blob.type : "image/png";
+  const mime = blob.type.split(";")[0]?.trim().toLowerCase() ?? "";
+  const type = mime.startsWith("image/") ? mime : "image/png";
   return `data:${type};base64,${btoa(binary)}`;
 }
 
@@ -81,19 +82,27 @@ export async function createBackup(
   };
 }
 
-/**
- * Bookmark ids an icon from a backup belongs to: every bookmark with the same URL
- * (`bookmarkUrlKey`) when the backup knows it, otherwise the original id if it still
- * exists in this browser (backups made before URLs were recorded).
- */
-function restoreTargets(
-  id: string,
-  url: string | undefined,
-  byUrl: Map<string, string[]>,
-  index: NodeIndex,
-): string[] {
-  if (url) return byUrl.get(bookmarkUrlKey(url)) ?? [];
-  return index.has(id) ? [id] : [];
+interface DecodedIcon {
+  blob: Blob;
+  bytes: Uint8Array;
+  type: string;
+}
+
+async function decodeIcon(dataUrl: string): Promise<DecodedIcon> {
+  const blob = dataUrlToBlob(dataUrl);
+  return {
+    blob,
+    bytes: new Uint8Array(await blob.arrayBuffer()),
+    type: blob.type,
+  };
+}
+
+function sameIcon(a: DecodedIcon, b: DecodedIcon): boolean {
+  return (
+    a.type === b.type &&
+    a.bytes.length === b.bytes.length &&
+    a.bytes.every((byte, index) => byte === b.bytes[index])
+  );
 }
 
 export function backupFileName(now = new Date()): string {
@@ -115,15 +124,29 @@ export function readBackup(raw: string): BackupPayload {
   }
 }
 
+/** Browser-side check that a decoded asset can actually be rendered (e.g. via `Image`). */
+export type ImageValidator = (blob: Blob, label: string) => Promise<void>;
+
+export interface RestoreSession {
+  config: TesseraConfig;
+  /**
+   * Atomically puts back the wallpaper and custom icons from before the restore.
+   * Rejects if that write itself fails.
+   */
+  rollback(): Promise<void>;
+}
+
 /**
- * Replaces wallpaper and custom icons in IndexedDB with the backup's assets
- * and returns the config to apply.
+ * Replaces wallpaper and custom icons in IndexedDB with the backup's assets in one
+ * transaction and returns the config to apply plus a handle that restores the
+ * previous image snapshot if saving the config fails.
  */
-export async function restoreBackup(
+export async function restoreBackupWithRollback(
   payload: BackupPayload,
   kv: KeyValueStore,
   tree: BookmarkNode[],
-): Promise<TesseraConfig> {
+  validateImage?: ImageValidator,
+): Promise<RestoreSession> {
   const index = indexTree(tree);
   const byUrl = new Map<string, string[]>();
   for (const node of index.values()) {
@@ -133,21 +156,114 @@ export async function restoreBackup(
     if (ids) ids.push(node.id);
     else byUrl.set(key, [node.id]);
   }
-  // Decode everything first: a broken file must leave the current assets untouched.
+  // Decode everything first: a broken or ambiguous file must leave the current assets untouched.
+  const assets: { label: string; blob: Blob }[] = [];
   const wallpaper = payload.backgroundDataUrl ? dataUrlToBlob(payload.backgroundDataUrl) : null;
+  if (wallpaper) assets.push({ label: "wallpaper", blob: wallpaper });
   const urls = payload.customIconUrls ?? {};
-  const icons = Object.entries(payload.customIcons ?? {}).flatMap(([id, dataUrl]) => {
-    const blob = dataUrlToBlob(dataUrl);
-    const url = Object.hasOwn(urls, id) ? urls[id] : undefined;
-    return restoreTargets(id, url, byUrl, index).map((target) => ({
-      key: `${KV_KEYS.iconPrefix}${target}`,
-      blob,
-    }));
-  });
-  await Promise.all([kv.delete(KV_KEYS.wallpaper), kv.deleteByPrefix(KV_KEYS.iconPrefix)]);
-  await Promise.all([
-    wallpaper ? kv.set(KV_KEYS.wallpaper, wallpaper) : undefined,
-    ...icons.map(({ key, blob }) => kv.set(key, blob)),
+  const entries = await Promise.all(
+    Object.entries(payload.customIcons ?? {}).map(async ([id, dataUrl]) => {
+      const icon = await decodeIcon(dataUrl);
+      const url = Object.hasOwn(urls, id) ? urls[id] : undefined;
+      return { id, icon, urlKey: url ? bookmarkUrlKey(url) : undefined };
+    }),
+  );
+  for (const entry of entries) {
+    assets.push({ label: `customIcons.${entry.id}`, blob: entry.icon.blob });
+  }
+  const byUrlIcons = new Map<string, typeof entries>();
+  for (const entry of entries) {
+    if (entry.urlKey === undefined) continue;
+    const group = byUrlIcons.get(entry.urlKey);
+    if (group) group.push(entry);
+    else byUrlIcons.set(entry.urlKey, [entry]);
+  }
+  const assignments = new Map<string, DecodedIcon>();
+  const assign = (targetId: string, icon: DecodedIcon) => {
+    const existing = assignments.get(targetId);
+    if (existing && !sameIcon(existing, icon)) {
+      throw new BackupError("format", `conflicting custom icons for bookmark ${targetId}`);
+    }
+    assignments.set(targetId, icon);
+  };
+  for (const [urlKey, group] of byUrlIcons) {
+    const targets = byUrl.get(urlKey) ?? [];
+    if (targets.length === 0) continue;
+    const distinct = group.filter(
+      (entry, index) => group.findIndex((other) => sameIcon(other.icon, entry.icon)) === index,
+    );
+    const shared = distinct.length === 1 ? distinct[0] : undefined;
+    if (shared) {
+      for (const target of targets) assign(target, shared.icon);
+      continue;
+    }
+    for (const target of targets) {
+      // Several different icons share this URL (bookmarks with the same link): only the
+      // entry with the exact bookmark id + URL may claim the target.
+      const exact = group.find((entry) => entry.id === target);
+      if (!exact) {
+        throw new BackupError(
+          "format",
+          `conflicting custom icons for the same URL (${urlKey}) without a matching bookmark id`,
+        );
+      }
+      assign(target, exact.icon);
+    }
+  }
+  for (const entry of entries) {
+    if (entry.urlKey !== undefined) continue;
+    const node = index.get(entry.id);
+    if (node && isBookmark(node)) assign(entry.id, entry.icon);
+  }
+  if (validateImage) {
+    // Sequential so a broken image stops before later assets are decoded or written.
+    for (const { label, blob } of assets) {
+      try {
+        await validateImage(blob, label);
+      } catch {
+        throw new BackupError("format", `${label}: image data could not be decoded`);
+      }
+    }
+  }
+  const icons = [...assignments].map(([target, icon]) => ({
+    key: `${KV_KEYS.iconPrefix}${target}`,
+    blob: icon.blob,
+  }));
+  const [previousWallpaper, previousIcons] = await Promise.all([
+    kv.get<Blob>(KV_KEYS.wallpaper),
+    kv.entries<Blob>(KV_KEYS.iconPrefix),
   ]);
-  return payload.config;
+  const replaceAssets = (nextWallpaper: Blob | null, nextIcons: [string, Blob][]) =>
+    kv.replace({
+      prefixes: [KV_KEYS.iconPrefix],
+      keys: [KV_KEYS.wallpaper],
+      puts: [
+        ...(nextWallpaper ? [[KV_KEYS.wallpaper, nextWallpaper] as [string, Blob]] : []),
+        ...nextIcons,
+      ],
+    });
+  // Only wallpaper and `icon:` keys change in this transaction; favicon caches stay.
+  await replaceAssets(
+    wallpaper,
+    icons.map(({ key, blob }) => [key, blob]),
+  );
+  return {
+    config: payload.config,
+    async rollback() {
+      await replaceAssets(previousWallpaper ?? null, previousIcons);
+    },
+  };
+}
+
+/**
+ * Replaces wallpaper and custom icons in IndexedDB with the backup's assets
+ * and returns the config to apply.
+ */
+export async function restoreBackup(
+  payload: BackupPayload,
+  kv: KeyValueStore,
+  tree: BookmarkNode[],
+  validateImage?: ImageValidator,
+): Promise<TesseraConfig> {
+  return (await restoreBackupWithRollback(payload, kv, tree, validateImage)).config;
 }

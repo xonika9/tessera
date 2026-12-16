@@ -218,6 +218,10 @@ declare global {
     __tesseraMockMoveFailure?: { remaining: number };
     /** Test hook: fail bookmark creation once this many creates have succeeded. */
     __tesseraFailCreateAfter?: number;
+    /** One-shot failures injected by Playwright error-path tests. */
+    __tesseraFailNext?: { getTree?: number; getActive?: number };
+    /** Bookmarks created through the mock platform, inspected by Playwright tests. */
+    __tesseraCreatedBookmarks?: { parentId?: string; title?: string; url?: string }[];
   }
 }
 
@@ -254,6 +258,11 @@ export function createMockPlatform(): PlatformAdapters {
     isExtension: false,
     bookmarks: {
       async getTree() {
+        const failures = typeof window === "undefined" ? undefined : window.__tesseraFailNext;
+        if (failures?.getTree && failures.getTree > 0) {
+          failures.getTree -= 1;
+          throw new Error("Mocked bookmarks.getTree failure");
+        }
         const renumber = (nodes: BookmarkNode[]) => {
           nodes.forEach((node, i) => {
             node.index = i;
@@ -270,6 +279,14 @@ export function createMockPlatform(): PlatformAdapters {
         if (failAfter !== undefined) {
           if (failAfter <= 0) throw new Error("Simulated bookmark creation failure");
           window.__tesseraFailCreateAfter = failAfter - 1;
+        }
+        if (typeof window !== "undefined") {
+          window.__tesseraCreatedBookmarks ??= [];
+          window.__tesseraCreatedBookmarks.push({
+            parentId: input.parentId,
+            title: input.title,
+            url: input.url,
+          });
         }
         const parent = findNode(tree, input.parentId ?? "1");
         const created: BookmarkNode = {
@@ -388,12 +405,17 @@ export function createMockPlatform(): PlatformAdapters {
         logOpened(path, "extension");
       },
       async openSettings(section) {
-        // Same-origin popup window: it shares localStorage (config) and IndexedDB with this page.
+        // Same-origin popup window: it shares the mock localStorage and IndexedDB namespaces.
         const hash = section ? `#${section}` : "";
         const features = `popup,width=${SETTINGS_WINDOW.width},height=${SETTINGS_WINDOW.height}`;
-        window.open(`settings.html?mock=1${hash}`, "tessera-settings", features)?.focus();
+        window.open(`settings.html?mock=1${hash}`, "tessera-settings-mock", features)?.focus();
       },
       async getActive() {
+        const failures = typeof window === "undefined" ? undefined : window.__tesseraFailNext;
+        if (failures?.getActive && failures.getActive > 0) {
+          failures.getActive -= 1;
+          throw new Error("Mocked tabs.getActive failure");
+        }
         return { title: "Example Domain", url: "https://example.com/" };
       },
     },

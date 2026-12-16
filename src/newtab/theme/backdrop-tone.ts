@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { useWallpaperRevision } from "#app/newtab/components/Background";
 import { useConfigStore } from "#app/newtab/state/config-store";
+import { scopedName } from "#app/platform/mode";
 import { bandLuminance, pickTextTone, type TextTone, textBands } from "#app/shared/backdrop";
 import type { TesseraConfig } from "#app/shared/config";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
@@ -106,6 +107,7 @@ export function measureBackdropTone(options: {
 // The last decision is kept in localStorage so a new tab starts with the right text color
 // instead of flashing the theme's text until the wallpaper is measured again.
 const CACHE_KEY = "tessera:backdrop-tone";
+const storageKey = () => scopedName(CACHE_KEY);
 const CacheSchema = z.object({ key: z.string(), tone: z.enum(["light", "dark"]) });
 
 function cacheKey(theme: Theme): string {
@@ -119,7 +121,7 @@ function cacheKey(theme: Theme): string {
 
 function readCachedTone(key: string): TextTone | null {
   try {
-    const parsed = CacheSchema.safeParse(JSON.parse(localStorage.getItem(CACHE_KEY) ?? "null"));
+    const parsed = CacheSchema.safeParse(JSON.parse(localStorage.getItem(storageKey()) ?? "null"));
     return parsed.success && parsed.data.key === key ? parsed.data.tone : null;
   } catch {
     return null;
@@ -128,7 +130,7 @@ function readCachedTone(key: string): TextTone | null {
 
 function writeCachedTone(key: string, tone: TextTone) {
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ key, tone }));
+    localStorage.setItem(storageKey(), JSON.stringify({ key, tone }));
   } catch {
     // Storage may be unavailable; the cache is only an optimization.
   }
@@ -179,8 +181,13 @@ export function useBackdropTone(): TextTone | null {
     if (!wantsFile) return;
     let stale = false;
     void (async () => {
-      const blob = await getKeyValueStore().get<Blob>(KV_KEYS.wallpaper);
-      const canvas = blob ? await loadThumbnail(blob) : null;
+      let canvas: HTMLCanvasElement | null = null;
+      try {
+        const blob = await getKeyValueStore().get<Blob>(KV_KEYS.wallpaper);
+        canvas = blob ? await loadThumbnail(blob) : null;
+      } catch {
+        // A failed read leaves the page without a measured tone, as when no image is set.
+      }
       if (!stale) setThumbnail({ id: fileId, canvas });
     })();
     return () => {

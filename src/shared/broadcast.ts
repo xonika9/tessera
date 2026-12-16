@@ -1,3 +1,4 @@
+import { scopedName } from "#app/platform/mode";
 import type { SettingsSection } from "#app/shared/settings-sections";
 
 /**
@@ -15,15 +16,19 @@ export type TesseraMessage =
 
 const CHANNEL = "tessera";
 
+function openChannel(): BroadcastChannel {
+  return new BroadcastChannel(scopedName(CHANNEL));
+}
+
 /** Delivers `message` to every other open page of the extension (same origin). */
 export function broadcast(message: TesseraMessage): void {
-  const channel = new BroadcastChannel(CHANNEL);
+  const channel = openChannel();
   channel.postMessage(message);
   channel.close();
 }
 
 export function onBroadcast(handler: (message: TesseraMessage) => void): () => void {
-  const channel = new BroadcastChannel(CHANNEL);
+  const channel = openChannel();
   channel.onmessage = (event: MessageEvent<TesseraMessage>) => handler(event.data);
   return () => channel.close();
 }

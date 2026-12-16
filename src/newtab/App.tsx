@@ -4,6 +4,7 @@ import { Background, reloadWallpaper } from "#app/newtab/components/Background";
 import { BookmarkGrid } from "#app/newtab/components/BookmarkGrid";
 import { ContextMenu } from "#app/newtab/components/ContextMenu";
 import { Dock } from "#app/newtab/components/Dock";
+import { LoadError } from "#app/newtab/components/LoadError";
 import { DragGhost, Marquee } from "#app/newtab/components/Overlays";
 import { SearchOverlay } from "#app/newtab/components/SearchOverlay";
 import { Toaster } from "#app/newtab/components/Toaster";
@@ -20,12 +21,13 @@ import { resolveGlobalKey } from "#app/newtab/keyboard";
 import { beginMarquee } from "#app/newtab/marquee";
 import { openContextMenu } from "#app/newtab/menus";
 import {
+  retryBookmarksSync,
   startBookmarksSync,
   useBookmarksStore,
   useCurrentFolder,
   visibleBookmarkIds,
 } from "#app/newtab/state/bookmarks-store";
-import { startConfigSync, useConfigStore } from "#app/newtab/state/config-store";
+import { retryConfigSync, startConfigSync, useConfigStore } from "#app/newtab/state/config-store";
 import { startHistorySync } from "#app/newtab/state/history-sync";
 import { startRecentsSync } from "#app/newtab/state/recents";
 import { hasOverlay, useUiStore } from "#app/newtab/state/ui-store";
@@ -47,6 +49,8 @@ function focusedTileId(): string | null {
 /** Global shortcuts; menus, dialogs, and search handle their own keys while open. */
 function handleKeyDown(event: KeyboardEvent) {
   if (event.defaultPrevented || hasOverlay() || isEditable(event.target)) return;
+  // Search and other global shortcuts must not act before config and bookmarks load.
+  if (!useConfigStore.getState().loaded || !useBookmarksStore.getState().loaded) return;
   const ui = useUiStore.getState();
   const bookmarks = useBookmarksStore.getState();
   const folderId = bookmarks.path[bookmarks.path.length - 1];
@@ -97,7 +101,9 @@ function handleKeyDown(event: KeyboardEvent) {
 
 export function App() {
   const configLoaded = useConfigStore((s) => s.loaded);
+  const configError = useConfigStore((s) => s.error);
   const bookmarksLoaded = useBookmarksStore((s) => s.loaded);
+  const bookmarksError = useBookmarksStore((s) => s.error);
   const folder = useCurrentFolder();
   const clearSelection = useUiStore((s) => s.clearSelection);
 
@@ -145,6 +151,11 @@ export function App() {
   }, [folderId, clearSelection]);
 
   const ready = configLoaded && bookmarksLoaded;
+  const failed = !ready && (configError || bookmarksError);
+  const retry = () => {
+    if (useConfigStore.getState().error) retryConfigSync();
+    if (useBookmarksStore.getState().error) retryBookmarksSync();
+  };
 
   return (
     <>
@@ -163,6 +174,11 @@ export function App() {
             <BookmarkGrid items={folder?.children ?? []} />
           </main>
           <Dock />
+        </div>
+      )}
+      {failed && (
+        <div className="app">
+          <LoadError onRetry={retry} className="flex-1" />
         </div>
       )}
       <Marquee />

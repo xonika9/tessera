@@ -45,7 +45,7 @@ export function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob> {
 }
 
 /** Decodes via `<img>` (unlike `createImageBitmap`, this also handles SVG files). */
-async function decode(file: Blob): Promise<HTMLImageElement> {
+export async function decode(file: Blob): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();

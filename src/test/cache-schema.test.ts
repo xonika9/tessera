@@ -1,10 +1,27 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CACHE_SCHEMA_VERSION,
   createMemoryStore,
+  createPrefixSnapshot,
   ensureCacheSchema,
+  getKeyValueStore,
   KV_KEYS,
 } from "#app/shared/kv";
+
+const deferred = <T>() => {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+};
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await getKeyValueStore().deleteByPrefix(KV_KEYS.iconPrefix);
+});
 
 describe("ensureCacheSchema", () => {
   it("drops tile-color/favicon caches written by another schema version, keeps user data", async () => {
@@ -30,5 +47,153 @@ describe("ensureCacheSchema", () => {
     await kv.set(`${KV_KEYS.faviconPrefix}b.dev`, { v: CACHE_SCHEMA_VERSION });
     expect(await ensureCacheSchema(kv)).toBe(false);
     expect(await kv.entries(KV_KEYS.faviconPrefix)).toHaveLength(1);
+  });
+
+  it("migrates once when concurrent callers race on an old version", async () => {
+    const kv = createMemoryStore();
+    await kv.set(KV_KEYS.cacheSchemaVersion, CACHE_SCHEMA_VERSION - 1);
+    await kv.set(`${KV_KEYS.faviconPrefix}stale.dev`, { v: CACHE_SCHEMA_VERSION - 1 });
+    await kv.set(`${KV_KEYS.iconPrefix}1-1`, "custom");
+    await kv.set(KV_KEYS.wallpaper, "wallpaper");
+
+    const results = await Promise.all([
+      ensureCacheSchema(kv),
+      ensureCacheSchema(kv),
+      ensureCacheSchema(kv),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await kv.entries(KV_KEYS.faviconPrefix)).toEqual([]);
+    expect(await kv.get(`${KV_KEYS.iconPrefix}1-1`)).toBe("custom");
+    expect(await kv.get(KV_KEYS.wallpaper)).toBe("wallpaper");
+    expect(await kv.get(KV_KEYS.cacheSchemaVersion)).toBe(CACHE_SCHEMA_VERSION);
+  });
+
+  it("keeps fresh entries written after the migration when another caller checks the schema", async () => {
+    const kv = createMemoryStore();
+    await kv.set(KV_KEYS.cacheSchemaVersion, CACHE_SCHEMA_VERSION - 1);
+    await kv.set(`${KV_KEYS.faviconPrefix}stale.dev`, { v: CACHE_SCHEMA_VERSION - 1 });
+    expect(await ensureCacheSchema(kv)).toBe(true);
+
+    const fresh = { v: CACHE_SCHEMA_VERSION, color: "#ff0000" };
+    await kv.set(`${KV_KEYS.faviconPrefix}fresh.dev`, fresh);
+    const results = await Promise.all([ensureCacheSchema(kv), ensureCacheSchema(kv)]);
+    expect(results).toEqual([false, false]);
+    expect(await kv.get(`${KV_KEYS.faviconPrefix}fresh.dev`)).toEqual(fresh);
+    expect(await kv.entries(KV_KEYS.faviconPrefix)).toHaveLength(1);
+  });
+});
+
+describe("createPrefixSnapshot", () => {
+  const key = (id: string) => `${KV_KEYS.iconPrefix}${id}`;
+
+  it("reads fresh bytes or absence when a key changes during a delayed load", async () => {
+    const kv = getKeyValueStore();
+    const updateLoad = deferred<[string, unknown][]>();
+    const deleteLoad = deferred<[string, unknown][]>();
+    vi.spyOn(kv, "entries")
+      .mockReturnValueOnce(updateLoad.promise)
+      .mockReturnValueOnce(deleteLoad.promise);
+
+    await kv.set(key("a"), "old-a");
+    const updating = createPrefixSnapshot<string>(KV_KEYS.iconPrefix, { missingMeansAbsent: true });
+    const pendingUpdate = updating.get(key("a"));
+    await kv.set(key("a"), "new-a");
+    updating.invalidate(key("a"));
+    updateLoad.resolve([[key("a"), "old-a"]]);
+    await expect(pendingUpdate).resolves.toBe("new-a");
+
+    await kv.set(key("b"), "old-b");
+    const deleting = createPrefixSnapshot<string>(KV_KEYS.iconPrefix, { missingMeansAbsent: true });
+    const pendingDelete = deleting.get(key("b"));
+    await kv.delete(key("b"));
+    deleting.invalidate(key("b"));
+    deleteLoad.resolve([[key("b"), "old-b"]]);
+    await expect(pendingDelete).resolves.toBeUndefined();
+  });
+
+  it("does not let an old rejected load poison a newer load started after reset", async () => {
+    const kv = getKeyValueStore();
+    const oldLoad = deferred<[string, unknown][]>();
+    const newLoad = deferred<[string, unknown][]>();
+    const entries = vi
+      .spyOn(kv, "entries")
+      .mockReturnValueOnce(oldLoad.promise)
+      .mockReturnValueOnce(newLoad.promise);
+    await kv.set(key("a"), "direct-a");
+    const snapshot = createPrefixSnapshot<string>(KV_KEYS.iconPrefix, { missingMeansAbsent: true });
+
+    const oldRead = snapshot.get(key("a"));
+    snapshot.reset();
+    const newRead = snapshot.get(key("a"));
+    oldLoad.reject(new Error("old load failed"));
+    await expect(oldRead).resolves.toBe("direct-a");
+
+    newLoad.resolve([
+      [key("a"), "new-a"],
+      [key("b"), "new-b"],
+    ]);
+    await expect(newRead).resolves.toBe("new-a");
+    await expect(snapshot.get(key("b"))).resolves.toBe("new-b");
+    expect(entries).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries the batch load on a later read after a failure", async () => {
+    const kv = getKeyValueStore();
+    await kv.set(key("a"), "stored-a");
+    const originalEntries = kv.entries.bind(kv);
+    const entries = vi
+      .spyOn(kv, "entries")
+      .mockRejectedValueOnce(new Error("batch read failed"))
+      .mockImplementation((prefix) => originalEntries(prefix));
+    const snapshot = createPrefixSnapshot<string>(KV_KEYS.iconPrefix, { missingMeansAbsent: true });
+
+    await expect(snapshot.get(key("a"))).resolves.toBe("stored-a");
+    expect(entries).toHaveBeenCalledTimes(1);
+
+    await expect(snapshot.get(key("a"))).resolves.toBe("stored-a");
+    expect(entries).toHaveBeenCalledTimes(2);
+
+    await expect(snapshot.get(key("a"))).resolves.toBe("stored-a");
+    expect(entries).toHaveBeenCalledTimes(2);
+  });
+
+  it("loads 100 unchanged keys with one batch call and no direct reads", async () => {
+    const kv = getKeyValueStore();
+    for (let i = 0; i < 100; i++) await kv.set(key(String(i)), `value-${i}`);
+    const originalEntries = kv.entries.bind(kv);
+    const entries = vi.spyOn(kv, "entries").mockImplementation((prefix) => originalEntries(prefix));
+    const directGet = vi.spyOn(kv, "get");
+    const snapshot = createPrefixSnapshot<string>(KV_KEYS.iconPrefix, { missingMeansAbsent: true });
+
+    const values = await Promise.all(
+      Array.from({ length: 100 }, (_, i) => snapshot.get(key(String(i)))),
+    );
+    expect(values).toEqual(Array.from({ length: 100 }, (_, i) => `value-${i}`));
+    expect(entries).toHaveBeenCalledTimes(1);
+    expect(directGet).not.toHaveBeenCalled();
+  });
+
+  it("applies both missingMeansAbsent policies to keys missing from the snapshot", async () => {
+    const kv = getKeyValueStore();
+    await kv.set(key("present"), "present-value");
+    const trusting = createPrefixSnapshot<string>(KV_KEYS.iconPrefix, {
+      missingMeansAbsent: true,
+    });
+    const fallback = createPrefixSnapshot<string>(KV_KEYS.iconPrefix, {
+      missingMeansAbsent: false,
+    });
+    await expect(trusting.get(key("present"))).resolves.toBe("present-value");
+    await expect(fallback.get(key("present"))).resolves.toBe("present-value");
+
+    await kv.set(key("late"), "late-value");
+    const directGet = vi.spyOn(kv, "get");
+    await expect(trusting.get(key("late"))).resolves.toBeUndefined();
+    expect(directGet).not.toHaveBeenCalled();
+
+    await expect(fallback.get(key("late"))).resolves.toBe("late-value");
+    expect(directGet).toHaveBeenCalledWith(key("late"));
+
+    trusting.invalidate(key("late"));
+    await expect(trusting.get(key("late"))).resolves.toBe("late-value");
   });
 });

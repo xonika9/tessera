@@ -23,6 +23,8 @@ const en = {
   "app.emptyFolderHint": "Drag bookmarks here",
   "app.dockEmpty": "Dock folder “{title}” is empty",
   "app.dockHint": "Double-click to open “{title}”",
+  "app.loadError": "Couldn't load Tessera data. Please try again.",
+  "app.retry": "Retry",
   "tile.folderLabel": (p: Params) =>
     `${p.title}, folder, ${
       Number(p.count) === 0
@@ -165,6 +167,7 @@ const en = {
   "settings.nav.language": "Language",
   "settings.nav.backup": "Backup & Restore",
   "settings.px": "{value} px",
+  "settings.saveError": "Couldn't save settings. Your last change was undone.",
 
   "layout.maxColumns": "Max number of columns",
   "layout.columnGap": "Column gap",
@@ -239,6 +242,8 @@ const en = {
   "background.chooseFile": "Choose image…",
   "background.noFile": "No file selected",
   "background.fileError": "Choose an image file up to 20 MB",
+  "background.readError": "This image could not be read. Choose another file.",
+  "background.saveError": "Could not save the image. Please try again.",
   "background.filter": "Filter",
   "background.filterActive": "Filter active",
   "background.filterColor": "Color",
@@ -274,6 +279,11 @@ const en = {
   "backup.errorJson": "This file is not valid JSON.",
   "backup.errorFormat": "This file is not a Tessera backup ({detail}).",
   "backup.errorRestore": "Could not restore the backup ({detail}).",
+  "backup.errorExport": "Could not create the backup ({detail}).",
+  "backup.errorRestoreRolledBack":
+    "Could not restore the backup ({detail}). Your previous wallpaper and icons were kept.",
+  "backup.errorRestoreRollbackFailed":
+    "Could not restore the backup ({detail}), and the previous wallpaper and icons could not be recovered ({rollbackDetail}).",
 
   "popup.openNewTab": "Open New Tab",
   "popup.bookmarkTab": "Bookmark current tab",
@@ -283,7 +293,11 @@ const en = {
   "popup.save": "Save",
   "popup.cancel": "Cancel",
   "popup.saved": "Saved to “{folder}”",
+  "popup.folderNotSaved": "Bookmark saved, but the folder preference could not be stored.",
   "popup.noTab": "This tab can't be bookmarked",
+  "popup.tabError": "Couldn't read the current tab. Please try again.",
+  "popup.foldersError": "Couldn't load folders. Please try again.",
+  "popup.retry": "Retry",
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;
@@ -297,6 +311,8 @@ const ru: Record<MessageKey, Message> = {
   "app.emptyFolderHint": "Перетащите закладки сюда",
   "app.dockEmpty": "Папка дока «{title}» пуста",
   "app.dockHint": "Двойной щелчок откроет «{title}»",
+  "app.loadError": "Не удалось загрузить данные Tessera. Попробуйте ещё раз.",
+  "app.retry": "Повторить",
   "tile.folderLabel": (p) =>
     `${p.title}, папка, ${
       Number(p.count) === 0
@@ -449,6 +465,7 @@ const ru: Record<MessageKey, Message> = {
   "settings.nav.language": "Язык",
   "settings.nav.backup": "Резервная копия",
   "settings.px": "{value} пикс.",
+  "settings.saveError": "Не удалось сохранить настройки. Последнее изменение отменено.",
 
   "layout.maxColumns": "Максимум колонок",
   "layout.columnGap": "Отступ между колонками",
@@ -523,6 +540,8 @@ const ru: Record<MessageKey, Message> = {
   "background.chooseFile": "Выбрать картинку…",
   "background.noFile": "Файл не выбран",
   "background.fileError": "Выберите картинку размером до 20 МБ",
+  "background.readError": "Не удалось прочитать картинку. Выберите другой файл.",
+  "background.saveError": "Не удалось сохранить картинку. Попробуйте ещё раз.",
   "background.filter": "Фильтр",
   "background.filterActive": "Включить фильтр",
   "background.filterColor": "Цвет",
@@ -558,6 +577,11 @@ const ru: Record<MessageKey, Message> = {
   "backup.errorJson": "Файл не является корректным JSON.",
   "backup.errorFormat": "Это не резервная копия Tessera ({detail}).",
   "backup.errorRestore": "Не удалось восстановить копию ({detail}).",
+  "backup.errorExport": "Не удалось сохранить копию ({detail}).",
+  "backup.errorRestoreRolledBack":
+    "Не удалось восстановить копию ({detail}). Прежние обои и иконки сохранены.",
+  "backup.errorRestoreRollbackFailed":
+    "Не удалось восстановить копию ({detail}), а прежние обои и иконки вернуть не удалось ({rollbackDetail}).",
 
   "popup.openNewTab": "Открыть новую вкладку",
   "popup.bookmarkTab": "Добавить вкладку в закладки",
@@ -567,7 +591,11 @@ const ru: Record<MessageKey, Message> = {
   "popup.save": "Сохранить",
   "popup.cancel": "Отмена",
   "popup.saved": "Сохранено в «{folder}»",
+  "popup.folderNotSaved": "Закладка сохранена, но не удалось запомнить папку.",
   "popup.noTab": "Эту вкладку нельзя добавить в закладки",
+  "popup.tabError": "Не удалось прочитать текущую вкладку. Попробуйте ещё раз.",
+  "popup.foldersError": "Не удалось загрузить папки. Попробуйте ещё раз.",
+  "popup.retry": "Повторить",
 };
 
 const DICTIONARIES: Record<Locale, Record<MessageKey, Message>> = { en, ru };

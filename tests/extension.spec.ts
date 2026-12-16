@@ -1,5 +1,5 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { launchExtension, setMockConfig, waitForTiles } from "./helpers";
+import { launchExtension, MOCK_DB_NAME, setMockConfig, waitForTiles } from "./helpers";
 
 let context: BrowserContext;
 let page: Page;
@@ -240,9 +240,9 @@ test("online favicon fallback fills missing icons for public hosts only", async 
   await setMockConfig(page, { icons: { fetchMissingOnline: false } });
   // Drop cached colors so every tile is analyzed again with the fallback off.
   await page.evaluate(
-    () =>
+    (dbName) =>
       new Promise<void>((done, fail) => {
-        const request = indexedDB.open("tessera", 1);
+        const request = indexedDB.open(dbName, 1);
         request.onerror = () => fail(request.error);
         request.onsuccess = () => {
           const tx = request.result.transaction("kv", "readwrite");
@@ -251,6 +251,7 @@ test("online favicon fallback fills missing icons for public hosts only", async 
           tx.onerror = () => fail(tx.error);
         };
       }),
+    MOCK_DB_NAME,
   );
   await page.reload();
   await waitForTiles(page);
