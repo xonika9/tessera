@@ -218,6 +218,42 @@ test.describe("dialogs", () => {
     await page.keyboard.press("Escape");
     await expect(tile("GitHub").locator(".tile-favicon")).toBeVisible();
   });
+  test("icon dialog chunk loads lazily and reopens cleanly", async () => {
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (/\.js(\?|$)/.test(request.url())) requests.push(request.url());
+    });
+    await page.reload();
+    await waitForTiles(page);
+    const iconChunkRequests = () =>
+      requests.filter((url) => /\/IconDialog-[^/]+\.js$/.test(new URL(url).pathname));
+    expect(iconChunkRequests()).toEqual([]);
+
+    await tile("GitHub").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Icon…" }).click();
+    const dialog = page.getByTestId("icon-dialog");
+    const designer = dialog.getByTestId("icon-designer");
+    await expect(dialog).toBeVisible();
+    await expect.poll(() => iconChunkRequests().length).toBe(1);
+
+    await designer.locator('[data-glyph="star"]').click();
+    await expect(designer.locator('[data-glyph="star"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(dialog.getByText("Using a custom image.")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+
+    await tile("GitHub").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Icon…" }).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("Using a custom image.")).toBeVisible();
+    await designer.locator('[data-glyph="heart"]').click();
+    await expect(designer.locator('[data-glyph="heart"]')).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(tile("GitHub").locator(".tile-icon--custom")).toBeVisible();
+    expect(iconChunkRequests()).toHaveLength(1);
+  });
+
   test("custom tile from a color and a Lucide icon or emoji", async () => {
     // A second open New Tab page picks the change up without a reload.
     const other = await context.newPage();

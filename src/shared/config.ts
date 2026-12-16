@@ -1,7 +1,17 @@
 import { z } from "zod";
+import { normalizeHexColor } from "#app/shared/color";
 import { DEFAULT_THEME_ID } from "#app/shared/themes";
 
 const IconSizeSchema = z.enum(["small", "medium", "large"]);
+
+const HexColorSchema = z.string().transform((value, ctx) => {
+  const normalized = normalizeHexColor(value);
+  if (!normalized) {
+    ctx.addIssue({ code: "custom", message: "must be a hex color" });
+    return z.NEVER;
+  }
+  return normalized;
+});
 
 const BackgroundSourceSchema = z.enum(["theme", "file", "color"]);
 
@@ -41,7 +51,7 @@ export const TesseraConfigSchema = z.object({
       size: IconSizeSchema.default("medium"),
       previewFolderContents: z.boolean().default(true),
       folderGrid: z.enum(["2x2", "3x3"]).default("3x3"),
-      folderBackgroundColor: z.string().default("#ffffff"),
+      folderBackgroundColor: HexColorSchema.default("#ffffff"),
       folderBackgroundOpacity: z.number().min(0).max(1).default(0.85),
       /** Ask a public favicon service for sites the browser has no icon for (public hosts only). */
       fetchMissingOnline: z.boolean().default(true),
@@ -67,7 +77,7 @@ export const TesseraConfigSchema = z.object({
       align: z.enum(["center", "left"]).default("center"),
       doubleClickOpensFolder: z.boolean().default(true),
       backgroundSource: z.enum(["theme", "color"]).default("theme"),
-      backgroundColor: z.string().default("#222c3f"),
+      backgroundColor: HexColorSchema.default("#222c3f"),
       backgroundOpacity: z.number().min(0).max(1).default(0.25),
     })
     .prefault({}),
@@ -75,10 +85,10 @@ export const TesseraConfigSchema = z.object({
     .object({
       id: z.string().default(DEFAULT_THEME_ID),
       backgroundSource: BackgroundSourceSchema.default("theme"),
-      backgroundColor: z.string().default("#5f6368"),
+      backgroundColor: HexColorSchema.default("#5f6368"),
       backgroundFileName: z.string().nullable().default(null),
       filterActive: z.boolean().default(false),
-      filterColor: z.string().default("#000000"),
+      filterColor: HexColorSchema.default("#000000"),
       filterOpacity: z.number().min(0).max(1).default(0.25),
       filterBlendMode: BlendModeSchema.default("normal"),
       textColorMode: TextColorModeSchema.default("auto"),
@@ -129,10 +139,54 @@ export type BackupPayload = z.infer<typeof BackupPayloadSchema>;
 
 export const DEFAULT_CONFIG: TesseraConfig = TesseraConfigSchema.parse({});
 
-/** Validates a persisted config; anything invalid or missing falls back to defaults. */
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * Parses every field independently: invalid leaves fall back to their own defaults while
+ * valid siblings (including explicit `false`) survive. Nested sections are recovered one
+ * field at a time when the section itself does not parse as a whole.
+ */
+function recoverFields(
+  schema: { shape: Record<string, z.ZodType> },
+  raw: Record<string, unknown>,
+  defaults: Record<string, unknown>,
+): Record<string, unknown> {
+  const recovered: Record<string, unknown> = {};
+  for (const [key, fieldSchema] of Object.entries(schema.shape)) {
+    const value = raw[key];
+    const fallback = defaults[key];
+    const parsed = fieldSchema.safeParse(value);
+    if (parsed.success) {
+      recovered[key] = parsed.data;
+      continue;
+    }
+    const wrapped = fieldSchema instanceof z.ZodPrefault ? fieldSchema.unwrap() : fieldSchema;
+    const rawSection = asRecord(value);
+    const defaultSection = asRecord(fallback);
+    if (wrapped instanceof z.ZodObject && rawSection && defaultSection) {
+      recovered[key] = recoverFields(wrapped, rawSection, defaultSection);
+    } else {
+      recovered[key] = fallback;
+    }
+  }
+  return recovered;
+}
+
+/** Validates a persisted config; invalid fields fall back to their defaults, leaving valid ones intact. */
 export function parseStoredConfig(raw: unknown): TesseraConfig {
   if (raw === null || raw === undefined) return DEFAULT_CONFIG;
-  const result = TesseraConfigSchema.safeParse(raw);
+  const record = asRecord(raw);
+  if (!record) return DEFAULT_CONFIG;
+  // Never migrate or recover from another schema version.
+  if (record.version !== undefined && record.version !== 1) return DEFAULT_CONFIG;
+  const recovered = recoverFields(TesseraConfigSchema, record, {
+    ...DEFAULT_CONFIG,
+  } as Record<string, unknown>);
+  const result = TesseraConfigSchema.safeParse(recovered);
   return result.success ? result.data : DEFAULT_CONFIG;
 }
 

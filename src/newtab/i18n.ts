@@ -26,3 +26,11 @@ export function useDocumentLanguage() {
     document.documentElement.lang = locale;
   }, [locale]);
 }
+
+/** Keeps the New Tab page title in sync with the active interface language. */
+export function useDocumentTitle() {
+  const t = useT();
+  useEffect(() => {
+    document.title = t("app.newTabTitle");
+  }, [t]);
+}

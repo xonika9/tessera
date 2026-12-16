@@ -345,6 +345,23 @@ test("Language switch localizes menus, dialogs, and settings", async () => {
   await expect(settings().locator(".settings-title")).toHaveText("Settings");
 });
 
+test("New Tab title follows the interface language while Settings keeps its own", async () => {
+  await expect.poll(() => page.title()).toBe("New Tab");
+
+  await openSettings("language");
+  await settings().getByRole("tab", { name: "Русский" }).click();
+  await expect.poll(() => page.title()).toBe("Новая вкладка");
+  await expect(win()).toHaveTitle("Tessera — Настройки");
+
+  await settings().getByRole("tab", { name: "English", exact: true }).click();
+  await expect.poll(() => page.title()).toBe("New Tab");
+  await expect(win()).toHaveTitle("Tessera — Settings");
+
+  await settings().getByRole("tab", { name: "Automatic (English)" }).click();
+  await expect.poll(() => page.title()).toBe("New Tab");
+  await expect(win()).toHaveTitle("Tessera — Settings");
+});
+
 test("Backup downloads config, wallpaper, and icons; Restore brings them back", async () => {
   // Custom icon + wallpaper + layout change to capture.
   await tile("GitHub").click({ button: "right" });

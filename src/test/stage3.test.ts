@@ -28,6 +28,15 @@ const treeWith = (bookmarks: { id: string; url: string }[]): BookmarkNode[] => [
   },
 ];
 
+const failBackup = (raw: string) => {
+  try {
+    readBackup(raw);
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected failure");
+};
+
 describe("backup", () => {
   it("round-trips config, wallpaper, and custom icons", async () => {
     const source = createMemoryStore();
@@ -118,28 +127,20 @@ describe("backup", () => {
   });
 
   it("reports invalid JSON and invalid payloads with readable errors", () => {
-    const fail = (raw: string) => {
-      try {
-        readBackup(raw);
-      } catch (error) {
-        return error;
-      }
-      throw new Error("expected failure");
-    };
-    const json = fail("{ not json");
+    const json = failBackup("{ not json");
     expect(json).toBeInstanceOf(BackupError);
     expect((json as BackupError).kind).toBe("json");
 
-    const wrongApp = fail(JSON.stringify({ app: "other", exportedAt: "x", config: {} }));
+    const wrongApp = failBackup(JSON.stringify({ app: "other", exportedAt: "x", config: {} }));
     expect((wrongApp as BackupError).kind).toBe("format");
     expect((wrongApp as BackupError).detail).toMatch(/^app: /);
 
-    const badColumns = fail(
+    const badColumns = failBackup(
       JSON.stringify({ app: "tessera", exportedAt: "x", config: { layout: { maxColumns: 99 } } }),
     );
     expect((badColumns as BackupError).detail).toMatch(/^config\.layout\.maxColumns: /);
 
-    const badImage = fail(
+    const badImage = failBackup(
       JSON.stringify({
         app: "tessera",
         exportedAt: "x",
@@ -148,6 +149,38 @@ describe("backup", () => {
       }),
     );
     expect((badImage as BackupError).detail).toMatch(/customIcons\.a/);
+  });
+
+  it("rejects invalid backup colors and names the offending field", () => {
+    const fields = [
+      ["icons", "folderBackgroundColor"],
+      ["dock", "backgroundColor"],
+      ["theme", "backgroundColor"],
+      ["theme", "filterColor"],
+    ] as const;
+    for (const [section, key] of fields) {
+      const error = failBackup(
+        JSON.stringify({
+          app: "tessera",
+          exportedAt: "x",
+          config: { [section]: { [key]: "garbage" } },
+        }),
+      );
+      expect(error, `${section}.${key}`).toBeInstanceOf(BackupError);
+      expect((error as BackupError).kind, `${section}.${key}`).toBe("format");
+      expect((error as BackupError).detail, `${section}.${key}`).toMatch(
+        new RegExp(`^config\\.${section}\\.${key}: `),
+      );
+    }
+
+    const payload = readBackup(
+      JSON.stringify({
+        app: "tessera",
+        exportedAt: "x",
+        config: { theme: { filterColor: "#AbC" } },
+      }),
+    );
+    expect(payload.config.theme.filterColor).toBe("#aabbcc");
   });
 
   it("keeps the current assets when the backup's image data is broken", async () => {

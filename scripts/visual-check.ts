@@ -46,6 +46,7 @@ async function captureInteractions(page: Page, shoot: Shoot) {
 
   await tileByLabel(page, "Hacker News").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Icon…" }).click();
+  await page.getByTestId("icon-dialog").waitFor();
   await shoot(page, "newtab-dialog-icon.png");
   await closeAll();
 

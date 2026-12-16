@@ -17,6 +17,7 @@ export function OpenManyDialog({
     <Dialog
       title={t("openMany.title", { count: urls.length })}
       submitLabel={t("dialog.open")}
+      initialFocus="cancel"
       onSubmit={() => {
         onClose();
         openUrls(urls, target);

@@ -111,6 +111,33 @@ describe("changelog", () => {
     );
   });
 
+  it("rejects duplicate release headings and duplicate subsections", () => {
+    expect(() => releaseNotes(CHANGELOG + RELEASE, "26.12.11.1")).toThrow(
+      /Duplicate changelog release heading '## 26\.12\.11\.1 - 2026-12-11'/,
+    );
+    const duplicateSubsection = CHANGELOG.replace(
+      "### Breaking changes\n\n- None.",
+      "### Highlights\n\n- Repeated.\n\n### Breaking changes\n\n- None.",
+    );
+    expect(() => releaseNotes(duplicateSubsection, "26.12.11.1")).toThrow(
+      /Duplicate changelog section '### Highlights'/,
+    );
+  });
+
+  it("accepts identical subsection headings across different release versions", () => {
+    const secondRelease = RELEASE.replace(
+      "26.12.11.1 - 2026-12-11",
+      "26.12.12.1 - 2026-12-12",
+    ).replace("First release.", "Second release.");
+    const twoReleases = CHANGELOG.replace(
+      "## 26.12.11.1 - 2026-12-11",
+      `${secondRelease.trim()}\n\n## 26.12.11.1 - 2026-12-11`,
+    );
+    expect(topReleaseVersion(twoReleases)).toBe("26.12.12.1");
+    expect(releaseNotes(twoReleases, "26.12.12.1")).toContain("Second release.");
+    expect(releaseNotes(twoReleases, "26.12.11.1")).toContain("First release.");
+  });
+
   it("requires filled notes and an empty Unreleased before publication", () => {
     expect(() =>
       validateNewRelease(CHANGELOG, releaseNotes(CHANGELOG, "26.12.11.1")),
@@ -140,21 +167,82 @@ describe("changelog", () => {
 });
 
 describe("package metadata", () => {
+  const EXISTING_FILES = new Set([
+    "public/icons/icon-16.png",
+    "public/icons/icon-32.png",
+    "popup.html",
+    "newtab.html",
+  ]);
+  const manifestWithIcon = {
+    manifest_version: 3,
+    version: "26.12.11.1",
+    name: "__MSG_extName__",
+    default_locale: "en",
+    icons: { "16": "icons/icon-16.png" },
+    action: {
+      default_popup: "popup.html",
+      default_icon: { "16": "icons/icon-16.png" },
+    },
+    chrome_url_overrides: { newtab: "newtab.html" },
+  };
   const inputs = (overrides: Partial<PackageInputs> = {}): PackageInputs => ({
     packageJson: { name: "tessera", version: "26.12.11.1" },
-    manifest: {
-      manifest_version: 3,
-      version: "26.12.11.1",
-      name: "__MSG_extName__",
-      default_locale: "en",
-    },
+    manifest: manifestWithIcon,
     changelog: CHANGELOG,
-    locales: { en: { extName: {} }, ru: { extName: {} } },
+    locales: {
+      en: { extName: { message: "Tessera" } },
+      ru: { extName: { message: "Tessera — визуальные закладки" } },
+    },
+    fileExists: (path) => EXISTING_FILES.has(path),
     ...overrides,
   });
 
   it("accepts consistent metadata", () => {
     expect(checkPackage(inputs())).toEqual([]);
+  });
+
+  it("rejects duplicate Unreleased, release, and required subsection headings", () => {
+    const duplicateUnreleased = checkPackage(
+      inputs({ changelog: `${CHANGELOG}\n## Unreleased\n\n### Highlights\n` }),
+    );
+    expect(duplicateUnreleased.join("\n")).toMatch(/Duplicate changelog heading '## Unreleased'/);
+    const duplicateVersion = checkPackage(inputs({ changelog: CHANGELOG + RELEASE }));
+    expect(duplicateVersion.join("\n")).toMatch(
+      /Duplicate changelog release heading '## 26\.12\.11\.1 - 2026-12-11'/,
+    );
+    const duplicateSubsection = checkPackage(
+      inputs({
+        changelog: WITH_ENTRY.replace(
+          "### Breaking changes",
+          "### Compatibility\n\n- Repeated.\n\n### Breaking changes",
+        ),
+      }),
+    );
+    expect(duplicateSubsection.join("\n")).toMatch(
+      /Duplicate changelog section '### Compatibility'/,
+    );
+  });
+
+  it("accepts matching subsections in different release versions", () => {
+    const secondRelease = RELEASE.replace("26.12.11.1 - 2026-12-11", "26.12.12.1 - 2026-12-12");
+    const twoReleases = CHANGELOG.replace(
+      "## 26.12.11.1 - 2026-12-11",
+      `${secondRelease.trim()}\n\n## 26.12.11.1 - 2026-12-11`,
+    );
+    expect(
+      checkPackage(
+        inputs({
+          packageJson: { name: "tessera", version: "26.12.12.1" },
+          manifest: {
+            manifest_version: 3,
+            version: "26.12.12.1",
+            name: "__MSG_extName__",
+            default_locale: "en",
+          },
+          changelog: twoReleases,
+        }),
+      ),
+    ).toEqual([]);
   });
 
   it("reports version drift, bad CalVer, changelog mismatch, and missing messages", () => {
@@ -167,7 +255,10 @@ describe("package metadata", () => {
           name: "__MSG_extName__",
           default_locale: "en",
         },
-        locales: { en: { extName: {} }, ru: {} },
+        locales: {
+          en: { extName: { message: "Tessera" } },
+          ru: {},
+        },
       }),
     );
     expect(errors.join("\n")).toMatch(/public\/manifest\.json: version "0\.1\.0"/);
@@ -176,6 +267,56 @@ describe("package metadata", () => {
       /Top CHANGELOG\.md release 26\.12\.11\.1 must match package version 26\.12\.11\.2/,
     );
     expect(errors.join("\n")).toMatch(/ru\/messages\.json lacks extName/);
+  });
+
+  it("reports missing message fields and non-string or blank messages", () => {
+    const cases: [string, unknown][] = [
+      ["empty object", {}],
+      ["missing message", { description: "no message" }],
+      ["numeric message", { message: 42 }],
+      ["whitespace-only message", { message: " \n\t " }],
+    ];
+    for (const [label, entry] of cases) {
+      const errors = checkPackage(
+        inputs({
+          locales: {
+            en: { extName: { message: "Tessera" } },
+            ru: { extName: entry },
+          },
+        }),
+      );
+      expect(errors, label).toContain(
+        "public/_locales/ru/messages.json extName.message must be a non-empty string",
+      );
+    }
+  });
+
+  it("reports missing manifest icon and HTML files", () => {
+    const errors = checkPackage(
+      inputs({
+        manifest: {
+          ...manifestWithIcon,
+          icons: { "16": "icons/missing-16.png" },
+          action: {
+            default_popup: "missing-popup.html",
+            default_icon: { "32": "icons/missing-32.png" },
+          },
+          chrome_url_overrides: { newtab: "missing-newtab.html" },
+        },
+      }),
+    );
+    expect(errors).toContain(
+      "public/manifest.json references missing icon public/icons/missing-16.png",
+    );
+    expect(errors).toContain(
+      "public/manifest.json references missing icon public/icons/missing-32.png",
+    );
+    expect(errors).toContain(
+      "public/manifest.json references missing HTML entry missing-popup.html",
+    );
+    expect(errors).toContain(
+      "public/manifest.json references missing HTML entry missing-newtab.html",
+    );
   });
 });
 

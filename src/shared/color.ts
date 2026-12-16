@@ -12,17 +12,24 @@ export interface Hsl {
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-export function hexToRgb(hex: string): Rgb | null {
+/** Expands `#abc` / `#AABBCC` (with or without `#`) to lowercase `#rrggbb`; `null` if invalid. */
+export function normalizeHexColor(hex: string): string | null {
   const match = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
   if (!match?.[1]) return null;
-  let value = match[1];
+  let value = match[1].toLowerCase();
   if (value.length === 3) {
     value = value
       .split("")
       .map((ch) => ch + ch)
       .join("");
   }
-  const num = Number.parseInt(value, 16);
+  return `#${value}`;
+}
+
+export function hexToRgb(hex: string): Rgb | null {
+  const normalized = normalizeHexColor(hex);
+  if (!normalized) return null;
+  const num = Number.parseInt(normalized.slice(1), 16);
   return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
 }
 

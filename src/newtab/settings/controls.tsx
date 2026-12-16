@@ -1,5 +1,6 @@
 import { type ReactNode, useId } from "react";
 import { Button as UiButton } from "#app/components/ui/button";
+import { ColorInput } from "#app/components/ui/color-input";
 import { Label } from "#app/components/ui/label";
 import {
   SelectContent,
@@ -181,33 +182,6 @@ export function ColorField({
       <ColorInput id={id} value={value} disabled={disabled} onChange={onChange} />
       <span className="font-mono text-muted-foreground text-xs">{value.toUpperCase()}</span>
     </Row>
-  );
-}
-
-/** Native color picker in a shadcn-sized swatch (shadcn/ui has no color input). */
-export function ColorInput({
-  id,
-  value,
-  onChange,
-  disabled,
-  label,
-}: {
-  id?: string;
-  value: string;
-  onChange: (value: string) => void;
-  disabled?: boolean;
-  label?: string;
-}) {
-  return (
-    <input
-      id={id}
-      type="color"
-      aria-label={label}
-      className="h-8 w-10 shrink-0 cursor-pointer rounded-lg border border-input bg-transparent p-1 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-md [&::-webkit-color-swatch]:border-0"
-      value={value}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.value)}
-    />
   );
 }
 

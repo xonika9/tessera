@@ -34,10 +34,22 @@ function level2Sections(changelog: string): { heading: string; body: string }[] 
   });
 }
 
+function assertUniqueSubsections(markdown: string): void {
+  const seen = new Set<string>();
+  for (const match of markdown.matchAll(/^### (.+?)\s*$/gm)) {
+    const heading = match[1] ?? "";
+    if (seen.has(heading)) {
+      throw new ReleaseError(`Duplicate changelog section '### ${heading}'`);
+    }
+    seen.add(heading);
+  }
+}
+
 export function sectionBody(markdown: string, heading: string): string {
   const escaped = heading.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-  const match = new RegExp(`^### ${escaped}\\s*$`, "m").exec(markdown);
+  const [match, duplicate] = [...markdown.matchAll(new RegExp(`^### ${escaped}\\s*$`, "gm"))];
   if (!match) throw new ReleaseError(`Missing changelog section '### ${heading}'`);
+  if (duplicate) throw new ReleaseError(`Duplicate changelog section '### ${heading}'`);
   const start = match.index + match[0].length;
   const rest = markdown.slice(start);
   const next = /^#{2,3} /m.exec(rest);
@@ -45,8 +57,9 @@ export function sectionBody(markdown: string, heading: string): string {
 }
 
 export function unreleasedSection(changelog: string): string {
-  const section = level2Sections(changelog).find((s) => s.heading === "Unreleased");
+  const [section, duplicate] = level2Sections(changelog).filter((s) => s.heading === "Unreleased");
   if (!section) throw new ReleaseError("CHANGELOG.md has no '## Unreleased' section");
+  if (duplicate) throw new ReleaseError("Duplicate changelog heading '## Unreleased'");
   return section.body;
 }
 
@@ -69,13 +82,30 @@ export function topReleaseVersion(changelog: string): string | null {
       `Release heading '## ${top.heading}' must be '## YY.M.D.N - YYYY-MM-DD'`,
     );
   }
+  const versions = new Set<string>();
+  for (const section of sections.slice(1)) {
+    const release = /^(\S+) - \d{4}-\d{2}-\d{2}$/.exec(section.heading);
+    if (!release) continue;
+    const version = release[1] ?? "";
+    if (versions.has(version)) {
+      throw new ReleaseError(`Duplicate changelog release heading '## ${section.heading}'`);
+    }
+    versions.add(version);
+  }
   return match[1] ?? null;
 }
 
 /** Release notes for `version`; its heading date must match the version date. */
 export function releaseNotes(changelog: string, version: string): string {
-  const section = level2Sections(changelog).find((s) => s.heading.startsWith(`${version} - `));
-  if (!section) throw new ReleaseError(`CHANGELOG.md has no heading '## ${version} - YYYY-MM-DD'`);
+  const [section, duplicate] = level2Sections(changelog).filter((s) =>
+    s.heading.startsWith(`${version} - `),
+  );
+  if (!section) {
+    throw new ReleaseError(`CHANGELOG.md has no heading '## ${version} - YYYY-MM-DD'`);
+  }
+  if (duplicate) {
+    throw new ReleaseError(`Duplicate changelog release heading '## ${duplicate.heading}'`);
+  }
   const date = section.heading.slice(version.length + 3);
   if (date !== isoDate(parseVersion(version))) {
     throw new ReleaseError(
@@ -84,6 +114,7 @@ export function releaseNotes(changelog: string, version: string): string {
   }
   const notes = section.body.trim();
   if (!notes) throw new ReleaseError(`CHANGELOG.md section ${version} has no release notes`);
+  assertUniqueSubsections(section.body);
   return `${notes}\n`;
 }
 

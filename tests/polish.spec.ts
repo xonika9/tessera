@@ -246,6 +246,43 @@ test.describe("search", () => {
     await expect(page.getByTestId("search-overlay").getByRole("option")).toHaveCount(2);
   });
 
+  test("middle-click on a grid or dock bookmark records it in recents, but folders stay out", async () => {
+    const dockTile = page.getByTestId("dock").locator('[data-testid="bookmark-tile"]', {
+      has: page.locator(".tile-label", { hasText: /^Mail$/ }),
+    });
+    await tile("GitHub").click({ button: "middle" });
+    await dockTile.click({ button: "middle" });
+
+    const opened = await page.evaluate(() => window.__tesseraOpenedTabs ?? []);
+    expect(opened).toEqual([
+      { url: "https://github.com", target: "background" },
+      { url: "https://mail.example.com", target: "background" },
+    ]);
+
+    // Middle-clicking a folder opens its page in a background tab, not in recents.
+    await tile("Reading list").click({ button: "middle" });
+    const withFolder = await page.evaluate(() => window.__tesseraOpenedTabs ?? []);
+    expect(withFolder).toHaveLength(3);
+    expect(withFolder[2]?.target).toBe("background");
+    expect(withFolder[2]?.url).toMatch(/#folder=1-7$/);
+
+    await page.getByTestId("search-button").click();
+    const overlay = page.getByTestId("search-overlay");
+    const rows = overlay.getByRole("option");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText("Mail");
+    await expect(rows.nth(1)).toContainText("GitHub");
+
+    // Opening an already remembered bookmark moves it to the top without duplicating it.
+    await page.keyboard.press("Escape");
+    await expect(overlay).toHaveCount(0);
+    await tile("GitHub").click({ button: "middle" });
+    await page.getByTestId("search-button").click();
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText("GitHub");
+    await expect(rows.nth(1)).toContainText("Mail");
+  });
+
   test("results show host/path without https://, hide the main folder, and highlight matches", async () => {
     await page.getByTestId("search-button").click();
     await page.getByRole("combobox").fill("dev");

@@ -15,6 +15,8 @@ interface DialogProps {
   title: string;
   submitLabel?: string;
   danger?: boolean;
+  /** Starts on Cancel even when the action is not destructive (e.g. opening many tabs). */
+  initialFocus?: "cancel";
   cancelLabel?: string;
   /** Without it there is no primary button (e.g. the icon dialog applies changes immediately). */
   /** May be async: further submits are ignored until it settles (no double-create). */
@@ -29,6 +31,7 @@ export function Dialog({
   title,
   submitLabel,
   danger,
+  initialFocus,
   cancelLabel,
   onSubmit,
   onClose,
@@ -55,11 +58,12 @@ export function Dialog({
   };
 
   /**
-   * First text field (selected, ready to retype), otherwise the primary button. A danger
-   * dialog starts on Cancel so a stray Enter cannot confirm the destructive action.
+   * First text field (selected, ready to retype), otherwise the primary button. Danger
+   * dialogs and dialogs with `initialFocus="cancel"` start on Cancel so a stray Enter
+   * cannot confirm a destructive or large action.
    */
-  const initialFocus = () => {
-    if (danger && cancelRef.current) return cancelRef.current;
+  const resolveInitialFocus = () => {
+    if ((danger || initialFocus === "cancel") && cancelRef.current) return cancelRef.current;
     const form = formRef.current;
     const field = form?.querySelector<HTMLInputElement>(
       "input:not([type=file]):not([type=color]):not([hidden]):not([data-skip-autofocus])",
@@ -82,7 +86,7 @@ export function Dialog({
     >
       <DialogContent
         showCloseButton={false}
-        initialFocus={initialFocus}
+        initialFocus={resolveInitialFocus}
         data-testid={testId}
         className="sm:max-w-md"
         onContextMenu={(event) => event.preventDefault()}

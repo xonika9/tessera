@@ -32,11 +32,90 @@ export async function waitForTiles(page: Page) {
   await page.waitForFunction(() => !document.querySelector('[data-state="loading"]'));
   await page.evaluate(async () => {
     await document.fonts.ready;
-    await Promise.all(
-      [...document.images].map((img) =>
-        img.complete ? null : new Promise((done) => img.addEventListener("load", done)),
-      ),
-    );
+
+    // Keep diagnostics free of src/alt URLs (bookmarks and uploaded icons use data URLs).
+    const describe = (img: HTMLImageElement) => {
+      const alt = (img.getAttribute("alt") ?? "")
+        .replace(/\b(?:https?|data|blob|chrome-extension):\S*/gi, "[url]")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 80);
+      return alt ? `alt="${alt}"` : "without alt";
+    };
+
+    await new Promise<void>((resolve, reject) => {
+      const pending = new Map<HTMLImageElement, () => void>();
+      let observer: MutationObserver | undefined;
+      let settled = false;
+
+      const finish = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        observer?.disconnect();
+        for (const cleanup of pending.values()) cleanup();
+        pending.clear();
+        if (error) reject(error);
+        else resolve();
+      };
+
+      const fail = (img: HTMLImageElement, reason: string) => {
+        finish(new Error(`Broken image (${describe(img)}): ${reason}`));
+      };
+
+      const settle = (img: HTMLImageElement, event: "load" | "error") => {
+        const cleanup = pending.get(img);
+        if (!cleanup || settled) return;
+        cleanup();
+        pending.delete(img);
+        if (event === "error" || img.naturalWidth === 0) {
+          fail(
+            img,
+            event === "error" ? "failed to load (error event)" : "empty image (naturalWidth=0)",
+          );
+          return;
+        }
+        if (pending.size === 0) finish();
+      };
+
+      const track = (img: HTMLImageElement) => {
+        const onLoad = () => settle(img, "load");
+        const onError = () => settle(img, "error");
+        img.addEventListener("load", onLoad);
+        img.addEventListener("error", onError);
+        pending.set(img, () => {
+          img.removeEventListener("load", onLoad);
+          img.removeEventListener("error", onError);
+        });
+      };
+
+      const scan = () => {
+        if (settled) return;
+        const images = new Set(document.images);
+        // A removed (or replaced) element is no longer on screen, so stop waiting for it.
+        for (const [img, cleanup] of [...pending]) {
+          if (!img.isConnected || !images.has(img)) {
+            cleanup();
+            pending.delete(img);
+          }
+        }
+        for (const img of images) {
+          if (pending.has(img)) continue;
+          if (img.complete) {
+            if (img.naturalWidth === 0) {
+              fail(img, "already broken (complete with naturalWidth=0)");
+              return;
+            }
+            continue;
+          }
+          track(img);
+        }
+        if (pending.size === 0) finish();
+      };
+
+      observer = new MutationObserver(scan);
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+      scan();
+    });
   });
 }
 

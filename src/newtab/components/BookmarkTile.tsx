@@ -76,7 +76,11 @@ export function BookmarkIcon({
 }
 
 export function BookmarkTile({ node, iconSize, variant = "grid", tabIndex }: BookmarkTileProps) {
-  const interaction = useTileInteraction(node, () => node.url);
+  const interaction = useTileInteraction(
+    node,
+    () => node.url,
+    () => recordOpened(node.id),
+  );
   const label = node.title.trim() || getDomainStem(node.url);
 
   return (

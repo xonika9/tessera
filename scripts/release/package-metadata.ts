@@ -9,9 +9,45 @@ export interface PackageInputs {
   changelog: string;
   /** Locale folder name -> parsed `messages.json`. */
   locales: Record<string, Record<string, unknown>>;
+  /** Returns true when a repository-relative path exists. */
+  fileExists: (path: string) => boolean;
 }
 
 const PACKAGE_NAME = "tessera";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function collectIconPaths(manifest: Record<string, unknown>): string[] {
+  const paths: string[] = [];
+  const collect = (value: unknown) => {
+    if (typeof value === "string") {
+      paths.push(value);
+    } else if (isRecord(value)) {
+      for (const path of Object.values(value)) {
+        if (typeof path === "string") paths.push(path);
+      }
+    }
+  };
+  collect(manifest.icons);
+  if (isRecord(manifest.action)) collect(manifest.action.default_icon);
+  return paths;
+}
+
+function collectHtmlPaths(manifest: Record<string, unknown>): string[] {
+  const paths: string[] = [];
+  if (isRecord(manifest.action) && typeof manifest.action.default_popup === "string") {
+    paths.push(manifest.action.default_popup);
+  }
+  if (
+    isRecord(manifest.chrome_url_overrides) &&
+    typeof manifest.chrome_url_overrides.newtab === "string"
+  ) {
+    paths.push(manifest.chrome_url_overrides.newtab);
+  }
+  return paths;
+}
 
 function versionError(source: string, version: unknown): string | null {
   if (typeof version !== "string") return `${source} version must be a string`;
@@ -28,6 +64,7 @@ export function checkPackage({
   manifest,
   changelog,
   locales,
+  fileExists,
 }: PackageInputs): string[] {
   const errors: string[] = [];
   const pkgVersion = packageJson.version;
@@ -71,7 +108,29 @@ export function checkPackage({
   );
   for (const [locale, messages] of Object.entries(locales)) {
     for (const key of new Set(messageKeys)) {
-      if (!(key in messages)) errors.push(`public/_locales/${locale}/messages.json lacks ${key}`);
+      if (!Object.hasOwn(messages, key)) {
+        errors.push(`public/_locales/${locale}/messages.json lacks ${key}`);
+        continue;
+      }
+      const entry = messages[key];
+      const message =
+        isRecord(entry) && Object.hasOwn(entry, "message") ? entry.message : undefined;
+      if (typeof message !== "string" || message.trim() === "") {
+        errors.push(
+          `public/_locales/${locale}/messages.json ${key}.message must be a non-empty string`,
+        );
+      }
+    }
+  }
+
+  for (const path of new Set(collectIconPaths(manifest))) {
+    if (!fileExists(`public/${path}`)) {
+      errors.push(`public/manifest.json references missing icon public/${path}`);
+    }
+  }
+  for (const path of new Set(collectHtmlPaths(manifest))) {
+    if (!fileExists(path)) {
+      errors.push(`public/manifest.json references missing HTML entry ${path}`);
     }
   }
   return errors;

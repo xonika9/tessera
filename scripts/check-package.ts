@@ -1,6 +1,6 @@
 /** Validate version sync and package metadata: `bun scripts/check-package.ts`. */
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { checkPackage } from "./release/package-metadata";
 
@@ -21,6 +21,7 @@ const errors = checkPackage({
   manifest: readJson("public/manifest.json"),
   changelog: readFileSync(join(ROOT, "CHANGELOG.md"), "utf8"),
   locales,
+  fileExists: (path) => existsSync(join(ROOT, path)),
 });
 
 if (errors.length > 0) {

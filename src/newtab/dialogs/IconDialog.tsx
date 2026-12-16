@@ -1,6 +1,7 @@
 import { ImageUp, RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "#app/components/ui/button";
+import { ColorInput } from "#app/components/ui/color-input";
 import { Input } from "#app/components/ui/input";
 import { Label } from "#app/components/ui/label";
 import { BookmarkIcon } from "#app/newtab/components/BookmarkTile";
@@ -14,7 +15,6 @@ import {
   renderGlyphIcon,
 } from "#app/newtab/favicon/glyph-icon";
 import { useT } from "#app/newtab/i18n";
-import { ColorInput } from "#app/newtab/settings/controls";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { getDomainStem } from "#app/shared/url";
 

@@ -157,4 +157,59 @@ describe("parseStoredConfig", () => {
     );
     expect(parseStoredConfig({ theme: { textColorMode: "sepia" } })).toEqual(DEFAULT_CONFIG);
   });
+
+  it("returns clean first-install defaults for missing, non-object, and unknown-version input", () => {
+    expect(parseStoredConfig(undefined)).toEqual(DEFAULT_CONFIG);
+    expect(parseStoredConfig({})).toEqual(DEFAULT_CONFIG);
+    expect(parseStoredConfig("garbage")).toEqual(DEFAULT_CONFIG);
+    expect(parseStoredConfig([])).toEqual(DEFAULT_CONFIG);
+    expect(parseStoredConfig({ version: 2, language: "ru" })).toEqual(DEFAULT_CONFIG);
+  });
+
+  it("recovers all valid fields when one field is corrupted, including explicit false", () => {
+    const recovered = parseStoredConfig({
+      version: 1,
+      language: "ru",
+      icons: {
+        fetchMissingOnline: false,
+        previewFolderContents: false,
+        folderBackgroundColor: "not-a-color",
+        size: "huge",
+      },
+      dock: { folderId: "7", enabled: false, align: "left", backgroundColor: "#ABC" },
+      theme: { filterColor: "#112233", textColorMode: "theme" },
+    });
+    expect(recovered.icons.fetchMissingOnline).toBe(false);
+    expect(recovered.icons.previewFolderContents).toBe(false);
+    expect(recovered.icons.folderBackgroundColor).toBe("#ffffff");
+    expect(recovered.icons.size).toBe("medium");
+    expect(recovered.language).toBe("ru");
+    expect(recovered.dock.enabled).toBe(false);
+    expect(recovered.dock.folderId).toBe("7");
+    expect(recovered.dock.align).toBe("left");
+    expect(recovered.dock.backgroundColor).toBe("#aabbcc");
+    expect(recovered.theme.filterColor).toBe("#112233");
+    expect(recovered.theme.textColorMode).toBe("auto");
+  });
+
+  it("falls back only the invalid color field for every color field", () => {
+    const fields = [
+      ["icons", "folderBackgroundColor", "#ffffff"],
+      ["dock", "backgroundColor", "#222c3f"],
+      ["theme", "backgroundColor", "#5f6368"],
+      ["theme", "filterColor", "#000000"],
+    ] as const;
+    for (const [section, key, fallback] of fields) {
+      const recovered = parseStoredConfig({
+        version: 1,
+        language: "ru",
+        [section]: { [key]: "garbage" },
+      });
+      expect(
+        (recovered[section] as unknown as Record<string, unknown>)[key],
+        `${section}.${key}`,
+      ).toBe(fallback);
+      expect(recovered.language, `${section}.${key}`).toBe("ru");
+    }
+  });
 });

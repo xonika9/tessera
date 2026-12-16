@@ -15,7 +15,7 @@ import {
   forgetFaviconMemory,
   startFaviconConfigSync,
 } from "#app/newtab/favicon/favicon-visual";
-import { useDocumentLanguage } from "#app/newtab/i18n";
+import { useDocumentLanguage, useDocumentTitle } from "#app/newtab/i18n";
 import { resolveGlobalKey } from "#app/newtab/keyboard";
 import { beginMarquee } from "#app/newtab/marquee";
 import { openContextMenu } from "#app/newtab/menus";
@@ -96,6 +96,7 @@ export function App() {
 
   useApplyTheme();
   useDocumentLanguage();
+  useDocumentTitle();
 
   useEffect(() => {
     const stopFavicons = startFaviconConfigSync();

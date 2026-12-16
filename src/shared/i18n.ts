@@ -15,6 +15,7 @@ const ruPlural = (n: number, one: string, few: string, many: string) => {
 };
 
 const en = {
+  "app.newTabTitle": "New Tab",
   "app.searchBookmarks": "Search bookmarks",
   "app.rootFolders": "Bookmark folders",
   "app.breadcrumb": "Breadcrumb",
@@ -285,6 +286,7 @@ const en = {
 export type MessageKey = keyof typeof en;
 
 const ru: Record<MessageKey, Message> = {
+  "app.newTabTitle": "Новая вкладка",
   "app.searchBookmarks": "Поиск по закладкам",
   "app.rootFolders": "Папки закладок",
   "app.breadcrumb": "Путь",

@@ -158,7 +158,9 @@ test.describe("menus", () => {
     await menu().getByRole("menuitem", { name: "Open all bookmarks (17)" }).click();
     const confirm = page.getByTestId("open-many-dialog");
     await expect(confirm).toContainText("Open 17 pages at once?");
-    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(confirm).toHaveCount(0);
     expect(await opened()).toEqual([]);
 
     await tile("Development").click({ button: "right" });
