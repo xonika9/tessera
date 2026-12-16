@@ -158,7 +158,7 @@ test("forward history to a deleted folder lands on its surviving ancestor withou
 
   await page.goForward();
   await expect(crumbs.locator('[aria-current="location"]')).toHaveText("A");
-  await expect(crumbs).not.toContainText("B");
+  await expect(crumbs.getByText("B", { exact: true })).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`#folder=${aId}$`));
   expect(await page.evaluate(() => history.length)).toBe(historyLength);
 

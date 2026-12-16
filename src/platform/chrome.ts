@@ -19,6 +19,54 @@ function isBookmarklet(url: string): boolean {
   return /^\s*javascript:/i.test(url);
 }
 
+type WindowBounds = { left: number; top: number; width: number; height: number };
+
+function screenBounds(): WindowBounds | null {
+  if (typeof window === "undefined" || !window.screen) return null;
+  const screen = window.screen as Screen & { availLeft?: number; availTop?: number };
+  if (screen.availWidth <= 0 || screen.availHeight <= 0) return null;
+  return {
+    left: screen.availLeft ?? 0,
+    top: screen.availTop ?? 0,
+    width: screen.availWidth,
+    height: screen.availHeight,
+  };
+}
+
+function centerWithin(host: WindowBounds, width: number, height: number) {
+  return {
+    left: Math.round(host.left + (host.width - width) / 2),
+    // Keep the title bar inside the host window when the host is shorter than Settings.
+    top: Math.max(host.top, Math.round(host.top + (host.height - height) / 2)),
+  };
+}
+
+async function centeredSettingsPosition(): Promise<{ left: number; top: number } | null> {
+  if (typeof chrome.windows.getLastFocused === "function") {
+    try {
+      const host = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
+      if (
+        host.left !== undefined &&
+        host.top !== undefined &&
+        host.width !== undefined &&
+        host.height !== undefined &&
+        host.width > 0 &&
+        host.height > 0
+      ) {
+        return centerWithin(
+          { left: host.left, top: host.top, width: host.width, height: host.height },
+          SETTINGS_WINDOW.width,
+          SETTINGS_WINDOW.height,
+        );
+      }
+    } catch {
+      // No focused normal window (e.g. only popup/app windows open); fall back to the screen.
+    }
+  }
+  const screen = screenBounds();
+  return screen ? centerWithin(screen, SETTINGS_WINDOW.width, SETTINGS_WINDOW.height) : null;
+}
+
 export function createChromePlatform(): PlatformAdapters {
   // Calls made through this adapter while a settings window is being opened share one
   // in-flight run and use the latest requested section. This is not a cross-page lock.
@@ -57,13 +105,27 @@ export function createChromePlatform(): PlatformAdapters {
     const openNewWindow = async () => {
       const section = latestSettingsSection;
       const applied = settingsRequested;
-      const created = await chrome.windows.create({
+      const baseOptions: chrome.windows.CreateData = {
         url: section ? `${base}#${section}` : base,
         type: "popup",
         width: SETTINGS_WINDOW.width,
         height: SETTINGS_WINDOW.height,
         focused: true,
-      });
+      };
+      const position = await centeredSettingsPosition();
+      let created: chrome.windows.Window | undefined;
+      if (position) {
+        try {
+          created = await chrome.windows.create({ ...baseOptions, ...position });
+        } catch {
+          // Chrome rejects bounds that sit <50% inside visible screen space (e.g. a host window
+          // dragged mostly off-screen or a headless display smaller than the host); let Chrome
+          // choose the position instead of failing to open Settings.
+          created = await chrome.windows.create(baseOptions);
+        }
+      } else {
+        created = await chrome.windows.create(baseOptions);
+      }
       settingsApplied = applied;
       createdWindowId = created?.id;
       if (createdWindowId === undefined && settingsApplied < settingsRequested) {

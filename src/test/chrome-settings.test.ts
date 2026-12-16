@@ -21,6 +21,7 @@ interface ChromeHandlers {
   getContexts: () => Promise<chrome.runtime.ExtensionContext[]>;
   update?: (windowId: number, info: chrome.windows.UpdateInfo) => Promise<unknown>;
   create?: (info: chrome.windows.CreateData) => Promise<{ id?: number }>;
+  getLastFocused?: (query?: chrome.windows.QueryOptions) => Promise<Partial<chrome.windows.Window>>;
 }
 
 function installChrome(handlers: ChromeHandlers) {
@@ -39,13 +40,17 @@ function installChrome(handlers: ChromeHandlers) {
   const create = vi.fn(
     handlers.create ?? (async (_info: chrome.windows.CreateData) => ({ id: 42 })),
   );
+  const windows: Record<string, unknown> = { update, create };
+  if (handlers.getLastFocused) {
+    windows.getLastFocused = vi.fn(handlers.getLastFocused);
+  }
   vi.stubGlobal("chrome", {
     runtime: {
       ContextType: { TAB: "TAB" },
       getURL: (path: string) => `chrome-extension://test/${path}`,
       getContexts,
     },
-    windows: { update, create },
+    windows,
   });
   return { broadcasts, getContexts, update, create };
 }
@@ -158,5 +163,84 @@ describe("openSettings", () => {
     expect(getContexts).toHaveBeenCalledTimes(2);
     expect(create).toHaveBeenCalledTimes(1);
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ url: `${BASE}#icons` }));
+  });
+
+  it("centers the new window over the last focused browser window", async () => {
+    const { create } = installChrome({
+      getContexts: async () => [],
+      getLastFocused: async () => ({ left: -1440, top: 80, width: 1200, height: 900 }),
+    });
+
+    await createChromePlatform().tabs.openSettings("layout");
+
+    expect(create).toHaveBeenCalledWith({
+      url: `${BASE}#layout`,
+      type: "popup",
+      width: SETTINGS_WINDOW.width,
+      height: SETTINGS_WINDOW.height,
+      left: Math.round(-1440 + (1200 - SETTINGS_WINDOW.width) / 2),
+      top: Math.round(80 + (900 - SETTINGS_WINDOW.height) / 2),
+      focused: true,
+    });
+  });
+
+  it("falls back to the screen work area when no focused normal window is available", async () => {
+    vi.stubGlobal("window", {
+      screen: { availLeft: 100, availTop: 24, availWidth: 1600, availHeight: 1000 },
+    });
+    const { create } = installChrome({
+      getContexts: async () => [],
+      getLastFocused: async () => {
+        throw new Error("No last-focused window");
+      },
+    });
+
+    await createChromePlatform().tabs.openSettings("theme");
+
+    expect(create).toHaveBeenCalledWith({
+      url: `${BASE}#theme`,
+      type: "popup",
+      width: SETTINGS_WINDOW.width,
+      height: SETTINGS_WINDOW.height,
+      left: Math.round(100 + (1600 - SETTINGS_WINDOW.width) / 2),
+      top: Math.round(24 + (1000 - SETTINGS_WINDOW.height) / 2),
+      focused: true,
+    });
+  });
+
+  it("retries without explicit coordinates when Chrome rejects the computed bounds", async () => {
+    const create = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          "Invalid value for bounds. Bounds must be at least 50% within visible screen space.",
+        ),
+      )
+      .mockResolvedValueOnce({ id: 77 });
+    installChrome({
+      getContexts: async () => [],
+      getLastFocused: async () => ({ left: 22, top: 22, width: 1280, height: 807 }),
+      create,
+    });
+
+    await createChromePlatform().tabs.openSettings("layout");
+
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenNthCalledWith(1, {
+      url: `${BASE}#layout`,
+      type: "popup",
+      width: SETTINGS_WINDOW.width,
+      height: SETTINGS_WINDOW.height,
+      left: 222,
+      top: 86,
+      focused: true,
+    });
+    expect(create).toHaveBeenNthCalledWith(2, {
+      url: `${BASE}#layout`,
+      type: "popup",
+      width: SETTINGS_WINDOW.width,
+      height: SETTINGS_WINDOW.height,
+      focused: true,
+    });
   });
 });

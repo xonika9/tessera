@@ -430,7 +430,12 @@ export function createMockPlatform(): PlatformAdapters {
       async openSettings(section) {
         // Same-origin popup window: it shares the mock localStorage and IndexedDB namespaces.
         const hash = section ? `#${section}` : "";
-        const features = `popup,width=${SETTINGS_WINDOW.width},height=${SETTINGS_WINDOW.height}`;
+        const left = Math.round(window.screenX + (window.outerWidth - SETTINGS_WINDOW.width) / 2);
+        const top = Math.max(
+          window.screenY,
+          Math.round(window.screenY + (window.outerHeight - SETTINGS_WINDOW.height) / 2),
+        );
+        const features = `popup,width=${SETTINGS_WINDOW.width},height=${SETTINGS_WINDOW.height},left=${left},top=${top}`;
         window.open(`settings.html?mock=1${hash}`, "tessera-settings-mock", features)?.focus();
       },
       async getActive() {

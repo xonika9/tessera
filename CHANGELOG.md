@@ -17,6 +17,8 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Highlights
 
+- The Settings window now opens centered over the active browser window (falling back to the current screen work area when no normal window is focused).
+
 - Updated `README.md` and `README.ru.md` to reflect shipped features, optional online favicon lookup, setup prerequisites, and links to `PRODUCT.md` and `AGENTS.md`.
 - Partial delete failures keep Undo for the bookmarks that were actually removed, and deleting a selection with nested or duplicate items only deletes and confirms the top-level roots.
 - Restoring a backup replaces wallpaper and custom icons in one step, keeps the previous images and settings if the restored settings cannot be saved, and says if recovering the previous images failed.
