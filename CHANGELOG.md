@@ -7,6 +7,16 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Highlights
 
+### Install / update
+
+### Compatibility
+
+### Breaking changes
+
+## 26.12.16.1 - 2026-12-16
+
+### Highlights
+
 - Updated `README.md` and `README.ru.md` to reflect shipped features, optional online favicon lookup, setup prerequisites, and links to `PRODUCT.md` and `AGENTS.md`.
 - Partial delete failures keep Undo for the bookmarks that were actually removed, and deleting a selection with nested or duplicate items only deletes and confirms the top-level roots.
 - Restoring a backup replaces wallpaper and custom icons in one step, keeps the previous images and settings if the restored settings cannot be saved, and says if recovering the previous images failed.
@@ -69,9 +79,15 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Install / update
 
+- Download `tessera-v26.12.16.1-mv3.zip` from the GitHub release, unzip it over the folder of the previous version, and press "Reload" on the extension card in `chrome://extensions`; settings, wallpaper, and custom icons stay in the browser profile.
+
 ### Compatibility
 
+- Same as 26.12.13.2; permissions are unchanged.
+
 ### Breaking changes
+
+- None.
 
 ## 26.12.13.2 - 2026-12-13
 
