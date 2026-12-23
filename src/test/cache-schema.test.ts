@@ -188,3 +188,48 @@ describe("createPrefixSnapshot", () => {
     await expect(trusting.get(key("late"))).resolves.toBe("late-value");
   });
 });
+
+describe("IndexedDB request failures", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("reject writes and the schema check with the request's error, not null", async () => {
+    const failure = new DOMException("disk full", "QuotaExceededError");
+    /** Follows the spec's order: `tx.error` is null during `error` and set before `abort`. */
+    const failingTransaction = () => {
+      const tx = {
+        error: null as DOMException | null,
+        onerror: null as ((event: unknown) => void) | null,
+        onabort: null as (() => void) | null,
+        objectStore: () => ({ put: fail, get: fail }),
+      };
+      function fail() {
+        const request = { error: failure };
+        queueMicrotask(() => {
+          tx.onerror?.({ target: request });
+          tx.error = failure;
+          tx.onabort?.();
+        });
+        return request;
+      }
+      return tx;
+    };
+    vi.stubGlobal("indexedDB", {
+      open: () => {
+        const request = {
+          result: { transaction: failingTransaction },
+          onsuccess: null as (() => void) | null,
+        };
+        queueMicrotask(() => request.onsuccess?.());
+        return request;
+      },
+    });
+    vi.resetModules();
+    const kv = (await import("#app/shared/kv")).getKeyValueStore();
+
+    await expect(kv.set("wallpaper", "x")).rejects.toBe(failure);
+    await expect(kv.ensurePrefixVersion("version", "favicon:", 1)).rejects.toBe(failure);
+  });
+});

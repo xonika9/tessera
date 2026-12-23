@@ -1,9 +1,19 @@
 import { ZodError } from "zod";
 import type { BookmarkNode } from "#app/platform/types";
+import { broadcast } from "#app/shared/broadcast";
 import { type BackupPayload, parseBackupJson, type TesseraConfig } from "#app/shared/config";
 import { type KeyValueStore, KV_KEYS } from "#app/shared/kv";
+import { ASSETS_LOCK, withCrossPageLock } from "#app/shared/locks";
 import { indexTree, isBookmark } from "#app/shared/tree";
 import { bookmarkUrlKey } from "#app/shared/url";
+
+const MB = 1024 * 1024;
+/** Largest wallpaper accepted by an upload or a restore. */
+export const MAX_WALLPAPER_BYTES = 20 * MB;
+/** Far above any icon Tessera stores (PNG of at most 192×192 px, ~150 KB uncompressed). */
+export const MAX_ICON_BYTES = 2 * MB;
+/** Fits a maximum-size wallpaper in base64 (~27 MB) plus hundreds of custom icons. */
+export const MAX_BACKUP_FILE_BYTES = 64 * MB;
 
 /** Raised by `readBackup`; `kind` selects the localized message. */
 export class BackupError extends Error {
@@ -27,12 +37,18 @@ export async function blobToDataUrl(blob: Blob): Promise<string> {
   return `data:${type};base64,${btoa(binary)}`;
 }
 
-function dataUrlToBlob(dataUrl: string): Blob {
+function dataUrlToBlob(dataUrl: string, label: string, maxBytes: number): Blob {
   const match = /^data:([^;,]+);base64,(.*)$/s.exec(dataUrl);
   if (!match) throw new BackupError("format", "invalid data URL");
+  const base64 = match[2] ?? "";
+  // Checked on the encoded text, so an oversized image is never decoded into memory.
+  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+  if (Math.floor((base64.length * 3) / 4) - padding > maxBytes) {
+    throw new BackupError("format", `${label}: image is larger than ${maxBytes / MB} MB`);
+  }
   let binary: string;
   try {
-    binary = atob(match[2] ?? "");
+    binary = atob(base64);
   } catch {
     throw new BackupError("format", "invalid base64 data");
   }
@@ -88,8 +104,8 @@ interface DecodedIcon {
   type: string;
 }
 
-async function decodeIcon(dataUrl: string): Promise<DecodedIcon> {
-  const blob = dataUrlToBlob(dataUrl);
+async function decodeIcon(dataUrl: string, label: string): Promise<DecodedIcon> {
+  const blob = dataUrlToBlob(dataUrl, label, MAX_ICON_BYTES);
   return {
     blob,
     bytes: new Uint8Array(await blob.arrayBuffer()),
@@ -123,7 +139,10 @@ export function readBackup(raw: string): BackupPayload {
   }
 }
 
-/** Browser-side check that a decoded asset can actually be rendered (e.g. via `Image`). */
+/**
+ * Browser-side check that a decoded asset can actually be rendered (e.g. via `Image`).
+ * A thrown `BackupError` is reported as is, anything else as an undecodable image.
+ */
 export type ImageValidator = (blob: Blob, label: string) => Promise<void>;
 
 export interface RestoreSession {
@@ -157,12 +176,14 @@ export async function restoreBackupWithRollback(
   }
   // Decode everything first: a broken or ambiguous file must leave the current assets untouched.
   const assets: { label: string; blob: Blob }[] = [];
-  const wallpaper = payload.backgroundDataUrl ? dataUrlToBlob(payload.backgroundDataUrl) : null;
+  const wallpaper = payload.backgroundDataUrl
+    ? dataUrlToBlob(payload.backgroundDataUrl, "wallpaper", MAX_WALLPAPER_BYTES)
+    : null;
   if (wallpaper) assets.push({ label: "wallpaper", blob: wallpaper });
   const urls = payload.customIconUrls ?? {};
   const entries = await Promise.all(
     Object.entries(payload.customIcons ?? {}).map(async ([id, dataUrl]) => {
-      const icon = await decodeIcon(dataUrl);
+      const icon = await decodeIcon(dataUrl, `customIcons.${id}`);
       const url = Object.hasOwn(urls, id) ? urls[id] : undefined;
       return { id, icon, urlKey: url ? bookmarkUrlKey(url) : undefined };
     }),
@@ -196,11 +217,14 @@ export async function restoreBackupWithRollback(
       for (const target of targets) assign(target, shared.icon);
       continue;
     }
+    // Every entry's own bookmark is present: other bookmarks with this URL had no icon.
+    const allClaimed = group.every((entry) => targets.includes(entry.id));
     for (const target of targets) {
       // Several different icons share this URL (bookmarks with the same link): only the
       // entry with the exact bookmark id + URL may claim the target.
       const exact = group.find((entry) => entry.id === target);
       if (!exact) {
+        if (allClaimed) continue;
         throw new BackupError(
           "format",
           `conflicting custom icons for the same URL (${urlKey}) without a matching bookmark id`,
@@ -218,7 +242,8 @@ export async function restoreBackupWithRollback(
     for (const { label, blob } of assets) {
       try {
         await validateImage(blob, label);
-      } catch {
+      } catch (error) {
+        if (error instanceof BackupError) throw error;
         throw new BackupError("format", `${label}: image data could not be decoded`);
       }
     }
@@ -250,4 +275,48 @@ export async function restoreBackupWithRollback(
       await replaceAssets(previousWallpaper ?? null, previousIcons);
     },
   };
+}
+
+export type RestoreOutcome =
+  | { status: "restored" }
+  /** Saving the config failed; the previous images are back in place. */
+  | { status: "rolled-back"; error: unknown }
+  /** Saving the config failed and so did the rollback: storage still holds the backup's images. */
+  | { status: "rollback-failed"; error: unknown; rollbackError: unknown };
+
+/**
+ * Restores the backup's images, then its config through `saveConfig`, undoing the images when
+ * the config cannot be saved. Holds the assets lock throughout, so the rollback cannot erase
+ * an icon or wallpaper another page saved meanwhile. Other pages are told to re-read the
+ * images whenever the stored ones ended up different. Rejects if nothing was changed.
+ */
+export async function applyBackup(
+  payload: BackupPayload,
+  options: {
+    kv: KeyValueStore;
+    tree: BookmarkNode[];
+    validateImage?: ImageValidator;
+    saveConfig(config: TesseraConfig): Promise<void>;
+  },
+): Promise<RestoreOutcome> {
+  const { kv, tree, validateImage, saveConfig } = options;
+  const outcome = await withCrossPageLock(ASSETS_LOCK, async (): Promise<RestoreOutcome> => {
+    const restored = await restoreBackupWithRollback(payload, kv, tree, validateImage);
+    try {
+      await saveConfig(restored.config);
+      return { status: "restored" };
+    } catch (error) {
+      try {
+        await restored.rollback();
+        return { status: "rolled-back", error };
+      } catch (rollbackError) {
+        return { status: "rollback-failed", error, rollbackError };
+      }
+    }
+  });
+  if (outcome.status !== "rolled-back") {
+    broadcast({ type: "wallpaper-changed" });
+    broadcast({ type: "custom-icons-changed" });
+  }
+  return outcome;
 }

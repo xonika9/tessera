@@ -21,6 +21,7 @@ import { dismissToast, useToastStore } from "#app/newtab/state/toast-store";
 import { type MenuState, useUiStore } from "#app/newtab/state/ui-store";
 import { clearUndo, pushUndo, undoDepth } from "#app/newtab/state/undo-stack";
 import { getPlatform } from "#app/platform/index";
+import type { BookmarkNode } from "#app/platform/types";
 import { DEFAULT_CONFIG } from "#app/shared/config";
 import { describeSaveError } from "#app/shared/errors";
 import { createTranslator } from "#app/shared/i18n";
@@ -130,6 +131,74 @@ describe("bookmark history (delete / move snapshots)", () => {
     index = await snapshot();
     expect(titles(index, "1")).toEqual(before);
   });
+
+  it("restores deleted and moved bookmarks into a parent that shrank meanwhile", async () => {
+    const { bookmarks, snapshot } = setupMockBookmarks();
+    const folder = await bookmarks.create({ parentId: "1", title: "Shrinking" });
+    const ids: string[] = [];
+    for (const title of ["a", "b", "c", "deleted", "moved"]) {
+      const url = `https://${title}.example.com/`;
+      ids.push((await bookmarks.create({ parentId: folder.id, title, url })).id);
+    }
+    const [a, b, c, deleted, moved] = ids as [string, string, string, string, string];
+    const index = await snapshot();
+    const deletedItems = snapshotDeleted(index, [deleted]);
+    const positions = snapshotPositions(index, [moved]);
+    await bookmarks.move(moved, { parentId: "1" });
+    for (const id of [deleted, a, b, c]) await bookmarks.removeTree(id);
+
+    await restorePositions(bookmarks, positions);
+    expect(titles(await snapshot(), folder.id)).toEqual(["moved"]);
+    await restoreDeleted(bookmarks, deletedItems);
+    expect(titles(await snapshot(), folder.id)).toEqual(["moved", "deleted"]);
+  });
+});
+
+describe("mock bookmarks reject what Chrome rejects", () => {
+  it("create: unknown parent, bookmark as parent, and index out of bounds", async () => {
+    const { bookmarks, snapshot } = setupMockBookmarks();
+    const index = await snapshot();
+    const length = titles(index, "1").length;
+    const github = byTitle(index, "GitHub").id;
+    const create = (parentId: string, at?: number) =>
+      bookmarks.create({ parentId, index: at, title: "x", url: "https://x.example.com/" });
+
+    await expect(create("missing")).rejects.toThrow("Can't find parent bookmark for id.");
+    await expect(create(github)).rejects.toThrow("does not specify a folder");
+    await expect(create("1", -1)).rejects.toThrow("Index out of bounds.");
+    await expect(create("1", length + 1)).rejects.toThrow("Index out of bounds.");
+    expect((await snapshot()).size).toBe(index.size);
+    const first = await create("1", length);
+    expect(first.id).toBe("1000");
+    expect(titles(await snapshot(), "1").at(-1)).toBe("x");
+  });
+
+  it("move: index is checked against the length before the node leaves its folder", async () => {
+    const { bookmarks, snapshot } = setupMockBookmarks();
+    const index = await snapshot();
+    const length = titles(index, "1").length;
+    const github = byTitle(index, "GitHub").id;
+    const reading = byTitle(index, "Reading list").id;
+    const readingLength = titles(index, reading).length;
+
+    for (const destination of [
+      { parentId: "1", index: -1 },
+      { parentId: "1", index: length + 1 },
+      { parentId: reading, index: readingLength + 1 },
+    ]) {
+      await expect(bookmarks.move(github, destination)).rejects.toThrow("Index out of bounds.");
+    }
+    expect(titles(await snapshot(), "1")).toEqual(titles(index, "1"));
+    await bookmarks.move(github, { parentId: "1", index: length });
+    expect(titles(await snapshot(), "1").at(-1)).toBe("GitHub");
+    await bookmarks.move(github, { parentId: reading, index: readingLength });
+    expect(titles(await snapshot(), reading).at(-1)).toBe("GitHub");
+  });
+
+  it("removeTree: unknown id", async () => {
+    const { bookmarks } = setupMockBookmarks();
+    await expect(bookmarks.removeTree("missing")).rejects.toThrow("Can't find bookmark for id.");
+  });
 });
 
 describe("undo stack", () => {
@@ -144,7 +213,9 @@ describe("undo stack", () => {
       pushUndo({
         run: async () => {
           ran.push(i);
+          return undefined;
         },
+        rebind: () => {},
       });
     }
     while (await undoLast());
@@ -865,10 +936,12 @@ describe("actions with undo and toast", () => {
     await bookmarks().removeTree(copy.id);
     const removeSpy = vi.spyOn(bookmarks(), "removeTree");
     expect(await undoLast()).toBe(true);
+    const removedIds = removeSpy.mock.calls.map(([id]) => id);
     removeSpy.mockRestore();
 
     expect(toast()?.message).toBe("Undone");
-    expect(removeSpy.mock.calls.map(([id]) => id)).not.toContain(copy.id);
+    expect(removedIds).toHaveLength(1);
+    expect(removedIds).not.toContain(copy.id);
     expect(await bookmarks().getTree()).toEqual(original);
   });
 
@@ -1071,6 +1144,7 @@ describe("actions with undo and toast", () => {
       run: async () => {
         throw new Error("boom");
       },
+      rebind: () => {},
     });
     expect(await undoLast()).toBe(true);
     expect(toast()?.message).toContain("Couldn't undo");
@@ -1160,6 +1234,201 @@ describe("actions with undo and toast", () => {
     expect(undoDepth()).toBe(0);
     warn.mockRestore();
     updateSpy.mockRestore();
+  });
+
+  it("undoes a move after the moved bookmark was deleted and restored with a new id", async () => {
+    await synced();
+    const index = await fresh();
+    const before = titles(index, "1");
+    // Neighbours, so the second one's saved predecessor is recreated too.
+    const ids = ["Hacker News", "Figma"].map((t) => byTitle(index, t).id);
+    const news = byTitle(index, "News").id;
+    const newsBefore = titles(index, news);
+    await dropNodes(ids, { kind: "into", folderId: news });
+    await synced();
+    await deleteNodes(ids);
+    expect(titles(await fresh(), news)).toEqual(newsBefore);
+
+    await undoLast();
+    expect(titles(await fresh(), news)).toEqual([...newsBefore, "Hacker News", "Figma"]);
+    await undoLast();
+    expect(toast()?.message).toBe("Undone");
+    const after = await fresh();
+    expect(titles(after, "1")).toEqual(before);
+    expect(titles(after, news)).toEqual(newsBefore);
+  });
+
+  it("restores a deleted child into its parent after the parent was deleted and restored", async () => {
+    await synced();
+    const index = await fresh();
+    const reading = byTitle(index, "Reading list");
+    const children = titles(index, reading.id);
+    await deleteNodes([byTitle(index, "A List Apart").id]);
+    await synced();
+    await deleteNodes([reading.id]);
+
+    await undoLast();
+    await undoLast();
+    const after = await fresh();
+    const restored = byTitle(after, "Reading list").id;
+    expect(restored).not.toBe(reading.id);
+    expect(titles(after, restored)).toEqual(children);
+  });
+
+  it("undoes a paste after the copy was deleted and restored with new ids", async () => {
+    await synced();
+    const index = await fresh();
+    const reading = byTitle(index, "Reading list").id;
+    const news = byTitle(index, "News").id;
+    const newsBefore = titles(index, news);
+    useUiStore.getState().setClipboard({ mode: "copy", ids: [reading] });
+    await paste(news);
+    await synced();
+    const copy = (await fresh()).get(news)?.children?.at(-1);
+    await deleteNodes([copy?.id ?? ""]);
+
+    await undoLast();
+    expect(titles(await fresh(), news)).toEqual([...newsBefore, "Reading list"]);
+    await undoLast();
+    expect(toast()?.message).toBe("Undone");
+    expect(titles(await fresh(), news)).toEqual(newsBefore);
+  });
+
+  it("reports a failed undo when the moved bookmark no longer exists", async () => {
+    quietWarnings();
+    await synced();
+    const created = await bookmarks().create({
+      parentId: "1",
+      title: "Gone",
+      url: "https://g.test",
+    });
+    await synced();
+    await dropNodes([created.id], { kind: "into", folderId: byTitle(await fresh(), "News").id });
+    await bookmarks().removeTree(created.id);
+    expect(await undoLast()).toBe(true);
+    expect(toast()?.message).toContain("Couldn't undo");
+  });
+
+  it("undoing a paste keeps a copy that got a new bookmark, and says so", async () => {
+    await synced();
+    const index = await fresh();
+    const reading = byTitle(index, "Reading list").id;
+    const news = byTitle(index, "News").id;
+    const newsBefore = titles(index, news);
+    useUiStore.getState().setClipboard({ mode: "copy", ids: [reading, byTitle(index, "VK").id] });
+    await paste(news);
+    const copy = (await fresh()).get(news)?.children?.find((n) => n.title === "Reading list");
+    if (!copy) throw new Error("no copy");
+    const added = await bookmarks().create({
+      parentId: copy.id,
+      title: "Added later",
+      url: "https://added-later.example",
+    });
+
+    await undoLast();
+    const after = await fresh();
+    expect(after.get(added.id)?.parentId).toBe(copy.id);
+    expect(titles(after, news)).toEqual([...newsBefore, "Reading list"]);
+    expect(toast()?.message).toBe("The pasted folder was changed after pasting, so it was kept.");
+    await bookmarks().removeTree(copy.id);
+  });
+
+  it("a delete undo that fails partway stays on the stack and finishes on retry", async () => {
+    quietWarnings();
+    await synced();
+    const index = await fresh();
+    const before = titles(index, "1");
+    const shape = (node: BookmarkNode | undefined): unknown => [
+      node?.title,
+      node?.children?.map(shape),
+    ];
+    const dev = byTitle(index, "Development");
+    const devShape = shape(dev);
+    const react = byTitle(index, "React");
+    await bookmarks().update(react.id, { title: "React 19" });
+    recordEdit(react.id, { title: react.title, url: react.url }, "React 19");
+    await synced();
+    await setFolders(dev.id);
+    await deleteNodes([byTitle(index, "GitHub").id, dev.id]);
+
+    const adapter = bookmarks();
+    const realCreate = adapter.create;
+    let failing = true;
+    vi.spyOn(adapter, "create").mockImplementation(async (input) => {
+      if (failing && input.title === "CSS Tricks") throw new Error("create rejected");
+      return realCreate.call(adapter, input);
+    });
+    expect(await undoLast()).toBe(true);
+    expect(undoDepth()).toBe(2);
+    expect(toast()?.message).toBe("Couldn't restore everything. Undo again to retry.");
+    expect(toast()?.action?.label).toBe("Undo");
+
+    failing = false;
+    expect(await undoLast()).toBe(true);
+    expect(toast()?.message).toBe("Undone");
+    expect(undoDepth()).toBe(1);
+    const restored = await fresh();
+    expect(titles(restored, "1")).toEqual(before);
+    const newDev = byTitle(restored, "Development");
+    expect(useConfigStore.getState().config.dock.folderId).toBe(newDev.id);
+
+    await undoLast();
+    expect(shape((await fresh()).get(newDev.id))).toEqual(devShape);
+  });
+
+  it("a failed icon write does not stop the rest of a delete undo", async () => {
+    const warn = quietWarnings();
+    await synced();
+    const index = await fresh();
+    const dev = byTitle(index, "Development");
+    const kv = getKeyValueStore();
+    for (const title of ["React", "Bun"]) {
+      await kv.set(`${KV_KEYS.iconPrefix}${byTitle(index, title).id}`, new Blob([title]));
+    }
+    await setFolders(dev.id);
+    await deleteNodes([dev.id]);
+    const realSet = kv.set.bind(kv);
+    let failed = false;
+    vi.spyOn(kv, "set").mockImplementation(async (key, value) => {
+      if (!failed) {
+        failed = true;
+        throw new Error("quota");
+      }
+      return realSet(key, value);
+    });
+
+    await undoLast();
+    expect(toast()?.message).toBe("Undone");
+    expect(warn).toHaveBeenCalledWith("[tessera] restore icon failed:", expect.any(Error));
+    expect(await kv.entries(KV_KEYS.iconPrefix)).toHaveLength(1);
+    const newDev = byTitle(await fresh(), "Development");
+    expect(useConfigStore.getState().config.dock.folderId).toBe(newDev.id);
+    expect(undoDepth()).toBe(0);
+  });
+
+  it("finishing a cut-paste leaves a newer clipboard alone and stays undoable", async () => {
+    await synced();
+    const index = await fresh();
+    const before = titles(index, "1");
+    const reading = byTitle(index, "Reading list").id;
+    useUiStore.getState().setClipboard({ mode: "cut", ids: [byTitle(index, "X").id] });
+    const adapter = bookmarks();
+    const realMove = adapter.move;
+    const gate = deferred<void>();
+    vi.spyOn(adapter, "move").mockImplementation(async (id, destination) => {
+      await gate.promise;
+      return realMove.call(adapter, id, destination);
+    });
+    const pasting = paste(reading);
+    const newer = { mode: "copy" as const, ids: [byTitle(index, "VK").id] };
+    useUiStore.getState().setClipboard(newer);
+    gate.resolve();
+    await pasting;
+
+    expect(useUiStore.getState().clipboard).toBe(newer);
+    expect(titles(await fresh(), reading)).toContain("X");
+    await undoLast();
+    expect(titles(await fresh(), "1")).toEqual(before);
   });
 
   it("Copy writes the links of bookmarks and nested folders to the system clipboard", async () => {

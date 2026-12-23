@@ -1,0 +1,25 @@
+/** Decodes via `<img>` (unlike `createImageBitmap`, this also handles SVG files). */
+export async function decode(file: Blob): Promise<HTMLImageElement> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** `img` on a canvas whose longest side is at most `maxEdge` (never enlarged). */
+export function drawScaled(img: HTMLImageElement, maxEdge: number): HTMLCanvasElement {
+  // An SVG without its own size reports 0.
+  const width = img.naturalWidth || maxEdge;
+  const height = img.naturalHeight || maxEdge;
+  const scale = Math.min(1, maxEdge / Math.max(width, height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}

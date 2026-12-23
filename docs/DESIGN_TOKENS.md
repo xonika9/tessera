@@ -30,18 +30,18 @@ The page has two layers:
 - **Tile shadow:** `filter: var(--theme-icon-filter)` (default `drop-shadow(3px 3px 3px rgba(24, 34, 66, 0.1))`).
 - **Tile hover:** `background-color: var(--theme-overlay-color-hover)` on the tile box (grid and dock; `120ms` ease), only on hover-capable pointers and not while dragging; a selected tile keeps its selection tint, the focus ring is unaffected.
 - **Default layout gaps:** `maxColumns: 9`, `columnGap: 46px`, `rowGap: 16px`.
-- **Single bookmark badge:** tile tone chosen from the favicon by pixel area (`pickTileStyle` in `src/shared/color.ts`):
-  - `color`: dominant hue by area (small accents never win) + centered circular light disc (~55% of tile width) containing the favicon;
-  - `dark`: graphite `#0e0e0e`–`#1a1a1a` matched to the icon's own black, bare favicon at 50%;
-  - `light`: `#ffffff` with a `1px` inset hairline, bare favicon at 50%;
-  - clean text badge of the domain stem when no favicon is available.
+- **Bookmark tile rendering** (`faviconLayout` in `src/newtab/favicon/favicon-visual.ts`, exposed as `data-layout`):
+  - `plain`: the bare favicon at `60%` of the tile on `#ffffff` with a `1px` inset hairline (`rgba(32, 33, 36, 0.08)`);
+  - `full`: a large icon (at least `64px`, or vector) on its own opaque plate fills the whole tile, with the plate's edge color behind the rounded corners. Used by the `adaptive` tile style (default); the `plain` tile style draws every favicon as `plain`;
+  - no favicon: white domain-stem text badge on a color derived from the host (`fallbackColorForHost`);
+  - `pickTileStyle` (`src/shared/color.ts`) classifies the favicon by pixel area as `color`, `dark`, or `light`. The tone is exposed as `data-tone` and does not tint `plain` tiles.
 - **Scroll area:** `.main` reserves the scrollbar gutter on both sides (`scrollbar-gutter: stable both-edges`) so grid and dock columns share one center, and the last row fades out over the bottom `28px` (`mask-image`, inside the `32px` bottom padding, so it is fully opaque at the end of the scroll).
-- **Folder preview (`3x3`):** translucent square (`rgba(255, 255, 255, 0.85)` by default) with `6px` inner padding and `3x3` grid of mini favicons / nested folders drawn as a `--theme-icon-folder-background-color` disc (default `#e91e63`) with a white folder glyph at 54%. Its corners use `--theme-folder-border-radius` (never `50%`, so circle themes do not clip the grid) and its outline `--theme-folder-box-shadow`. Sparse folders do not use the full grid (`planFolderPreview`): up to four children draw a centered `2x2` (a third child sits centered under the pair), a single child one centered cell at `52%` width; the `Grid 3x3 / 2x2` setting only decides folders with five or more.
+- **Folder preview (`3x3`):** translucent square (`rgba(255, 255, 255, 0.85)` by default) with `8px` inner padding and `3x3` grid of mini favicons / nested folders drawn as a `--theme-icon-folder-background-color` disc (default `#e91e63`) with a white folder glyph at 54%. Its corners use `--theme-folder-border-radius` (never `50%`, so circle themes do not clip the grid) and its outline `--theme-folder-box-shadow`. Sparse folders do not use the full grid (`planFolderPreview`): up to four children draw a centered `2x2` (a third child sits centered under the pair), a single child one centered cell at `52%` width; the `Grid 3x3 / 2x2` setting only decides folders with five or more.
 
 ## Top Navigation Bar
 
 - **Height:** `56px`, horizontal padding `25px`, centered inline-flex items (`height: 20px`, `line-height: 20px`, `font-weight: 500`), translucent background `var(--theme-overlay-color)`, separator `var(--theme-topbar-box-shadow)`, optional frosted glass `var(--theme-topbar-backdrop-filter)`, `text-shadow: var(--theme-text-shadow)`.
-- **Active vs inactive root tab:** active `font-weight: 600`, opacity `1`; inactive opacity `0.78` (hover `1`). Inside a folder the root tabs are hidden and only the breadcrumb trail (root › … › current) is shown; the current breadcrumb is `600`. Root tabs reserve their bold width so switching does not shift the row.
+- **Active vs inactive root tab:** active `font-weight: 600`, opacity `1`; inactive opacity `0.9` (hover `1`). Inside a folder the root tabs are hidden and only the breadcrumb trail (root › … › current) is shown; the current breadcrumb is `600`. Root tabs reserve their bold width so switching does not shift the row.
 
 ## Bottom Dock
 

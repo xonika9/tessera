@@ -94,6 +94,7 @@ const en = {
   "toast.dismiss": "Dismiss",
   "toast.undone": "Undone",
   "toast.undoFailed": "Couldn't undo: the bookmarks have changed since.",
+  "toast.undoIncomplete": "Couldn't restore everything. Undo again to retry.",
   "toast.deletedOne": "Deleted: {title}",
   "toast.deletedMany": (p: Params) => `Deleted ${p.count} items`,
   "toast.deletedPartial": (p: Params) =>
@@ -103,10 +104,15 @@ const en = {
   "toast.movedMany": (p: Params) => `Moved ${p.count} items`,
   "toast.pastedOne": "Pasted: {title}",
   "toast.pastedMany": (p: Params) => `Pasted ${p.count} items`,
+  "toast.pasteKept": (p: Params) =>
+    Number(p.count) === 1
+      ? "The pasted folder was changed after pasting, so it was kept."
+      : `${p.count} pasted folders were changed after pasting, so they were kept.`,
   "toast.edited": "Edited: {title}",
   "toast.copied": (p: Params) => `Copied ${p.count} ${enPlural(Number(p.count), "link", "links")}`,
   "toast.copyFailed": "Couldn't copy to the clipboard",
   "toast.openFailed": "Couldn't open the link",
+  "toast.openSettingsFailed": "Couldn't open Settings. Please try again.",
   "toast.openManyFailed": (p: Params) =>
     `Couldn't open ${p.count} ${enPlural(Number(p.count), "link", "links")}`,
   "icon.title": "Icon for “{title}”",
@@ -189,6 +195,7 @@ const en = {
   "icons.clearCache": "Clear cache",
   "icons.cacheHint": "Forget remembered tile colors and favicons so they are detected again.",
   "icons.cacheCleared": "Cache cleared",
+  "icons.cacheClearFailed": "Couldn't clear the cache. Please try again.",
   "icons.favicons": "Site icons",
   "icons.look": "Icon look",
   "icons.tileStyle": "Tiles",
@@ -277,6 +284,7 @@ const en = {
   "backup.restoreHint": "Replace current settings, wallpaper, and custom icons with a backup file.",
   "backup.restored": "Backup restored",
   "backup.saved": "Backup downloaded",
+  "backup.errorTooLarge": "The backup file is larger than {max} MB.",
   "backup.errorJson": "This file is not valid JSON.",
   "backup.errorFormat": "This file is not a Tessera backup ({detail}).",
   "backup.errorRestore": "Could not restore the backup ({detail}).",
@@ -297,6 +305,7 @@ const en = {
   "popup.folderNotSaved": "Bookmark saved, but the folder preference could not be stored.",
   "popup.noTab": "This tab can't be bookmarked",
   "popup.tabError": "Couldn't read the current tab. Please try again.",
+  "popup.openFailed": "Couldn't open the page. Please try again.",
   "popup.foldersError": "Couldn't load folders. Please try again.",
   "popup.retry": "Retry",
 } satisfies Record<string, Message>;
@@ -392,6 +401,7 @@ const ru: Record<MessageKey, Message> = {
   "toast.dismiss": "Закрыть",
   "toast.undone": "Отменено",
   "toast.undoFailed": "Не удалось отменить: закладки с тех пор изменились.",
+  "toast.undoIncomplete": "Не всё удалось восстановить. Отмените ещё раз, чтобы повторить.",
   "toast.deletedOne": "Удалено: {title}",
   "toast.deletedMany": (p) =>
     `Удалено: ${p.count} ${ruPlural(Number(p.count), "элемент", "элемента", "элементов")}`,
@@ -404,11 +414,16 @@ const ru: Record<MessageKey, Message> = {
   "toast.pastedOne": "Вставлено: {title}",
   "toast.pastedMany": (p) =>
     `Вставлено: ${p.count} ${ruPlural(Number(p.count), "элемент", "элемента", "элементов")}`,
+  "toast.pasteKept": (p) =>
+    Number(p.count) === 1
+      ? "Вставленную папку изменили после вставки, поэтому она осталась."
+      : `Папки, изменённые после вставки, остались: ${p.count}.`,
   "toast.edited": "Изменено: {title}",
   "toast.copied": (p) =>
     `Скопировано: ${p.count} ${ruPlural(Number(p.count), "ссылка", "ссылки", "ссылок")}`,
   "toast.copyFailed": "Не удалось скопировать в буфер обмена",
   "toast.openFailed": "Не удалось открыть ссылку",
+  "toast.openSettingsFailed": "Не удалось открыть настройки. Попробуйте ещё раз.",
   "toast.openManyFailed": (p) =>
     `Не удалось открыть ${p.count} ${ruPlural(Number(p.count), "ссылку", "ссылки", "ссылок")}`,
   "icon.title": "Иконка для «{title}»",
@@ -491,6 +506,7 @@ const ru: Record<MessageKey, Message> = {
   "icons.clearCache": "Очистить кэш",
   "icons.cacheHint": "Забыть сохранённые цвета плиток и фавиконки, чтобы определить их заново.",
   "icons.cacheCleared": "Кэш очищен",
+  "icons.cacheClearFailed": "Не удалось очистить кэш. Попробуйте ещё раз.",
   "icons.favicons": "Иконки сайтов",
   "icons.look": "Вид иконок",
   "icons.tileStyle": "Плитки",
@@ -579,6 +595,7 @@ const ru: Record<MessageKey, Message> = {
   "backup.restoreHint": "Заменить текущие настройки, обои и свои иконки данными из файла копии.",
   "backup.restored": "Копия восстановлена",
   "backup.saved": "Копия скачана",
+  "backup.errorTooLarge": "Файл копии больше {max} МБ.",
   "backup.errorJson": "Файл не является корректным JSON.",
   "backup.errorFormat": "Это не резервная копия Tessera ({detail}).",
   "backup.errorRestore": "Не удалось восстановить копию ({detail}).",
@@ -599,6 +616,7 @@ const ru: Record<MessageKey, Message> = {
   "popup.folderNotSaved": "Закладка сохранена, но не удалось запомнить папку.",
   "popup.noTab": "Эту вкладку нельзя добавить в закладки",
   "popup.tabError": "Не удалось прочитать текущую вкладку. Попробуйте ещё раз.",
+  "popup.openFailed": "Не удалось открыть страницу. Попробуйте ещё раз.",
   "popup.foldersError": "Не удалось загрузить папки. Попробуйте ещё раз.",
   "popup.retry": "Повторить",
 };

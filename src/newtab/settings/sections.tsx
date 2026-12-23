@@ -1,6 +1,5 @@
 import { Check } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import { decode } from "#app/newtab/favicon/custom-icons";
 import { clearFaviconCache } from "#app/newtab/favicon/favicon-visual";
 import { useT } from "#app/newtab/i18n";
 import {
@@ -15,13 +14,13 @@ import {
   Slider,
   Toggle,
 } from "#app/newtab/settings/controls";
+import { uploadWallpaper } from "#app/newtab/settings/wallpaper-upload";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { getPlatform } from "#app/platform/index";
-import { broadcast } from "#app/shared/broadcast";
+import { MAX_WALLPAPER_BYTES } from "#app/shared/backup";
 import { BlendModeSchema, TEXT_COLOR_MODES, type TesseraConfig } from "#app/shared/config";
-import { LANGUAGE_NAMES, type MessageKey, resolveLocale } from "#app/shared/i18n";
-import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
+import { LANGUAGE_NAMES, resolveLocale } from "#app/shared/i18n";
 import { BUILTIN_THEMES, getTheme, type ThemeDefinition } from "#app/shared/themes";
 import { listFolders } from "#app/shared/tree";
 
@@ -84,6 +83,18 @@ export function IconsSection() {
   const t = useT();
   const { config, patch } = useConfig();
   const [cleared, setCleared] = useState(false);
+  const [clearFailed, setClearFailed] = useState(false);
+  const clearCache = async () => {
+    setCleared(false);
+    setClearFailed(false);
+    try {
+      await clearFaviconCache();
+      setCleared(true);
+    } catch (failure) {
+      console.warn("[tessera] clearing the favicon cache failed:", failure);
+      setClearFailed(true);
+    }
+  };
   const icons = config.icons;
   return (
     <>
@@ -176,16 +187,15 @@ export function IconsSection() {
       <Group title={t("icons.cache")}>
         <Hint>{t("icons.cacheHint")}</Hint>
         <div className="flex items-center gap-3">
-          <Button
-            onClick={() => {
-              void clearFaviconCache().then(() => setCleared(true));
-            }}
-          >
-            {t("icons.clearCache")}
-          </Button>
+          <Button onClick={() => void clearCache()}>{t("icons.clearCache")}</Button>
           {cleared && (
             <span className="text-muted-foreground text-sm" role="status">
               {t("icons.cacheCleared")}
+            </span>
+          )}
+          {clearFailed && (
+            <span className="text-destructive text-sm" role="alert">
+              {t("icons.cacheClearFailed")}
             </span>
           )}
         </div>
@@ -380,7 +390,7 @@ export function ThemeSection() {
             key={theme.id}
             theme={theme}
             active={getTheme(config.theme.id).id === theme.id}
-            name={t(`theme.name.${theme.id}` as MessageKey)}
+            name={t(`theme.name.${theme.id}`)}
             onSelect={() => patch("theme", { id: theme.id })}
           />
         ))}
@@ -430,36 +440,35 @@ export function ThemeSection() {
   );
 }
 
-const MAX_WALLPAPER_BYTES = 20 * 1024 * 1024;
-
 export function BackgroundSection() {
   const t = useT();
   const { config, patch } = useConfig();
   const fileRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const theme = config.theme;
+  /** Bumped by every background choice, so a slow older upload cannot replace a newer one. */
+  const uploadSeq = useRef(0);
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
+    const seq = ++uploadSeq.current;
     if (!file.type.startsWith("image/") || file.size > MAX_WALLPAPER_BYTES) {
       setError(t("background.fileError"));
       return;
     }
     setError(null);
-    try {
-      await decode(file);
-    } catch {
-      setError(t("background.readError"));
-      return;
-    }
-    try {
-      await getKeyValueStore().set(KV_KEYS.wallpaper, file);
-    } catch {
-      setError(t("background.saveError"));
-      return;
-    }
-    patch("theme", { backgroundSource: "file", backgroundFileName: file.name });
-    broadcast({ type: "wallpaper-changed" });
+    const isCurrent = () => seq === uploadSeq.current;
+    const result = await uploadWallpaper(file, isCurrent);
+    if (!isCurrent()) return;
+    if (result === "unreadable") setError(t("background.readError"));
+    else if (result === "failed") setError(t("background.saveError"));
+  };
+
+  const chooseBackground = (
+    value: Partial<Pick<TesseraConfig["theme"], "backgroundSource" | "backgroundColor">>,
+  ) => {
+    uploadSeq.current += 1;
+    patch("theme", value);
   };
 
   return (
@@ -476,7 +485,7 @@ export function BackgroundSection() {
               { value: "file", label: t("background.fromFile") },
               { value: "color", label: t("background.color") },
             ]}
-            onChange={(backgroundSource) => patch("theme", { backgroundSource })}
+            onChange={(backgroundSource) => chooseBackground({ backgroundSource })}
           />
         </Row>
         <Row label={t("background.image")}>
@@ -489,7 +498,7 @@ export function BackgroundSection() {
           label={t("background.color")}
           value={theme.backgroundColor}
           onChange={(backgroundColor) =>
-            patch("theme", { backgroundSource: "color", backgroundColor })
+            chooseBackground({ backgroundSource: "color", backgroundColor })
           }
         />
         {error && (

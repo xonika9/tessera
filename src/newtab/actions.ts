@@ -16,7 +16,7 @@ import { pasteClipboard } from "#app/newtab/state/clipboard";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { dismissToast, showToast } from "#app/newtab/state/toast-store";
 import { useUiStore } from "#app/newtab/state/ui-store";
-import { popUndo, pushUndo, rebindUndoIds } from "#app/newtab/state/undo-stack";
+import { popUndo, pushUndo, rebindUndoIds, type UndoEntry } from "#app/newtab/state/undo-stack";
 import { getPlatform } from "#app/platform/index";
 import type {
   BookmarkNode,
@@ -97,12 +97,8 @@ export function openUrlsConfirmed(urls: string[], target: OpenManyTarget) {
 }
 
 /** Records an undoable bookmark edit and offers Undo in a toast. */
-function recordUndo(
-  message: string,
-  run: () => Promise<void>,
-  rebind?: (ids: ReadonlyMap<string, string>) => void,
-) {
-  pushUndo(rebind ? { run, rebind } : { run });
+function recordUndo(message: string, entry: UndoEntry) {
+  pushUndo(entry);
   showToast({
     message,
     action: { label: getT()("toast.undo"), run: () => void undoLast() },
@@ -118,11 +114,20 @@ async function runUndoLast(): Promise<boolean> {
   const t = getT();
   dismissToast();
   try {
-    await entry.run();
-    showToast({ message: t("toast.undone") });
+    const notice = await entry.run();
+    showToast({ message: notice ?? t("toast.undone") });
   } catch (failure) {
     console.warn("[tessera] undo failed:", failure);
-    showToast({ message: t("toast.undoFailed") });
+    if (entry.resumable) {
+      // The entry holds the only copy of what was deleted: keep it for another attempt.
+      pushUndo(entry);
+      showToast({
+        message: t("toast.undoIncomplete"),
+        action: { label: t("toast.undo"), run: () => void undoLast() },
+      });
+    } else {
+      showToast({ message: t("toast.undoFailed") });
+    }
   }
   return true;
 }
@@ -137,21 +142,23 @@ export function undoLast(): Promise<boolean> {
   return result;
 }
 
+const rebound = (ids: ReadonlyMap<string, string>, id: string) => ids.get(id) ?? id;
+
 /** Undo for a rename/URL edit. */
 export function recordEdit(id: string, previous: { title: string; url?: string }, title: string) {
   let bookmarkId = id;
-  recordUndo(
-    getT()("toast.edited", { title }),
-    async () => {
+  recordUndo(getT()("toast.edited", { title }), {
+    run: async () => {
       await getPlatform().bookmarks.update(bookmarkId, {
         title: previous.title,
         url: previous.url,
       });
+      return undefined;
     },
-    (ids) => {
-      bookmarkId = ids.get(bookmarkId) ?? bookmarkId;
+    rebind: (ids) => {
+      bookmarkId = rebound(ids, bookmarkId);
     },
-  );
+  });
 }
 
 /** After a move, offers Undo if anything actually changed place. */
@@ -165,7 +172,7 @@ async function recordMove(before: PositionItem[]) {
     // The moves themselves succeeded; keep them undoable even if this check can't reload.
     console.warn("[tessera] post-move reload failed:", failure);
   }
-  const moved = after ? changedPositions(after, before) : before;
+  let moved = after ? changedPositions(after, before) : before;
   if (moved.length === 0) return;
   const t = getT();
   const first = (after ?? useBookmarksStore.getState().index).get(moved[0]?.id ?? "");
@@ -173,7 +180,20 @@ async function recordMove(before: PositionItem[]) {
     moved.length === 1
       ? t("toast.movedOne", { title: titleOf(first, t) })
       : t("toast.movedMany", { count: moved.length }),
-    () => restorePositions(bookmarks, moved),
+    {
+      run: async () => {
+        await restorePositions(bookmarks, moved);
+        return undefined;
+      },
+      rebind: (ids) => {
+        moved = moved.map((item) => ({
+          ...item,
+          id: rebound(ids, item.id),
+          parentId: rebound(ids, item.parentId),
+          predecessorId: item.predecessorId === null ? null : rebound(ids, item.predecessorId),
+        }));
+      },
+    },
   );
 }
 
@@ -240,26 +260,41 @@ export function cutOrCopy(mode: "cut" | "copy", ids: string[]) {
   if (mode === "copy") void copyLinks(selected);
 }
 
-/** Removes pasted copies on Undo, skipping copies that are already gone. */
+/**
+ * Removes pasted copies on Undo, skipping copies that are already gone. A copy that now holds
+ * bookmarks the paste did not create is kept whole; returns how many were kept.
+ */
 async function removePastedCopies(
   bookmarks: BookmarksAdapter,
-  copies: ReadonlyMap<string, ReadonlyMap<string, string>>,
-) {
+  copies: PastedCopies,
+): Promise<number> {
   const present = indexTree(await bookmarks.getTree());
+  const kept = new Set<string>();
   for (const [id, copiedIds] of copies) {
-    if (!present.has(id)) continue;
+    const copy = present.get(id);
+    if (!copy) continue;
+    const pastedIds = new Set(copiedIds.values());
+    const currentIds = [...indexTree([copy]).keys()];
+    if (!currentIds.every((currentId) => pastedIds.has(currentId))) {
+      kept.add(id);
+      continue;
+    }
     try {
       await bookmarks.removeTree(id);
-      await Promise.all([...copiedIds.values()].map(deleteCustomIcon));
+      await Promise.all(currentIds.map(deleteCustomIcon));
     } catch (failure) {
       console.warn("[tessera] undo remove failed:", failure);
     }
   }
   const remaining = indexTree(await bookmarks.getTree());
-  if ([...copies.keys()].some((id) => remaining.has(id))) {
+  if ([...copies.keys()].some((id) => remaining.has(id) && !kept.has(id))) {
     throw new Error("Some pasted copies could not be removed");
   }
+  return kept.size;
 }
+
+/** Root id of each pasted copy → old id → new id for everything in that copy. */
+type PastedCopies = ReadonlyMap<string, ReadonlyMap<string, string>>;
 
 export async function paste(parentId: string, afterId?: string) {
   const { clipboard, setClipboard } = useUiStore.getState();
@@ -289,7 +324,10 @@ export async function paste(parentId: string, afterId?: string) {
     // `ok` with nothing moved is a paste into the same position: it still ends the Cut.
     if (ok || moved.size > 0) {
       const remaining = ok ? [] : ids.filter((id) => !moved.has(id));
-      setClipboard(remaining.length > 0 ? { ...clipboard, ids: remaining } : null);
+      // A Copy or Cut made while the moves were running is newer: leave it alone.
+      if (useUiStore.getState().clipboard === clipboard) {
+        setClipboard(remaining.length > 0 ? { ...clipboard, ids: remaining } : null);
+      }
       await recordMove(before.filter((item) => moved.has(item.id)));
     }
     return;
@@ -297,11 +335,25 @@ export async function paste(parentId: string, afterId?: string) {
   if (copies.size > 0) {
     const t = getT();
     const source = index.get(ids[0] ?? "");
+    let pasted: PastedCopies = copies;
     recordUndo(
       copies.size === 1
         ? t("toast.pastedOne", { title: titleOf(source, t) })
         : t("toast.pastedMany", { count: copies.size }),
-      () => removePastedCopies(bookmarks, copies),
+      {
+        run: async () => {
+          const kept = await removePastedCopies(bookmarks, pasted);
+          return kept > 0 ? getT()("toast.pasteKept", { count: kept }) : undefined;
+        },
+        rebind: (ids) => {
+          pasted = new Map(
+            [...pasted].map(([id, copiedIds]) => [
+              rebound(ids, id),
+              new Map([...copiedIds].map(([oldId, newId]) => [oldId, rebound(ids, newId)])),
+            ]),
+          );
+        },
+      },
     );
     const sourceIds = [...new Set([...copies.values()].flatMap((map) => [...map.keys()]))];
     const icons = await readCustomIcons(sourceIds);
@@ -344,43 +396,64 @@ export async function deleteNodes(ids: string[]) {
   if (deleted.length > 0) {
     const t = getT();
     const first = deleted[0]?.node;
+    let items = deleted;
+    /** Old id → new id of everything recreated so far, across retries of a failed undo. */
+    let created = new Map<string, string>();
     recordUndo(
       failed
         ? t("toast.deletedPartial", { count: deleted.length })
         : deleted.length === 1
           ? t("toast.deletedOne", { title: titleOf(first, t) })
           : t("toast.deletedMany", { count: deleted.length }),
-      async () => {
-        const created = new Map<string, string>();
-        await restoreDeleted(bookmarks, deleted, (oldId, newId) => created.set(oldId, newId));
-        rebindUndoIds(created);
-        for (const [oldId, blob] of await iconsRead) {
-          const newId = created.get(oldId);
-          if (newId) await setCustomIcon(newId, blob, { prepared: true });
-        }
-        const current = useConfigStore.getState().config;
-        if (created.has(current.dock.folderId) || created.has(current.popup.folderId)) {
+      {
+        resumable: true,
+        rebind: (ids) => {
+          items = items.map((item) => ({ ...item, parentId: rebound(ids, item.parentId) }));
+          created = new Map([...created].map(([oldId, newId]) => [oldId, rebound(ids, newId)]));
+        },
+        run: async () => {
           try {
-            await useConfigStore.getState().patchConfig((config) => {
-              const dockFolderId = created.get(config.dock.folderId);
-              const popupFolderId = created.get(config.popup.folderId);
-              if (dockFolderId === undefined && popupFolderId === undefined) return config;
-              return {
-                ...config,
-                dock:
-                  dockFolderId === undefined
-                    ? config.dock
-                    : { ...config.dock, folderId: dockFolderId },
-                popup:
-                  popupFolderId === undefined
-                    ? config.popup
-                    : { ...config.popup, folderId: popupFolderId },
-              };
-            });
-          } catch (failure) {
-            console.warn("[tessera] rebind folders after undo failed:", failure);
+            await restoreDeleted(
+              bookmarks,
+              items,
+              (oldId, newId) => created.set(oldId, newId),
+              created,
+            );
+          } finally {
+            rebindUndoIds(created);
           }
-        }
+          for (const [oldId, blob] of await iconsRead) {
+            const newId = created.get(oldId);
+            if (!newId) continue;
+            await setCustomIcon(newId, blob, { prepared: true }).catch((failure) => {
+              console.warn("[tessera] restore icon failed:", failure);
+            });
+          }
+          const current = useConfigStore.getState().config;
+          if (created.has(current.dock.folderId) || created.has(current.popup.folderId)) {
+            try {
+              await useConfigStore.getState().patchConfig((config) => {
+                const dockFolderId = created.get(config.dock.folderId);
+                const popupFolderId = created.get(config.popup.folderId);
+                if (dockFolderId === undefined && popupFolderId === undefined) return config;
+                return {
+                  ...config,
+                  dock:
+                    dockFolderId === undefined
+                      ? config.dock
+                      : { ...config.dock, folderId: dockFolderId },
+                  popup:
+                    popupFolderId === undefined
+                      ? config.popup
+                      : { ...config.popup, folderId: popupFolderId },
+                };
+              });
+            } catch (failure) {
+              console.warn("[tessera] rebind folders after undo failed:", failure);
+            }
+          }
+          return undefined;
+        },
       },
     );
   } else if (failed) {

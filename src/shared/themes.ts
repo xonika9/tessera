@@ -9,8 +9,19 @@ export type ThemeKind = "light" | "dark" | "color";
 /** Tile silhouette: `square` (≤4px corners), `rounded` (7–18px), `circle` (50%). */
 export type TileShape = "square" | "rounded" | "circle";
 
+export type ThemeId =
+  | "default-white"
+  | "default-dark"
+  | "graphite"
+  | "midnight"
+  | "ocean"
+  | "forest"
+  | "sunset"
+  | "lavender"
+  | "mint";
+
 export interface ThemeDefinition {
-  id: string;
+  id: ThemeId;
   name: string;
   kind: ThemeKind;
   shape: TileShape;
@@ -282,15 +293,16 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
   },
 ];
 
-export const DEFAULT_THEME_ID = "default-dark";
+export const DEFAULT_THEME_ID = "default-dark" satisfies ThemeId;
 
 /** Themes removed as near-duplicates map to their closest remaining theme. */
-const LEGACY_THEME_IDS: Record<string, string> = {
+const LEGACY_THEME_IDS: Record<string, ThemeId> = {
   paper: "default-white",
   "default-grey": "default-white",
   stone: "default-white",
 };
 
+/** Theme for a persisted id; unknown ids resolve to the default theme. */
 export function getTheme(id: string): ThemeDefinition {
   const resolved = LEGACY_THEME_IDS[id] ?? id;
   return (

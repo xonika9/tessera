@@ -1,6 +1,8 @@
 import { create } from "zustand";
+import { getT } from "#app/newtab/i18n";
 import type { ClipboardState } from "#app/newtab/state/clipboard";
 import { EMPTY_SELECTION, type Selection, toggleSelection } from "#app/newtab/state/selection";
+import { showToast } from "#app/newtab/state/toast-store";
 import { getPlatform } from "#app/platform/index";
 import type { OpenManyTarget } from "#app/platform/types";
 import type { SettingsSection } from "#app/shared/settings-sections";
@@ -99,7 +101,12 @@ export const useUiStore = create<UiState>((set) => ({
   closeSearch: () => set({ search: SEARCH_CLOSED }),
   openSettings: (section) => {
     set({ menu: null, search: SEARCH_CLOSED });
-    void getPlatform().tabs.openSettings(section);
+    getPlatform()
+      .tabs.openSettings(section)
+      .catch((failure) => {
+        console.warn("[tessera] couldn't open settings:", failure);
+        showToast({ message: getT()("toast.openSettingsFailed") });
+      });
   },
 
   select: (ids) => set({ selection: { ids } }),
@@ -138,7 +145,7 @@ export function hasOverlay(): boolean {
  * Overlays close themselves on Escape; mark that key press as handled so the
  * global shortcuts in `App.tsx` do not also treat it as "go up / clear selection".
  */
-export function claimEscape(details: { reason: string; event: Event }) {
+function claimEscape(details: { reason: string; event: Event }) {
   if (details.reason === "escape-key") details.event.preventDefault();
 }
 

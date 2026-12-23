@@ -63,6 +63,8 @@ function contentLengthAllowed(response: Response): boolean {
  * With `minSize`, asks only Google for a large icon and returns it only when it really
  * is at least `minSize` px, so a sharp version can replace the browser's small favicon.
  * Aborting `signal` stops the active request and never tries the remaining sources.
+ * `null` means no source has a usable icon; when none was found but some source could not
+ * answer (network failure, timeout, HTTP 429 or 5xx), it rejects instead.
  */
 export async function fetchRemoteFavicon(
   host: string,
@@ -71,6 +73,7 @@ export async function fetchRemoteFavicon(
   const { minSize, signal } = options;
   if (signal?.aborted) return null;
   if (getPublicHost(`https://${host}/`) !== host) return null;
+  let unanswered: unknown;
   for (const source of minSize ? [googleSource] : REMOTE_FAVICON_SOURCES) {
     if (signal?.aborted) return null;
     try {
@@ -81,6 +84,10 @@ export async function fetchRemoteFavicon(
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
       if (signal?.aborted) return null;
+      if (response.status === 429 || response.status >= 500) {
+        unanswered = new Error(`Favicon service answered HTTP ${response.status}`);
+        continue;
+      }
       if (!response.ok) continue;
       const type = responseImageType(response);
       if (!type || !contentLengthAllowed(response)) continue;
@@ -92,10 +99,12 @@ export async function fetchRemoteFavicon(
       if (!(side > 0)) continue;
       if (minSize && side < minSize) continue;
       return await blobToDataUrl(blob.type === type ? blob : new Blob([blob], { type }));
-    } catch {
+    } catch (error) {
       if (signal?.aborted) return null;
       // Offline, timeout, or blocked: try the next source.
+      unanswered = error ?? new Error("Favicon request failed");
     }
   }
+  if (unanswered !== undefined) throw unanswered;
   return null;
 }

@@ -463,7 +463,9 @@ test.describe("clipboard and selection", () => {
     await page.getByRole("menuitem", { name: "Paste" }).click();
     await expect(tile("GitHub")).toHaveCount(0);
     await tile("Reading list").click();
-    expect(await tileTitles()).toEqual(["Smashing Magazine", "A List Apart", "Lobsters", "GitHub"]);
+    await expect
+      .poll(tileTitles)
+      .toEqual(["Smashing Magazine", "A List Apart", "Lobsters", "GitHub"]);
   });
 
   test("Copy + Paste via keyboard duplicates into the current folder", async () => {
@@ -490,7 +492,9 @@ test.describe("clipboard and selection", () => {
     await expect(confirm).toContainText("Delete 2 items?");
     await expect(confirm).toContainText("This also deletes");
     await confirm.getByRole("button", { name: "Delete" }).click();
-    expect((await tileTitles()).slice(0, 3)).toEqual(["Wikipedia", "MDN Web Docs", "Hacker News"]);
+    await expect
+      .poll(async () => (await tileTitles()).slice(0, 3))
+      .toEqual(["Wikipedia", "MDN Web Docs", "Hacker News"]);
 
     await tile("Wikipedia").click({ modifiers: ["Shift"] });
     await tile("Figma").click();
@@ -671,13 +675,9 @@ test.describe("drag and drop", () => {
     await expect(tile("Hacker News")).toHaveClass(/tile--drop-after/);
     await expect(page.getByTestId("drag-ghost")).toContainText("GitHub");
     await page.mouse.up();
-    expect((await tileTitles()).slice(0, 5)).toEqual([
-      "Wikipedia",
-      "MDN Web Docs",
-      "Development",
-      "Hacker News",
-      "GitHub",
-    ]);
+    await expect
+      .poll(async () => (await tileTitles()).slice(0, 5))
+      .toEqual(["Wikipedia", "MDN Web Docs", "Development", "Hacker News", "GitHub"]);
     expect(await opened()).toEqual([]);
   });
 
@@ -692,13 +692,9 @@ test.describe("drag and drop", () => {
     await expect(tile("GitHub")).toHaveCount(0);
     await expect(tile("Wikipedia")).toHaveCount(0);
     await tile("Reading list").click();
-    expect(await tileTitles()).toEqual([
-      "Smashing Magazine",
-      "A List Apart",
-      "Lobsters",
-      "GitHub",
-      "Wikipedia",
-    ]);
+    await expect
+      .poll(tileTitles)
+      .toEqual(["Smashing Magazine", "A List Apart", "Lobsters", "GitHub", "Wikipedia"]);
   });
 
   test("moving a selection into a folder prunes it so Delete targets the focused neighbor", async () => {
@@ -780,19 +776,21 @@ test.describe("drag and drop", () => {
     });
     await expect(tile("Backend")).toHaveClass(/tile--drop-before/);
     await page.mouse.up();
-    expect(await tileTitles()).toEqual([
-      "React",
-      "Frontend",
-      "Bun",
-      "Playwright",
-      "TypeScript Handbook",
-      "Backend",
-      "npm",
-      "Rust",
-      "Go",
-      "Stack Overflow",
-      "Local dev server",
-    ]);
+    await expect
+      .poll(tileTitles)
+      .toEqual([
+        "React",
+        "Frontend",
+        "Bun",
+        "Playwright",
+        "TypeScript Handbook",
+        "Backend",
+        "npm",
+        "Rust",
+        "Go",
+        "Stack Overflow",
+        "Local dev server",
+      ]);
   });
 
   test("appends a tile dropped below the last row", async () => {
@@ -807,19 +805,21 @@ test.describe("drag and drop", () => {
       main().locator(".tile--drop-before, .tile--drop-after, .tile--drop-into"),
     ).toHaveCount(0);
     await page.mouse.up();
-    expect(await tileTitles()).toEqual([
-      "TypeScript Handbook",
-      "Frontend",
-      "Bun",
-      "Playwright",
-      "Backend",
-      "npm",
-      "Rust",
-      "Go",
-      "Stack Overflow",
-      "Local dev server",
-      "React",
-    ]);
+    await expect
+      .poll(tileTitles)
+      .toEqual([
+        "TypeScript Handbook",
+        "Frontend",
+        "Bun",
+        "Playwright",
+        "Backend",
+        "npm",
+        "Rust",
+        "Go",
+        "Stack Overflow",
+        "Local dev server",
+        "React",
+      ]);
   });
 
   test("recomputes the drop target on release after scrolling without moving the mouse", async () => {
@@ -833,19 +833,21 @@ test.describe("drag and drop", () => {
     });
     expect(await main().evaluate((el) => el.scrollTop)).toBeGreaterThan(200);
     await page.mouse.up();
-    expect(await tileTitles()).toEqual([
-      "React",
-      "Frontend",
-      "Bun",
-      "Playwright",
-      "Backend",
-      "TypeScript Handbook",
-      "npm",
-      "Rust",
-      "Go",
-      "Stack Overflow",
-      "Local dev server",
-    ]);
+    await expect
+      .poll(tileTitles)
+      .toEqual([
+        "React",
+        "Frontend",
+        "Bun",
+        "Playwright",
+        "Backend",
+        "TypeScript Handbook",
+        "npm",
+        "Rust",
+        "Go",
+        "Stack Overflow",
+        "Local dev server",
+      ]);
   });
 
   test("releasing outside the grid and dock cancels the drag", async () => {
@@ -883,13 +885,9 @@ test.describe("drag and drop", () => {
     });
     await expect(page.getByTestId("drag-ghost")).toContainText("GitHub");
     await page.mouse.up();
-    expect((await tileTitles()).slice(0, 5)).toEqual([
-      "Wikipedia",
-      "MDN Web Docs",
-      "Development",
-      "Hacker News",
-      "GitHub",
-    ]);
+    await expect
+      .poll(async () => (await tileTitles()).slice(0, 5))
+      .toEqual(["Wikipedia", "MDN Web Docs", "Development", "Hacker News", "GitHub"]);
     expect(await opened()).toHaveLength(1);
   });
 
@@ -928,13 +926,9 @@ test.describe("drag and drop", () => {
       });
       await expect(page.getByTestId("drag-ghost")).toContainText("GitHub");
       await page.mouse.up();
-      expect((await tileTitles()).slice(0, 5)).toEqual([
-        "Wikipedia",
-        "MDN Web Docs",
-        "Development",
-        "Hacker News",
-        "GitHub",
-      ]);
+      await expect
+        .poll(async () => (await tileTitles()).slice(0, 5))
+        .toEqual(["Wikipedia", "MDN Web Docs", "Development", "Hacker News", "GitHub"]);
       expect(await opened()).toHaveLength(1);
     });
   }
@@ -958,7 +952,9 @@ test.describe("drag and drop", () => {
     await expect.poll(scrollTop).toBe(maxScroll);
     await expect(tile("Подписки - YouTube")).toHaveClass(/tile--drop-after/);
     await page.mouse.up();
-    expect((await tileTitles()).slice(-2)).toEqual(["Подписки - YouTube", "GitHub"]);
+    await expect
+      .poll(async () => (await tileTitles()).slice(-2))
+      .toEqual(["Подписки - YouTube", "GitHub"]);
 
     await main().evaluate((el) => {
       el.scrollTop = el.scrollHeight;
@@ -972,8 +968,12 @@ test.describe("drag and drop", () => {
     await expect.poll(scrollTop).toBe(0);
     await expect(tile("Wikipedia")).toHaveClass(/tile--drop-after/);
     await page.mouse.up();
-    const titles = await tileTitles();
-    expect(titles.indexOf("GitHub")).toBe(titles.indexOf("Wikipedia") + 1);
+    await expect
+      .poll(async () => {
+        const titles = await tileTitles();
+        return titles.indexOf("GitHub") - titles.indexOf("Wikipedia");
+      })
+      .toBe(1);
   });
 
   test("auto-scroll stops on Escape, pointerup, and moving over the dock", async () => {

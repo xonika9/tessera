@@ -67,7 +67,11 @@ export function unreleasedSection(changelog: string): string {
 
 function hasUnreleasedEntries(changelog: string): boolean {
   const unreleased = unreleasedSection(changelog);
-  return REQUIRED_SECTIONS.some((heading) => sectionBody(unreleased, heading) !== "");
+  // Throws when a required heading is missing or duplicated.
+  for (const heading of REQUIRED_SECTIONS) sectionBody(unreleased, heading);
+  const required = new Set(REQUIRED_SECTIONS.map((heading) => `### ${heading}`));
+  // Anything besides the empty template counts, including notes under other headings.
+  return unreleased.split("\n").some((line) => line.trim() !== "" && !required.has(line.trimEnd()));
 }
 
 /** The newest released version: the first `## ` heading after `## Unreleased`. */
@@ -134,6 +138,9 @@ export function validateNewRelease(changelog: string, notes: string): void {
         `Unreleased section '### ${heading}' must be empty before publication`,
       );
     }
+  }
+  if (hasUnreleasedEntries(changelog)) {
+    throw new ReleaseError("'## Unreleased' must hold no notes before publication");
   }
 }
 

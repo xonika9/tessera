@@ -7,6 +7,24 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Highlights
 
+- Undo keeps working through chains of edits: after a deleted bookmark or folder is restored, earlier moves, deletes, and pastes that involved it can still be undone, and an undo that changes nothing is reported as failed instead of "Undone".
+- Undoing a paste no longer deletes bookmarks you added to the pasted folder afterwards: the folder is kept and a message says so.
+- If undoing a delete fails partway, Undo stays available and continues where it stopped, without duplicates; a custom icon that cannot be restored no longer interrupts the rest.
+- Finishing a cut-and-paste no longer discards something you copied or cut in the meantime.
+- Settings saved from several Tessera windows at once no longer overwrite each other, including the folder remembered by the toolbar popup.
+- Choosing wallpapers quickly one after another keeps the last one, and the previous wallpaper comes back if the settings cannot be saved.
+- Restoring a backup keeps custom icons when three or more bookmarks share a URL, rejects oversized files and images with a clear message, and no longer collides with icon or wallpaper changes in other windows.
+- The Settings window no longer opens partly off-screen when the browser window sits at the edge of the screen.
+- Favicons recover after being offline or once the browser learns the site's icon, instead of staying a text tile.
+- Browser Back works after a reload or a visit to another site: it returns to the right folder and keeps the selected top-level folder.
+- Hiding or narrowing the dock drops its hidden tiles from the selection, so menus and drags only affect visible bookmarks.
+- Letter icons work for titles that start with an emoji.
+- A bookmark or folder dialog that finishes saving late no longer closes a newer dialog.
+- Recently opened bookmarks are no longer lost when their list is slow to load or cannot be read.
+- Failures to clear the favicon cache or open Settings now show a message.
+- Online favicon lookup skips more reserved private hostnames.
+- Internal code and tests were simplified.
+
 ### Install / update
 
 ### Compatibility

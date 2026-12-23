@@ -119,7 +119,8 @@ function createIdbStore(): KeyValueStore {
     const tx = (await open()).transaction(STORE, "readwrite");
     const completed = new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      // A failed request always aborts its transaction. `tx.error` is still null in the
+      // earlier `error` event, so only `abort` can report the reason.
       tx.onabort = () => reject(tx.error ?? new DOMException("Transaction aborted", "AbortError"));
     });
     try {
@@ -174,7 +175,6 @@ function createIdbStore(): KeyValueStore {
       let failure: unknown;
       const completed = new Promise<boolean>((resolve, reject) => {
         tx.oncomplete = () => resolve(upgraded);
-        tx.onerror = () => reject(failure ?? tx.error);
         tx.onabort = () =>
           reject(failure ?? tx.error ?? new DOMException("Transaction aborted", "AbortError"));
       });

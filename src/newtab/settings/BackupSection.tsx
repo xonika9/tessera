@@ -5,18 +5,21 @@ import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { useExclusive } from "#app/newtab/use-exclusive";
 import {
+  applyBackup,
   BackupError,
   backupFileName,
   createBackup,
+  MAX_BACKUP_FILE_BYTES,
   readBackup,
-  restoreBackupWithRollback,
 } from "#app/shared/backup";
-import { broadcast } from "#app/shared/broadcast";
 import { errorDetail } from "#app/shared/errors";
 import { getKeyValueStore } from "#app/shared/kv";
 
+/** A small file can still decode to a huge bitmap; stored icons are at most 192 px. */
+const MAX_ICON_SIDE = 4096;
+
 /** Decodes an image through a temporary object URL so unreadable bytes fail before restore. */
-async function validateImage(blob: Blob): Promise<void> {
+async function validateImage(blob: Blob, label: string): Promise<void> {
   const url = URL.createObjectURL(blob);
   const image = new Image();
   try {
@@ -25,6 +28,12 @@ async function validateImage(blob: Blob): Promise<void> {
       image.onerror = () => reject(new Error("image could not be decoded"));
       image.src = url;
     });
+    if (
+      label !== "wallpaper" &&
+      Math.max(image.naturalWidth, image.naturalHeight) > MAX_ICON_SIDE
+    ) {
+      throw new BackupError("format", `${label}: image is larger than ${MAX_ICON_SIDE} px`);
+    }
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -64,39 +73,37 @@ export function BackupSection() {
 
   const restore = (file: File | undefined) => {
     if (!file) return;
+    if (file.size > MAX_BACKUP_FILE_BYTES) {
+      setStatus({
+        ok: false,
+        text: t("backup.errorTooLarge", { max: MAX_BACKUP_FILE_BYTES / (1024 * 1024) }),
+      });
+      return;
+    }
     return run(async () => {
       try {
-        const payload = readBackup(await file.text());
-        const restored = await restoreBackupWithRollback(
-          payload,
-          getKeyValueStore(),
+        const outcome = await applyBackup(readBackup(await file.text()), {
+          kv: getKeyValueStore(),
           tree,
           validateImage,
-        );
-        try {
-          await updateConfig(restored.config);
-        } catch (error) {
-          try {
-            await restored.rollback();
-          } catch (rollbackError) {
-            setStatus({
-              ok: false,
-              text: t("backup.errorRestoreRollbackFailed", {
-                detail: errorDetail(error),
-                rollbackDetail: errorDetail(rollbackError),
-              }),
-            });
-            return;
-          }
+          saveConfig: updateConfig,
+        });
+        if (outcome.status === "restored") {
+          setStatus({ ok: true, text: t("backup.restored") });
+        } else if (outcome.status === "rolled-back") {
           setStatus({
             ok: false,
-            text: t("backup.errorRestoreRolledBack", { detail: errorDetail(error) }),
+            text: t("backup.errorRestoreRolledBack", { detail: errorDetail(outcome.error) }),
           });
-          return;
+        } else {
+          setStatus({
+            ok: false,
+            text: t("backup.errorRestoreRollbackFailed", {
+              detail: errorDetail(outcome.error),
+              rollbackDetail: errorDetail(outcome.rollbackError),
+            }),
+          });
         }
-        broadcast({ type: "wallpaper-changed" });
-        broadcast({ type: "custom-icons-changed" });
-        setStatus({ ok: true, text: t("backup.restored") });
       } catch (error) {
         let text: string;
         if (!(error instanceof BackupError)) {

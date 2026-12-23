@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { decode, drawScaled } from "#app/newtab/favicon/custom-icons";
+import { decode, drawScaled } from "#app/newtab/image";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { useWallpaperRevision } from "#app/newtab/state/wallpaper-revision";
 import { scopedName } from "#app/platform/mode";

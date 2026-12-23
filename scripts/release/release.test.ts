@@ -162,6 +162,20 @@ describe("changelog", () => {
       /settings\.html/,
     );
   });
+
+  it("counts notes under an extra Unreleased heading, or none, as entries", () => {
+    const extraHeading = CHANGELOG.replace(
+      "### Breaking changes\n",
+      "### Breaking changes\n\n### Fixed\n\n- Fixed a thing.\n",
+    );
+    const noHeading = CHANGELOG.replace("## Unreleased\n", "## Unreleased\n\n- Fixed a thing.\n");
+    for (const changelog of [extraHeading, noHeading]) {
+      expect(() => validateDevelopmentChangelog(changelog, ["src/newtab/App.tsx"])).not.toThrow();
+      expect(() => validateNewRelease(changelog, releaseNotes(changelog, "26.12.11.1"))).toThrow(
+        /must hold no notes/,
+      );
+    }
+  });
 });
 
 describe("package metadata", () => {

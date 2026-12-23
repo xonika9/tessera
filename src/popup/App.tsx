@@ -92,9 +92,16 @@ export function PopupApp() {
   }, [loaded, loadFolders]);
 
   const closeAfter = (opening: Promise<unknown>) => {
-    void opening.then(() => {
-      if (platform.isExtension) window.close();
-    });
+    setError(null);
+    opening.then(
+      () => {
+        if (platform.isExtension) window.close();
+      },
+      (failure) => {
+        console.warn("[tessera] couldn't open the page:", failure);
+        setError(t("popup.openFailed"));
+      },
+    );
   };
 
   const startBookmark = async () => {

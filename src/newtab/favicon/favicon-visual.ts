@@ -44,7 +44,7 @@ interface CachedVisual {
   hasFavicon: boolean;
   /** Favicon downloaded by the online fallback (`data:` URL), kept so the network is hit once. */
   remoteFavicon?: string;
-  /** The online fallback already ran for this host (found or not). */
+  /** The online services already answered for this host (found or not). */
   onlineTried: boolean;
   /** The browser's own favicon at its real pixel size (`data:` URL), see `nativeFavicon`. */
   localFavicon?: string;
@@ -170,6 +170,7 @@ function releaseDownloadSlot(): void {
  * Fetches `host`'s favicon through the online adapter within the concurrency limit.
  * Returns `null` when the online fallback was disabled or the result became stale
  * before waiting for a slot, after getting one, or after the response arrives.
+ * Rejects when the services could not answer.
  */
 export async function fetchRemoteLimited(
   host: string,
@@ -286,21 +287,34 @@ async function fromBrowser(
   };
 }
 
+/** `failed`: the services could not answer, so a later page load should ask again. */
+type NetworkResult =
+  | { status: "found"; visual: FaviconVisual; url: string }
+  | { status: "missing" }
+  | { status: "failed" };
+
 /** Tile style for an icon from the online services (`data:` URL kept as `url`). */
 async function fromNetwork(
   publicHost: string,
   cacheHost: string,
   startedAt: string,
   options?: { minSize?: number },
-): Promise<{ visual: FaviconVisual; url: string } | null> {
-  const url = await fetchRemoteLimited(publicHost, options, startedAt, cacheHost).catch(() => null);
-  if (!url) return null;
+): Promise<NetworkResult> {
+  let url: string | null;
+  try {
+    url = await fetchRemoteLimited(publicHost, options, startedAt, cacheHost);
+  } catch {
+    return { status: "failed" };
+  }
+  if (!url) return { status: "missing" };
   const visual = await loadImage(url)
     .then((img) => styleFor(url, img, img.naturalWidth, false))
     .catch(() => null);
-  if (!visual) return null;
-  if (!onlineFallbackEnabled() || generationOf(cacheHost) !== startedAt) return null;
-  return { visual, url };
+  if (!visual) return { status: "missing" };
+  if (!onlineFallbackEnabled() || generationOf(cacheHost) !== startedAt) {
+    return { status: "missing" };
+  }
+  return { status: "found", visual, url };
 }
 
 function getMissingSignature(): Promise<Uint8ClampedArray | null> {
@@ -389,6 +403,13 @@ async function storeVisual(
     .catch(() => undefined);
 }
 
+/** Shows `visual` on mounted tiles while the online lookup for `host` is still running. */
+function showProvisional(host: string, visual: FaviconVisual, startedAt: string): void {
+  if (generationOf(host) !== startedAt) return;
+  provisional.set(host, { ...visual, provisional: true });
+  faviconRevision.getState().bump(host);
+}
+
 async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
   const startedAt = generationOf(host);
   await whenCacheReady();
@@ -403,21 +424,31 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
     fullBleed: false,
   };
 
-  const cached = await storedVisuals.get(cacheKey).catch(() => undefined);
-  if (
-    cached?.v === CACHE_SCHEMA_VERSION &&
-    (cached.hasFavicon || cached.onlineTried || !publicHost)
-  ) {
-    if (!cached.hasFavicon) return textTile;
+  const stored = await storedVisuals.get(cacheKey).catch(() => undefined);
+  const cached = stored?.v === CACHE_SCHEMA_VERSION ? stored : undefined;
+  if (cached && (cached.hasFavicon || cached.onlineTried || !publicHost)) {
+    if (!cached.hasFavicon) {
+      // The browser may have learned this site's icon since (e.g. on the first visit).
+      const learned = faviconUrl ? await fromBrowser(faviconUrl) : null;
+      if (!learned) return textTile;
+      if (generationOf(host) === startedAt) {
+        await storeVisual(cacheKey, learned.visual, {
+          localFavicon: learned.localFavicon,
+          onlineTried: cached.onlineTried,
+        });
+      }
+      return learned.visual;
+    }
     const cachedVisual: FaviconVisual = {
       color: cached.color,
       tone: cached.tone,
       fullBleed: cached.fullBleed ?? false,
       faviconUrl: cached.remoteFavicon ?? cached.localFavicon ?? faviconUrl,
     };
-    // Cached while online fetching was off: try once now that it is on, keeping the
-    // browser's icon if no sharper one exists, and remember the attempt either way.
+    // Cached while online fetching was off or unreachable: ask now, keeping the browser's
+    // icon if no sharper one exists, and remember the attempt once the services answered.
     if (!publicHost || cached.onlineTried || cached.remoteFavicon) return cachedVisual;
+    showProvisional(host, cachedVisual, startedAt);
     const existingUrl = cached.localFavicon ?? faviconUrl;
     const existingWidth = existingUrl
       ? await loadImage(existingUrl)
@@ -427,34 +458,39 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
     const sharp = await fromNetwork(publicHost, host, startedAt, {
       minSize: Math.ceil((existingWidth || FAVICON_SIZE) * HIRES_FACTOR),
     });
-    const visual = sharp?.visual ?? cachedVisual;
+    if (sharp.status === "failed") return cachedVisual;
+    const found = sharp.status === "found" ? sharp : null;
+    const visual = found?.visual ?? cachedVisual;
     if (generationOf(host) !== startedAt || !onlineFallbackEnabled()) return visual;
     await storeVisual(cacheKey, visual, {
-      remoteFavicon: sharp?.url,
+      remoteFavicon: found?.url,
       localFavicon: cached.localFavicon,
       onlineTried: true,
     });
     return visual;
   }
 
+  let onlineTried = publicHost !== null;
   let found: { visual: FaviconVisual; remoteFavicon?: string; localFavicon?: string } | null = null;
   const local = faviconUrl ? await fromBrowser(faviconUrl) : null;
   if (local) {
     // The browser's favicon is at most 32 px: show it right away while a sharper online
     // version is requested, and swap only when that larger icon arrives.
-    if (publicHost && generationOf(host) === startedAt) {
-      provisional.set(host, { ...local.visual, provisional: true });
-      faviconRevision.getState().bump(host);
-    }
+    if (publicHost) showProvisional(host, local.visual, startedAt);
     const minSize = Math.ceil(local.size * HIRES_FACTOR);
     const sharp = publicHost ? await fromNetwork(publicHost, host, startedAt, { minSize }) : null;
-    found = sharp
-      ? { visual: sharp.visual, remoteFavicon: sharp.url }
-      : { visual: local.visual, localFavicon: local.localFavicon };
+    if (sharp?.status === "failed") onlineTried = false;
+    found =
+      sharp?.status === "found"
+        ? { visual: sharp.visual, remoteFavicon: sharp.url }
+        : { visual: local.visual, localFavicon: local.localFavicon };
   } else if (publicHost) {
     // The browser has no icon for this site (e.g. never visited in this profile): ask online once.
+    // A text tile cached after an unanswered lookup stays visible while asking again.
+    if (cached) showProvisional(host, textTile, startedAt);
     const remote = await fromNetwork(publicHost, host, startedAt);
-    if (remote) found = { visual: remote.visual, remoteFavicon: remote.url };
+    if (remote.status === "failed") onlineTried = false;
+    if (remote.status === "found") found = { visual: remote.visual, remoteFavicon: remote.url };
   }
   const visual = found?.visual ?? textTile;
   const { remoteFavicon, localFavicon } = found ?? {};
@@ -464,12 +500,13 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
   await storeVisual(cacheKey, visual, {
     remoteFavicon,
     localFavicon,
-    onlineTried: publicHost !== null,
+    onlineTried,
   });
   return visual;
 }
 
-function resolveFaviconVisual(pageUrl: string): Promise<FaviconVisual> {
+/** The visual for `pageUrl`, looked up at most once per host and page load. */
+export function resolveFaviconVisual(pageUrl: string): Promise<FaviconVisual> {
   const host = getFaviconHostKey(pageUrl);
   const known = memory.get(host);
   if (known) return Promise.resolve(known);

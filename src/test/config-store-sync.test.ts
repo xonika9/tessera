@@ -166,4 +166,75 @@ describe("config store sync", () => {
     unsubscribeStore();
     stop();
   });
+
+  const settledStorage = (initial: unknown) => {
+    const state = { stored: initial, failReads: false, writes: 0 };
+    const adapter: StorageAdapter = {
+      async get<T>() {
+        if (state.failReads) throw new Error("storage read failed");
+        return state.stored as T;
+      },
+      async set<T>(_key: string, value: T) {
+        state.writes += 1;
+        state.stored = structuredClone(value);
+      },
+      async remove() {},
+      // This page never hears about other pages' writes, so its copy goes stale.
+      subscribe: () => () => {},
+    };
+    return { state, adapter };
+  };
+
+  it("patches the stored config, keeping a setting another page just saved", async () => {
+    const { state, adapter } = settledStorage(configWithMaxColumns(5));
+    mocks.storage = adapter;
+    const { useConfigStore, startConfigSync } = await loadConfigStore();
+    const stop = startConfigSync();
+    await vi.waitFor(() => expect(useConfigStore.getState().loaded).toBe(true));
+
+    state.stored = configWithMaxColumns(9);
+    const patching = useConfigStore
+      .getState()
+      .patchConfig((config) => ({ ...config, popup: { folderId: "42" } }));
+    expect(useConfigStore.getState().config.popup.folderId).toBe("42");
+    await patching;
+
+    const expected = { layout: { maxColumns: 9 }, popup: { folderId: "42" } };
+    expect(state.stored).toMatchObject(expected);
+    expect(useConfigStore.getState().config).toMatchObject(expected);
+    stop();
+  });
+
+  it("runs overlapping patches one after another so none is lost", async () => {
+    const { state, adapter } = settledStorage(configWithMaxColumns(5));
+    mocks.storage = adapter;
+    const { useConfigStore } = await loadConfigStore();
+    const { patchConfig } = useConfigStore.getState();
+    await Promise.all([
+      patchConfig((config) => ({ ...config, popup: { folderId: "42" } })),
+      patchConfig((config) => ({ ...config, language: "ru" })),
+    ]);
+    const expected = { layout: { maxColumns: 5 }, popup: { folderId: "42" }, language: "ru" };
+    expect(state.stored).toMatchObject(expected);
+    expect(useConfigStore.getState().config).toMatchObject(expected);
+  });
+
+  it("rejects a patch without writing when the stored config cannot be read", async () => {
+    const { state, adapter } = settledStorage(configWithMaxColumns(5));
+    mocks.storage = adapter;
+    const { useConfigStore, startConfigSync } = await loadConfigStore();
+    const stop = startConfigSync();
+    await vi.waitFor(() => expect(useConfigStore.getState().loaded).toBe(true));
+
+    state.failReads = true;
+    await expect(
+      useConfigStore.getState().patchConfig((config) => ({ ...config, language: "ru" })),
+    ).rejects.toThrow("storage read failed");
+    expect(state.writes).toBe(0);
+    expect(useConfigStore.getState()).toMatchObject({
+      saveError: true,
+      config: { language: "auto", layout: { maxColumns: 5 } },
+    });
+    stop();
+  });
 });

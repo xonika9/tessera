@@ -45,12 +45,14 @@ export function deletedNodeIds(items: DeletedItem[]): string[] {
 /**
  * Recreates deleted subtrees at their old positions (new ids). `onCreated` reports each
  * old id → new id pair so id-keyed data (custom icons) can follow. A parent that no
- * longer exists falls back to the first top-level folder.
+ * longer exists falls back to the first top-level folder. `restored` (old id → new id)
+ * lists what an earlier, failed attempt created: nodes still present are not created again.
  */
 export async function restoreDeleted(
   bookmarks: BookmarksAdapter,
   items: DeletedItem[],
   onCreated?: (oldId: string, newId: string) => void,
+  restored?: ReadonlyMap<string, string>,
 ): Promise<void> {
   const tree = await bookmarks.getTree();
   const index = indexTree(tree);
@@ -58,14 +60,20 @@ export async function restoreDeleted(
   const lengths = new Map<string, number>();
   const lengthOf = (id: string) => lengths.get(id) ?? index.get(id)?.children?.length ?? 0;
 
+  const existingId = (oldId: string) => {
+    const newId = restored?.get(oldId);
+    return newId !== undefined && index.has(newId) ? newId : undefined;
+  };
+
   // Ascending positions per parent: each insert lands where the node originally was.
   const ordered = [...items].sort((a, b) => a.index - b.index);
   for (const item of ordered) {
     const parentId = index.has(item.parentId) ? item.parentId : fallback;
     if (parentId === undefined) continue;
     const at = Math.min(item.index, lengthOf(parentId));
-    await createSubtree(bookmarks, item.node, parentId, at, onCreated);
-    lengths.set(parentId, lengthOf(parentId) + 1);
+    const isNew = existingId(item.node.id) === undefined;
+    await createSubtree(bookmarks, item.node, parentId, at, onCreated, existingId);
+    if (isNew) lengths.set(parentId, lengthOf(parentId) + 1);
   }
 }
 
@@ -105,12 +113,16 @@ export function changedPositions(after: NodeIndex, items: PositionItem[]): Posit
  * Moves nodes back. Each one goes right after the sibling that preceded it originally
  * (processed in ascending original order), which restores the exact order even when
  * several moved nodes were neighbours or the move was a reorder inside one folder.
+ * Throws when nothing can be moved back because the nodes or their old folders are gone.
  */
 export async function restorePositions(
   bookmarks: BookmarksAdapter,
   items: PositionItem[],
 ): Promise<void> {
   const index = indexTree(await bookmarks.getTree());
+  if (!items.some((item) => index.has(item.id) && index.has(item.parentId))) {
+    throw new Error("None of the moved bookmarks can be put back");
+  }
   const lists = new Map<string, string[]>();
   const listOf = (parentId: string) => {
     let list = lists.get(parentId);

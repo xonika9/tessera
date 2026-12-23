@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BookmarkNode } from "#app/platform/types";
 import { planFolderPreview } from "#app/shared/folder-preview";
 import { MAX_RECENTS, parseRecents, pushRecent } from "#app/shared/recents";
 import { highlightParts, resultPath, resultsForIds, searchBookmarks } from "#app/shared/search";
+import { initialGrapheme } from "#app/shared/text";
 import { indexTree, type NodeIndex, visibleRootFolders } from "#app/shared/tree";
 import { displayUrl } from "#app/shared/url";
 
@@ -294,5 +295,105 @@ describe("visibleRootFolders", () => {
   it("keeps every folder that has content", () => {
     const filled = [folder("a", 1), folder("b", 2)];
     expect(visibleRootFolders(filled, undefined)).toHaveLength(2);
+  });
+});
+
+describe("initialGrapheme", () => {
+  const cases: [string, string][] = [
+    ["\u{1F680} Launch", "\u{1F680}"],
+    ["  github", "g"],
+    ["\u042F\u043D\u0434\u0435\u043A\u0441", "\u042F"],
+    ["   ", ""],
+  ];
+
+  it("keeps emoji whole and skips leading spaces", () => {
+    for (const [text, initial] of cases) expect(initialGrapheme(text)).toBe(initial);
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    expect(initialGrapheme(`${family} Family`)).toBe(family);
+  });
+
+  it("still keeps an emoji whole without Intl.Segmenter", () => {
+    vi.stubGlobal("Intl", { ...Intl, Segmenter: undefined });
+    try {
+      for (const [text, initial] of cases) expect(initialGrapheme(text)).toBe(initial);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("recents sync", () => {
+  async function setup(stored: string[]) {
+    vi.resetModules();
+    const state = { stored: stored as unknown, failReads: false, writes: 0 };
+    const listeners = new Set<() => void>();
+    vi.doMock("#app/platform/index", () => ({
+      getPlatform: () => ({
+        storage: {
+          async get() {
+            if (state.failReads) throw new Error("storage read failed");
+            return state.stored;
+          },
+          async set(_key: string, value: unknown) {
+            state.writes += 1;
+            state.stored = value;
+          },
+          subscribe(_key: string, listener: () => void) {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+          },
+        },
+      }),
+    }));
+    const recents = await import("#app/newtab/state/recents");
+    const notify = () => {
+      for (const listener of listeners) listener();
+    };
+    return { ...recents, state, notify };
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.doUnmock("#app/platform/index");
+    vi.resetModules();
+    vi.restoreAllMocks();
+  });
+
+  it("adds bookmarks opened before the list loads on top of the stored ones", async () => {
+    const { recordOpened, useRecentsStore, state } = await setup(["a", "b"]);
+    recordOpened("x");
+    recordOpened("y");
+    expect(useRecentsStore.getState().ids).toEqual(["y", "x"]);
+    await vi.waitFor(() => expect(state.stored).toEqual(["y", "x", "a", "b"]));
+    expect(useRecentsStore.getState().ids).toEqual(["y", "x", "a", "b"]);
+  });
+
+  it("never overwrites a list it could not read, then saves once reading works", async () => {
+    const { recordOpened, startRecentsSync, useRecentsStore, state } = await setup(["a", "b"]);
+    state.failReads = true;
+    const stop = startRecentsSync();
+    recordOpened("x");
+    await vi.waitFor(() => expect(console.warn).toHaveBeenCalledTimes(2));
+    expect(state.writes).toBe(0);
+    expect(state.stored).toEqual(["a", "b"]);
+    expect(useRecentsStore.getState().ids).toEqual(["x"]);
+
+    state.failReads = false;
+    recordOpened("y");
+    await vi.waitFor(() => expect(state.stored).toEqual(["y", "x", "a", "b"]));
+    stop();
+  });
+
+  it("keeps the shown list when a later read fails", async () => {
+    const { startRecentsSync, useRecentsStore, state, notify } = await setup(["a", "b"]);
+    const stop = startRecentsSync();
+    await vi.waitFor(() => expect(useRecentsStore.getState().ids).toEqual(["a", "b"]));
+    state.failReads = true;
+    notify();
+    await vi.waitFor(() => expect(console.warn).toHaveBeenCalledOnce());
+    expect(useRecentsStore.getState().ids).toEqual(["a", "b"]);
+    stop();
   });
 });

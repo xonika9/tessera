@@ -632,6 +632,57 @@ test("New Tab title follows the interface language while Settings keeps its own"
   await expect(win()).toHaveTitle("Tessera — Settings");
 });
 
+test("Clear cache reports a failure and recovers on the next try", async () => {
+  await openSettings("icons");
+  await win().evaluate(() => {
+    const w = window as Window & { __originalDelete?: typeof IDBObjectStore.prototype.delete };
+    w.__originalDelete = IDBObjectStore.prototype.delete;
+    IDBObjectStore.prototype.delete = () => {
+      throw new DOMException("Delete failed", "UnknownError");
+    };
+  });
+  const clear = settings().getByRole("button", { name: "Clear cache" });
+  await clear.click();
+  await expect(settings().getByRole("alert")).toHaveText(
+    "Couldn't clear the cache. Please try again.",
+  );
+  await expect(settings().getByText("Cache cleared")).toHaveCount(0);
+
+  await win().evaluate(() => {
+    const w = window as Window & { __originalDelete?: typeof IDBObjectStore.prototype.delete };
+    if (w.__originalDelete) IDBObjectStore.prototype.delete = w.__originalDelete;
+  });
+  await clear.click();
+  await expect(settings().getByText("Cache cleared")).toBeVisible();
+  await expect(settings().getByRole("alert")).toHaveCount(0);
+});
+
+test("Hiding the dock in Settings drops its tiles from the selection", async () => {
+  await tileByLabel(page, "Mail", "dock").click({ modifiers: ["Shift"] });
+  await tile("GitHub").click({ modifiers: ["Shift"] });
+  await expect(page.locator("[data-selected]")).toHaveCount(2);
+
+  // The menu that opens Settings belongs to the empty area and leaves the selection alone.
+  await openSettings("dock");
+  await settings().getByRole("switch", { name: "Show dock" }).click();
+  await expect(page.getByTestId("dock")).toHaveCount(0);
+  await settings().getByRole("switch", { name: "Show dock" }).click();
+  await expect(page.getByTestId("dock")).toBeVisible();
+  await expect(page.locator("[data-selected]")).toHaveCount(1);
+  await expect(tile("GitHub")).toHaveAttribute("data-selected", "true");
+});
+
+test("The popup shows an error when Settings cannot be opened", async () => {
+  await page.goto(`chrome-extension://${extensionId}/popup.html?mock=1`);
+  await page.evaluate(() => {
+    window.open = () => {
+      throw new Error("blocked");
+    };
+  });
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Couldn't open the page. Please try again.");
+});
+
 test("Backup downloads config, wallpaper, and icons; Restore brings them back", async () => {
   await tile("GitHub").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Icon…" }).click();
@@ -670,7 +721,7 @@ test("Backup downloads config, wallpaper, and icons; Restore brings them back", 
   await settings().locator('[data-section="backup"]').click();
   await settings().getByTestId("restore-input").setInputFiles(backupPath);
   await expect(settings().getByTestId("backup-status")).toHaveText("Backup restored");
-  expect((await gridStyle()).columns).toBe(5);
+  await expect.poll(async () => (await gridStyle()).columns).toBe(5);
   await expect(page.locator(".background-image")).toHaveCSS("background-image", /^url\("blob:/);
   await expect(tile("GitHub").locator(".tile-icon--custom")).toBeVisible();
 });

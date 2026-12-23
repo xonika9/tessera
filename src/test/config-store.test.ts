@@ -48,11 +48,13 @@ async function setup(initial?: TesseraConfig) {
   const stop = startConfigSync();
   stops.push(stop);
   await vi.waitFor(() => expect(useConfigStore.getState().loaded).toBe(true));
-  const gate = (index: number) => {
-    const pending = gates[index];
-    if (!pending) throw new Error(`missing deferred write ${index}`);
-    return pending;
-  };
+  /** The write numbered `index`, once it reaches storage (writes run one at a time). */
+  const gate = (index: number) =>
+    vi.waitFor(() => {
+      const pending = gates[index];
+      if (!pending) throw new Error(`missing deferred write ${index}`);
+      return pending;
+    });
   return {
     store: useConfigStore,
     gate,
@@ -74,7 +76,7 @@ describe("config store persistence", () => {
     const write = store.getState().updateConfig(unsaved);
     const rejection = write.catch((error: unknown) => error);
     expect(store.getState().config.layout.maxColumns).toBe(7);
-    gate(0).reject(new Error("storage quota exceeded"));
+    (await gate(0)).reject(new Error("storage quota exceeded"));
 
     expect(await rejection).toBeInstanceOf(Error);
     expect(store.getState().config).toEqual(saved);
@@ -82,14 +84,14 @@ describe("config store persistence", () => {
     expect(persisted()).toEqual(saved);
 
     const retry = store.getState().updateConfig(unsaved);
-    gate(1).resolve();
+    (await gate(1)).resolve();
     await retry;
     expect(store.getState().config).toEqual(unsaved);
     expect(store.getState().saveError).toBe(false);
     expect(persisted()).toEqual(unsaved);
   });
 
-  it("keeps a newer successful write when an older write fails later", async () => {
+  it("keeps a newer write when an older one still in flight fails", async () => {
     const saved = withColumns(DEFAULT_CONFIG, 5);
     const { store, gate, persisted } = await setup(saved);
     const older = withColumns(store.getState().config, 6);
@@ -100,13 +102,13 @@ describe("config store persistence", () => {
     const second = store.getState().updateConfig(newer);
     expect(store.getState().config.layout.maxColumns).toBe(7);
 
-    gate(1).resolve();
-    await second;
+    (await gate(0)).reject(new Error("late failure"));
+    expect(await firstError).toBeInstanceOf(Error);
     expect(store.getState().config.layout.maxColumns).toBe(7);
     expect(store.getState().saveError).toBe(false);
 
-    gate(0).reject(new Error("late failure"));
-    expect(await firstError).toBeInstanceOf(Error);
+    (await gate(1)).resolve();
+    await second;
     expect(store.getState().config.layout.maxColumns).toBe(7);
     expect(store.getState().saveError).toBe(false);
     expect(persisted().layout.maxColumns).toBe(7);
@@ -128,7 +130,7 @@ describe("config store persistence", () => {
       layout: { ...config.layout, columnGap: 20 },
     }));
     expect(store.getState().config.layout.columnGap).toBe(20);
-    gate(0).resolve();
+    (await gate(0)).resolve();
     await first;
     const afterFirst = store.getState().config;
     expect(afterFirst.layout.columnGap).toBe(20);
@@ -137,7 +139,7 @@ describe("config store persistence", () => {
       ...config,
       layout: { ...config.layout, columnGap: 25 },
     }));
-    gate(1).resolve();
+    (await gate(1)).resolve();
     await second;
 
     expect(seen).toEqual([20, 25]);

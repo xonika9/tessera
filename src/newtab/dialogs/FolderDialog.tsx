@@ -4,7 +4,7 @@ import { recordEdit } from "#app/newtab/actions";
 import { Dialog, Field } from "#app/newtab/dialogs/Dialog";
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
-import type { DialogState } from "#app/newtab/state/ui-store";
+import { type DialogState, useUiStore } from "#app/newtab/state/ui-store";
 import { getPlatform } from "#app/platform/index";
 import { describeSaveError } from "#app/shared/errors";
 
@@ -36,7 +36,8 @@ export function FolderDialog({ dialog, onClose }: Props) {
       setError(describeSaveError(failure, t));
       return;
     }
-    onClose();
+    // The save may finish after this dialog was cancelled and another one opened.
+    useUiStore.getState().closeDialogIf(dialog);
   };
 
   return (

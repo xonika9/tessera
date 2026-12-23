@@ -136,6 +136,39 @@ describe("fetchRemoteFavicon fallback", () => {
   });
 });
 
+describe("fetchRemoteFavicon definitive and transient misses", () => {
+  const isGoogle = (url: string) => url.startsWith("https://www.google.com/");
+  const notFound = () => imageResponse(128, { status: 404 });
+  const offline = () => Promise.reject(new TypeError("Failed to fetch"));
+
+  it("resolves null when every source answers 404", async () => {
+    const fetchMock = stubFetch(notFound);
+    expect(await fetchRemoteFavicon("example.com")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["the network is down", offline],
+    ["a request times out", () => Promise.reject(new DOMException("timed out", "TimeoutError"))],
+    ["the service answers 429", () => imageResponse(128, { status: 429 })],
+    ["the service answers 503", () => imageResponse(128, { status: 503 })],
+  ])("rejects when %s on either source and the other has no icon", async (_label, fail) => {
+    for (const failing of [true, false]) {
+      const fetchMock = stubFetch((url) => (isGoogle(url) === failing ? fail() : notFound()));
+      await expect(fetchRemoteFavicon("example.com")).rejects.toThrow();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it("rejects a minSize request the only source could not answer", async () => {
+    const fetchMock = stubFetch(offline);
+    await expect(fetchRemoteFavicon("example.com", { minSize: 48 })).rejects.toThrow(
+      "Failed to fetch",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("fetchRemoteFavicon header validation", () => {
   it.each([
     ["a non-image content-type", () => imageResponse(128, { type: "text/html" })],

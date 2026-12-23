@@ -1,4 +1,4 @@
-import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
+import { folderFromHash, useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { currentPathTo } from "#app/shared/tree";
 import { folderHash } from "#app/shared/url";
 
@@ -10,6 +10,19 @@ interface HistoryEntry {
 
 const sameRoute = (a: string[] | undefined, b: string[]) =>
   a !== undefined && a.length === b.length && a.every((id, i) => id === b[i]);
+
+/** The entry this page left in `history.state` before a reload or a visit to another site. */
+function savedEntry(): Partial<HistoryEntry> {
+  const saved = history.state as { tesseraPath?: unknown; tesseraIndex?: unknown } | null;
+  const path = saved?.tesseraPath;
+  const index = saved?.tesseraIndex;
+  return {
+    tesseraPath:
+      Array.isArray(path) && path.every((id) => typeof id === "string") ? path : undefined,
+    tesseraIndex:
+      typeof index === "number" && Number.isInteger(index) && index >= 0 ? index : undefined,
+  };
+}
 
 /** `#folder=<id>` for a subfolder (same format as "Open in new tab"), no hash at a root. */
 function urlFor(path: string[]): string {
@@ -45,10 +58,21 @@ export function startHistorySync(): () => void {
   };
 
   const start = () => {
-    const { path } = useBookmarksStore.getState();
-    stack = [path];
-    position = 0;
+    const state = useBookmarksStore.getState();
+    const saved = savedEntry();
+    // A root folder has no hash, so after a reload only the saved entry knows which one it was.
+    const restored =
+      saved.tesseraPath && !folderFromHash(state.index)
+        ? currentPathTo(state.index, saved.tesseraPath)
+        : null;
+    const path = restored ?? state.path;
+    // Entries before this one belong to the page's earlier life: keep counting from there.
+    position = saved.tesseraIndex ?? 0;
+    stack = [];
     record(path, "replace");
+    if (sameRoute(state.path, path)) return;
+    applyingHistoryStep = true;
+    useBookmarksStore.setState({ path });
   };
 
   const stopStore = useBookmarksStore.subscribe((state, prev) => {

@@ -18,6 +18,7 @@ import { restoreFocus } from "#app/newtab/focus";
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { type DialogState, useUiStore } from "#app/newtab/state/ui-store";
+import { initialGrapheme } from "#app/shared/text";
 import { getDomainStem } from "#app/shared/url";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -63,7 +64,7 @@ export function IconDialog({
   const tileColor = color ?? visual?.color ?? GLYPH_COLORS[2] ?? "#2563eb";
   const letter: Glyph = {
     kind: "letter",
-    value: (node.title || getDomainStem(url)).trim().charAt(0).toUpperCase() || "•",
+    value: initialGrapheme(node.title || getDomainStem(url)).toUpperCase() || "•",
   };
 
   const design = async (nextColor: string, nextGlyph: Glyph) => {

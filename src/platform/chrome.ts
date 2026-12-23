@@ -34,6 +34,32 @@ function screenBounds(): WindowBounds | null {
   };
 }
 
+/**
+ * Settings centered over `host`. A host narrower than Settings at a screen edge would push it
+ * partly off-screen, so it is kept inside this page's screen; `window.screen` says nothing
+ * about other displays, so a host centered on one of them is left alone.
+ */
+function settingsPositionOver(host: WindowBounds): { left: number; top: number } {
+  const { width, height } = SETTINGS_WINDOW;
+  const position = centerWithin(host, width, height);
+  const screen = screenBounds();
+  if (!screen) return position;
+  const centerX = host.left + host.width / 2;
+  const centerY = host.top + host.height / 2;
+  const onThisScreen =
+    centerX >= screen.left &&
+    centerX < screen.left + screen.width &&
+    centerY >= screen.top &&
+    centerY < screen.top + screen.height;
+  if (!onThisScreen) return position;
+  const clamp = (value: number, start: number, room: number) =>
+    Math.min(Math.max(value, start), start + Math.max(0, room));
+  return {
+    left: clamp(position.left, screen.left, screen.width - width),
+    top: clamp(position.top, screen.top, screen.height - height),
+  };
+}
+
 async function centeredSettingsPosition(): Promise<{ left: number; top: number } | null> {
   if (typeof chrome.windows.getLastFocused === "function") {
     try {
@@ -46,11 +72,12 @@ async function centeredSettingsPosition(): Promise<{ left: number; top: number }
         host.width > 0 &&
         host.height > 0
       ) {
-        return centerWithin(
-          { left: host.left, top: host.top, width: host.width, height: host.height },
-          SETTINGS_WINDOW.width,
-          SETTINGS_WINDOW.height,
-        );
+        return settingsPositionOver({
+          left: host.left,
+          top: host.top,
+          width: host.width,
+          height: host.height,
+        });
       }
     } catch {
       // No focused normal window (e.g. only popup/app windows open); fall back to the screen.

@@ -4,6 +4,8 @@ import {
   clearFaviconCache,
   fetchRemoteLimited,
   forgetFaviconHost,
+  forgetFaviconMemory,
+  resolveFaviconVisual,
   startFaviconConfigSync,
 } from "#app/newtab/favicon/favicon-visual";
 import { useConfigStore } from "#app/newtab/state/config-store";
@@ -11,6 +13,7 @@ import { getPlatform } from "#app/platform/index";
 import { fetchRemoteFavicon } from "#app/platform/remote-favicon";
 import { onBroadcast, type TesseraMessage } from "#app/shared/broadcast";
 import { TesseraConfigSchema } from "#app/shared/config";
+import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
 import { type Deferred, deferred } from "#app/test/helpers";
 
 const ICON_URL =
@@ -159,6 +162,123 @@ describe("remote favicon requests", () => {
     expect(all).toEqual(Array.from({ length: 7 }, () => ICON_URL));
     expect(maxActive).toBe(4);
     expect(active).toBe(0);
+  });
+});
+
+describe("favicon lookup across page loads", () => {
+  const PAGE = "https://learned.example.com/";
+  const LOCAL_ICON = "data:image/png;base64,bG9jYWw=";
+  const REMOTE_ICON = "data:image/png;base64,cmVtb3Rl";
+  let localIcon = "";
+  let originalLocal: ReturnType<typeof getPlatform>["favicon"]["getFaviconUrl"];
+
+  /** Decodes every `data:` image as a solid icon: 32 px local, 128 px remote. */
+  function stubImages() {
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      naturalWidth = 0;
+      naturalHeight = 0;
+      set src(value: string) {
+        const size = value === REMOTE_ICON ? 128 : 32;
+        this.naturalWidth = size;
+        this.naturalHeight = size;
+        queueMicrotask(() => (value ? this.onload?.() : this.onerror?.()));
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+    vi.stubGlobal("document", {
+      createElement: () => {
+        const context = {
+          drawImage: () => undefined,
+          getImageData: (_x: number, _y: number, width: number, height: number) => {
+            const data = new Uint8ClampedArray(width * height * 4);
+            // Alternating columns, so the icon is not taken for a block upscale.
+            for (let i = 0; i < width * height; i++) {
+              data.set(i % 2 ? [200, 30, 30, 255] : [160, 20, 20, 255], i * 4);
+            }
+            return { data };
+          },
+        };
+        return { width: 0, height: 0, getContext: () => context, toDataURL: () => LOCAL_ICON };
+      },
+    });
+  }
+
+  const stored = () =>
+    getKeyValueStore().get<{ hasFavicon: boolean; onlineTried: boolean }>(
+      `${KV_KEYS.faviconPrefix}learned.example.com`,
+    );
+
+  function stubRemote(answer: () => Promise<string | null>) {
+    const remote = vi.fn(answer);
+    getPlatform().favicon.fetchRemoteFavicon = remote;
+    return remote;
+  }
+  const offline = async (): Promise<string | null> => {
+    throw new TypeError("Failed to fetch");
+  };
+
+  beforeEach(() => {
+    localIcon = "";
+    const { favicon } = getPlatform();
+    originalLocal = favicon.getFaviconUrl;
+    favicon.getFaviconUrl = (url) => (url === PAGE ? localIcon : "");
+    stubImages();
+  });
+
+  afterEach(() => {
+    getPlatform().favicon.getFaviconUrl = originalLocal;
+  });
+
+  it("asks once per page load while offline and again on the next one", async () => {
+    let remote = stubRemote(offline);
+    expect((await resolveFaviconVisual(PAGE)).faviconUrl).toBeNull();
+    expect((await resolveFaviconVisual(PAGE)).faviconUrl).toBeNull();
+    expect(remote).toHaveBeenCalledTimes(1);
+    expect(await stored()).toMatchObject({ hasFavicon: false, onlineTried: false });
+
+    forgetFaviconMemory();
+    remote = stubRemote(async () => REMOTE_ICON);
+    expect((await resolveFaviconVisual(PAGE)).faviconUrl).toBe(REMOTE_ICON);
+    expect(remote).toHaveBeenCalledTimes(1);
+    expect(await stored()).toMatchObject({ hasFavicon: true, onlineTried: true });
+  });
+
+  it("remembers a definitive miss, so the next page load does not ask", async () => {
+    const remote = stubRemote(async () => null);
+    await resolveFaviconVisual(PAGE);
+    expect(await stored()).toMatchObject({ hasFavicon: false, onlineTried: true });
+    forgetFaviconMemory();
+    expect((await resolveFaviconVisual(PAGE)).faviconUrl).toBeNull();
+    expect(remote).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries the sharper version of a cached local icon until the services answer", async () => {
+    localIcon = LOCAL_ICON;
+    const remote = stubRemote(offline);
+    for (const load of [1, 2]) {
+      expect((await resolveFaviconVisual(PAGE)).faviconUrl).toBe(LOCAL_ICON);
+      expect(remote).toHaveBeenCalledTimes(load);
+      expect(await stored()).toMatchObject({ hasFavicon: true, onlineTried: false });
+      forgetFaviconMemory();
+    }
+    stubRemote(async () => null);
+    expect((await resolveFaviconVisual(PAGE)).faviconUrl).toBe(LOCAL_ICON);
+    expect(await stored()).toMatchObject({ hasFavicon: true, onlineTried: true });
+  });
+
+  it("upgrades a cached text tile once the browser knows the icon, without the network", async () => {
+    const remote = stubRemote(async () => null);
+    await resolveFaviconVisual(PAGE);
+    forgetFaviconMemory();
+
+    localIcon = LOCAL_ICON;
+    expect((await resolveFaviconVisual(PAGE)).faviconUrl).toBe(LOCAL_ICON);
+    expect(await stored()).toMatchObject({ hasFavicon: true, onlineTried: true });
+    forgetFaviconMemory();
+    expect((await resolveFaviconVisual(PAGE)).faviconUrl).toBe(LOCAL_ICON);
+    expect(remote).toHaveBeenCalledTimes(1);
   });
 });
 

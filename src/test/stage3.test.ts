@@ -1,14 +1,21 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setCustomIcon } from "#app/newtab/favicon/custom-icons";
 import type { BookmarkNode } from "#app/platform/types";
 import {
+  applyBackup,
   BackupError,
   createBackup,
+  MAX_ICON_BYTES,
+  MAX_WALLPAPER_BYTES,
   readBackup,
   restoreBackupWithRollback,
 } from "#app/shared/backup";
+import { onBroadcast, type TesseraMessage } from "#app/shared/broadcast";
 import { DEFAULT_CONFIG, TesseraConfigSchema } from "#app/shared/config";
 import { createTranslator, resolveLocale } from "#app/shared/i18n";
-import { createMemoryStore, KV_KEYS } from "#app/shared/kv";
+import { createMemoryStore, getKeyValueStore, KV_KEYS } from "#app/shared/kv";
+import { ASSETS_LOCK, withCrossPageLock } from "#app/shared/locks";
+import { deferred } from "#app/test/helpers";
 
 const PNG_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 2, 3, 250, 251]);
 const png = () => new Blob([PNG_BYTES], { type: "image/png" });
@@ -201,6 +208,64 @@ describe("backup", () => {
       expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}1-1`))).toEqual([1, 1, 1]);
       expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}1-2`))).toEqual([2, 2, 2]);
     }
+  });
+
+  it("round-trips two distinct icons among three bookmarks sharing a URL", async () => {
+    const url = "https://example.com/same";
+    const tree = treeWith(["1-1", "1-2", "1-3"].map((id) => ({ id, url })));
+    const icon = (byte: number) => new Blob([new Uint8Array([byte])], { type: "image/png" });
+    const source = createMemoryStore();
+    await source.set(`${KV_KEYS.iconPrefix}1-1`, icon(1));
+    await source.set(`${KV_KEYS.iconPrefix}1-3`, icon(3));
+    const payload = await createBackup(DEFAULT_CONFIG, source, tree);
+
+    const target = createMemoryStore();
+    await restoreBackup(readBackup(JSON.stringify(payload)), target, tree);
+    expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}1-1`))).toEqual([1]);
+    expect(await target.get(`${KV_KEYS.iconPrefix}1-2`)).toBeUndefined();
+    expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}1-3`))).toEqual([3]);
+
+    // One of the icon owners is gone: whose icon the others should get is ambiguous again.
+    const withoutOwner = treeWith(["1-1", "1-2"].map((id) => ({ id, url })));
+    await expect(restoreBackup(payload, createMemoryStore(), withoutOwner)).rejects.toThrow(
+      /conflicting custom icons/,
+    );
+  });
+
+  it("rejects an oversized wallpaper or icon before writing and accepts one at the limit", async () => {
+    const tree = treeWith([{ id: "1-1", url: "https://a.b/" }]);
+    const image = (size: number) =>
+      `data:image/png;base64,${Buffer.alloc(size).toString("base64")}`;
+    const payload = (assets: object) =>
+      readBackup(JSON.stringify({ app: "tessera", exportedAt: "x", config: {}, ...assets }));
+    const target = createMemoryStore();
+    const existing = png();
+    await target.set(KV_KEYS.wallpaper, existing);
+
+    await expect(
+      restoreBackup(payload({ backgroundDataUrl: image(MAX_WALLPAPER_BYTES + 1) }), target, tree),
+    ).rejects.toMatchObject({
+      name: "BackupError",
+      detail: "wallpaper: image is larger than 20 MB",
+    });
+    await expect(
+      restoreBackup(payload({ customIcons: { "1-1": image(MAX_ICON_BYTES + 1) } }), target, tree),
+    ).rejects.toMatchObject({
+      name: "BackupError",
+      detail: "customIcons.1-1: image is larger than 2 MB",
+    });
+    expect(await target.get(KV_KEYS.wallpaper)).toBe(existing);
+
+    await restoreBackup(
+      payload({
+        backgroundDataUrl: image(MAX_WALLPAPER_BYTES),
+        customIcons: { "1-1": image(MAX_ICON_BYTES) },
+      }),
+      target,
+      tree,
+    );
+    expect((await target.get<Blob>(KV_KEYS.wallpaper))?.size).toBe(MAX_WALLPAPER_BYTES);
+    expect((await target.get<Blob>(`${KV_KEYS.iconPrefix}1-1`))?.size).toBe(MAX_ICON_BYTES);
   });
 
   it("assigns a single icon entry to every bookmark with the same normalized URL", async () => {
@@ -402,6 +467,123 @@ describe("backup", () => {
     });
     const restored = await restoreBackupWithRollback(readBackup(raw), flaky, []);
     await expect(restored.rollback()).rejects.toThrow("rollback write failed");
+  });
+});
+
+describe("asset lock", () => {
+  const payload = readBackup(
+    JSON.stringify({
+      app: "tessera",
+      exportedAt: "x",
+      config: {},
+      backgroundDataUrl: "data:image/png;base64,BAUG",
+      customIcons: { "1-1": "data:image/png;base64,BwgJ" },
+    }),
+  );
+  const tree = treeWith([{ id: "1-1", url: "https://a.b/" }]);
+  const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  const recordMessages = async (run: () => Promise<unknown>) => {
+    const messages: TesseraMessage["type"][] = [];
+    const stop = onBroadcast((message) => messages.push(message.type));
+    try {
+      await run();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      stop();
+    }
+    return messages;
+  };
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await getKeyValueStore().deleteByPrefix(KV_KEYS.iconPrefix);
+    await getKeyValueStore().delete(KV_KEYS.wallpaper);
+  });
+
+  it("without Web Locks runs tasks one at a time and survives a failed one", async () => {
+    vi.stubGlobal("navigator", {});
+    const gate = deferred<void>();
+    const log: string[] = [];
+    const first = withCrossPageLock(ASSETS_LOCK, async () => {
+      log.push("first");
+      await gate.promise;
+      throw new Error("first failed");
+    });
+    const failed = expect(first).rejects.toThrow("first failed");
+    const second = withCrossPageLock(ASSETS_LOCK, async () => {
+      log.push("second");
+      return 2;
+    });
+    await withCrossPageLock("tessera:other", async () => log.push("other"));
+    await tick();
+    expect(log).toEqual(["first", "other"]);
+    gate.resolve();
+    await failed;
+    await expect(second).resolves.toBe(2);
+  });
+
+  it("uses Web Locks when the browser has them", async () => {
+    const request = vi.fn(async (_name: string, fn: () => Promise<unknown>) => fn());
+    vi.stubGlobal("navigator", { locks: { request } });
+    await expect(withCrossPageLock(ASSETS_LOCK, async () => 1)).resolves.toBe(1);
+    expect(request).toHaveBeenCalledWith("tessera:assets:mock", expect.any(Function));
+  });
+
+  it("a rollback does not erase an icon saved while the restore was running", async () => {
+    vi.stubGlobal("navigator", {});
+    const kv = getKeyValueStore();
+    const saving = deferred<void>();
+    const saveConfig = vi.fn(() => saving.promise);
+    const restore = applyBackup(payload, { kv, tree, saveConfig });
+    await vi.waitFor(() => expect(saveConfig).toHaveBeenCalled());
+
+    const upload = setCustomIcon("1-1", new Blob([new Uint8Array([42])]), { prepared: true });
+    await tick();
+    expect(await bytes(await kv.get<Blob>(`${KV_KEYS.iconPrefix}1-1`))).toEqual([7, 8, 9]);
+
+    saving.reject(new Error("quota"));
+    expect((await restore).status).toBe("rolled-back");
+    await upload;
+    expect(await bytes(await kv.get<Blob>(`${KV_KEYS.iconPrefix}1-1`))).toEqual([42]);
+    expect(await kv.get(KV_KEYS.wallpaper)).toBeUndefined();
+  });
+
+  it("tells other pages to re-read images unless the rollback put the old ones back", async () => {
+    const failSave = async () => {
+      throw new Error("quota");
+    };
+    const all = ["wallpaper-changed", "custom-icons-changed"];
+
+    const restored = await recordMessages(() =>
+      applyBackup(payload, { kv: createMemoryStore(), tree, saveConfig: async () => undefined }),
+    );
+    expect(restored).toEqual(all);
+
+    const rolledBack = await recordMessages(() =>
+      applyBackup(payload, { kv: createMemoryStore(), tree, saveConfig: failSave }),
+    );
+    expect(rolledBack).toEqual([]);
+
+    const store = createMemoryStore();
+    const replace = vi
+      .fn(store.replace)
+      .mockImplementationOnce(store.replace)
+      .mockRejectedValueOnce(new Error("rollback write failed"));
+    const rollbackFailed = await recordMessages(async () => {
+      const outcome = await applyBackup(payload, {
+        kv: { ...store, replace },
+        tree,
+        saveConfig: failSave,
+      });
+      expect(outcome).toMatchObject({
+        status: "rollback-failed",
+        error: { message: "quota" },
+        rollbackError: { message: "rollback write failed" },
+      });
+    });
+    expect(rollbackFailed).toEqual(all);
+    expect(await bytes(await store.get<Blob>(KV_KEYS.wallpaper))).toEqual([4, 5, 6]);
   });
 });
 

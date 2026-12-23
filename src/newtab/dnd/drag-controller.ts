@@ -1,7 +1,7 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { create } from "zustand";
 import { type DropTarget, dropNodes, isValidDrop } from "#app/newtab/actions";
-import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
+import { useBookmarksStore, visibleSelection } from "#app/newtab/state/bookmarks-store";
 import { useUiStore } from "#app/newtab/state/ui-store";
 
 /**
@@ -361,7 +361,7 @@ export function beginTilePointer(event: ReactPointerEvent, nodeId: string) {
     if (!dragging) {
       if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < DRAG_THRESHOLD) return;
       dragging = true;
-      const selected = useUiStore.getState().selection.ids;
+      const selected = visibleSelection();
       const ids = selected.includes(nodeId) ? orderIds(selected) : [nodeId];
       useDragStore.setState({ active: true, ids });
       useUiStore.getState().closeMenu();

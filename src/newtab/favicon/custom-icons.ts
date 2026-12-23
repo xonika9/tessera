@@ -1,7 +1,9 @@
 import { create } from "zustand";
+import { decode, drawScaled } from "#app/newtab/image";
 import { type StoredBlobState, useStoredBlobUrl } from "#app/newtab/use-stored-blob-url";
 import { broadcast } from "#app/shared/broadcast";
 import { createPrefixSnapshot, getKeyValueStore, KV_KEYS } from "#app/shared/kv";
+import { ASSETS_LOCK, withCrossPageLock } from "#app/shared/locks";
 
 /**
  * User-picked tile images, stored as Blobs in IndexedDB under `icon:<bookmarkId>`.
@@ -45,32 +47,6 @@ export function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob> {
   );
 }
 
-/** Decodes via `<img>` (unlike `createImageBitmap`, this also handles SVG files). */
-export async function decode(file: Blob): Promise<HTMLImageElement> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    return img;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-/** `img` on a canvas whose longest side is at most `maxEdge` (never enlarged). */
-export function drawScaled(img: HTMLImageElement, maxEdge: number): HTMLCanvasElement {
-  // An SVG without its own size reports 0.
-  const width = img.naturalWidth || maxEdge;
-  const height = img.naturalHeight || maxEdge;
-  const scale = Math.min(1, maxEdge / Math.max(width, height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
-  canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas;
-}
-
 async function downscale(file: Blob): Promise<Blob> {
   return canvasToPng(drawScaled(await decode(file), MAX_ICON_EDGE));
 }
@@ -101,15 +77,15 @@ export async function setCustomIcon(
   { prepared = false }: { prepared?: boolean } = {},
 ): Promise<void> {
   const blob = prepared ? image : await downscale(image);
-  await getKeyValueStore().set(iconKey(id), blob);
+  await withCrossPageLock(ASSETS_LOCK, () => getKeyValueStore().set(iconKey(id), blob));
   reloadCustomIcon(id);
   broadcast({ type: "custom-icon-changed", id });
 }
 
 export async function deleteCustomIcon(id: string): Promise<void> {
-  await getKeyValueStore()
-    .delete(iconKey(id))
-    .catch(() => undefined);
+  await withCrossPageLock(ASSETS_LOCK, () => getKeyValueStore().delete(iconKey(id))).catch(
+    () => undefined,
+  );
   reloadCustomIcon(id);
   broadcast({ type: "custom-icon-changed", id });
 }

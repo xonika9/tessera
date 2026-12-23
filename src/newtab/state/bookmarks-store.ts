@@ -75,7 +75,7 @@ export const useBookmarksStore = create<BookmarksState>((set, get) => ({
 }));
 
 /** `#folder=<id>` opens a specific folder (used by "Open in new tab/window" on folders). */
-function folderFromHash(index: NodeIndex): string[] | null {
+export function folderFromHash(index: NodeIndex): string[] | null {
   if (typeof window === "undefined") return null;
   const id = folderIdFromHash(window.location.hash);
   return id ? pathToFolder(index, id) : null;
@@ -101,6 +101,18 @@ export function visibleBookmarkIds(
   return visible;
 }
 
+/** `visibleBookmarkIds` for what this page shows right now. */
+function currentVisibleIds(): Set<string> {
+  const { index, path } = useBookmarksStore.getState();
+  return visibleBookmarkIds(index, path, useConfigStore.getState().config);
+}
+
+/** Selected ids the user can see now, so an action never touches a hidden bookmark. */
+export function visibleSelection(): string[] {
+  const visible = currentVisibleIds();
+  return useUiStore.getState().selection.ids.filter((id) => visible.has(id));
+}
+
 let retryBookmarks: (() => void) | null = null;
 
 /** Retries the active bookmark sync after a failed tree read. */
@@ -121,9 +133,7 @@ export function startBookmarksSync(): () => void {
     const fromHash = state.loaded ? null : folderFromHash(index);
     const path = fromHash ?? (current.length > 0 ? current : roots[0] ? [roots[0].id] : []);
     useBookmarksStore.setState({ tree, index, path, loaded: true, error: false });
-    useUiStore
-      .getState()
-      .reconcileBookmarks(visibleBookmarkIds(index, path, useConfigStore.getState().config), index);
+    useUiStore.getState().reconcileBookmarks(currentVisibleIds(), index);
   };
   // One reload at a time; changes arriving meanwhile collapse into a single follow-up
   // reload. This keeps a burst of events (moving a selection) from piling up `getTree`
@@ -155,10 +165,17 @@ export function startBookmarksSync(): () => void {
   retryBookmarks = retry;
   void refresh();
   const stop = bookmarks.subscribe(() => void refresh());
+  // Hiding the dock, switching its folder, or narrowing it takes selected tiles off screen.
+  const stopConfig = useConfigStore.subscribe(({ config }, { config: previous }) => {
+    if (config.dock === previous.dock && config.layout === previous.layout) return;
+    const { loaded, index } = useBookmarksStore.getState();
+    if (loaded) useUiStore.getState().reconcileBookmarks(currentVisibleIds(), index);
+  });
   return () => {
     alive = false;
     if (retryBookmarks === retry) retryBookmarks = null;
     stop();
+    stopConfig();
   };
 }
 

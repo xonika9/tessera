@@ -186,6 +186,26 @@ describe("openSettings", () => {
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ top: 80 }));
   });
 
+  it.each([
+    ["left half", { left: 0, top: 25, width: 720, height: 875 }, { left: 0, top: 123 }],
+    ["right half", { left: 720, top: 25, width: 720, height: 875 }, { left: 560, top: 123 }],
+    ["bottom edge", { left: 200, top: 600, width: 1000, height: 300 }, { left: 260, top: 220 }],
+    ["another display", { left: 1440, top: 0, width: 720, height: 900 }, { left: 1360, top: 110 }],
+  ])("keeps Settings on this screen for a host at the %s", async (_label, host, expected) => {
+    vi.stubGlobal("window", {
+      screen: { availLeft: 0, availTop: 25, availWidth: 1440, availHeight: 875 },
+    });
+    const { create } = installChrome({
+      getContexts: async () => [],
+      getLastFocused: async () => host,
+    });
+
+    await createChromePlatform().tabs.openSettings("layout");
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith(expect.objectContaining(expected));
+  });
+
   it("falls back to the screen work area when no focused normal window is available", async () => {
     vi.stubGlobal("window", {
       screen: { availLeft: 100, availTop: 24, availWidth: 1600, availHeight: 1000 },

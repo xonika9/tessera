@@ -27,7 +27,7 @@ import {
   openUrlsConfirmed,
   paste,
 } from "#app/newtab/actions";
-import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
+import { useBookmarksStore, visibleSelection } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { type MenuState, useUiStore } from "#app/newtab/state/ui-store";
 import type { Translate } from "#app/shared/i18n";
@@ -226,7 +226,7 @@ function openMenuAt(tile: Element | null, x: number, y: number, folderId: string
     ui.openMenu({ kind: "empty", x, y, folderId });
     return;
   }
-  let ids = ui.selection.ids;
+  let ids = visibleSelection();
   const current = ui.menu?.kind === "empty" ? null : ui.menu;
   const createdSelection =
     current?.targetId === id ? current.createdSelection === true : !ids.includes(id);

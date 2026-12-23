@@ -236,6 +236,11 @@ const isRejected = (url: string) =>
   isBookmarklet(url) ||
   (typeof window !== "undefined" && (window.__tesseraRejectedUrls?.includes(url) ?? false));
 
+/** Chrome rejects positions outside the folder instead of clamping them. */
+function assertIndexInBounds(index: number, length: number): void {
+  if (index < 0 || index > length) throw new Error("Index out of bounds.");
+}
+
 export function createMockPlatform(): PlatformAdapters {
   const tree: BookmarkNode[] = [{ id: "0", title: "", children: buildTree(FIXTURE, "0") }];
   const listeners = new Set<() => void>();
@@ -273,6 +278,11 @@ export function createMockPlatform(): PlatformAdapters {
         return copy;
       },
       async create(input) {
+        const parent = findNode(input.parentId ?? "1");
+        if (!parent) throw new Error("Can't find parent bookmark for id.");
+        if (!parent.children) throw new Error("Parameter 'parentId' does not specify a folder.");
+        const at = input.index ?? parent.children.length;
+        assertIndexInBounds(at, parent.children.length);
         const failAfter =
           typeof window === "undefined" ? undefined : window.__tesseraFailCreateAfter;
         if (failAfter !== undefined) {
@@ -287,18 +297,14 @@ export function createMockPlatform(): PlatformAdapters {
             url: input.url,
           });
         }
-        const parent = findNode(input.parentId ?? "1");
         const created: BookmarkNode = {
           id: String(nextId++),
-          parentId: parent?.id ?? "1",
+          parentId: parent.id,
           title: input.title,
           url: input.url,
           children: input.url ? undefined : [],
         };
-        if (parent?.children) {
-          const idx = input.index ?? parent.children.length;
-          parent.children.splice(idx, 0, created);
-        }
+        parent.children.splice(at, 0, created);
         notify();
         return structuredClone(created);
       },
@@ -325,22 +331,26 @@ export function createMockPlatform(): PlatformAdapters {
         const newParent = findNode(destination.parentId ?? node.parentId);
         if (!newParent?.children) throw new Error("Invalid destination");
         if (indexTree([node]).has(newParent.id)) throw new Error("Can't move a folder into itself");
+        // Chrome checks the length before removing the node, also within one folder.
+        const requested = destination.index ?? newParent.children.length;
+        assertIndexInBounds(requested, newParent.children.length);
         if (oldParent?.children) {
           // Same semantics as chrome.bookmarks.move: `index` counts positions
           // in the destination list *before* the node is removed from it.
           const oldIndex = oldParent.children.findIndex((c) => c.id === id);
-          let idx = destination.index ?? newParent.children.length;
+          let idx = requested;
           if (oldParent === newParent && oldIndex < idx) idx -= 1;
           oldParent.children.splice(oldIndex, 1);
           node.parentId = newParent.id;
-          newParent.children.splice(Math.min(idx, newParent.children.length), 0, node);
+          newParent.children.splice(idx, 0, node);
         }
         notify();
         return structuredClone(node);
       },
       async removeTree(id) {
         const node = findNode(id);
-        if (!node?.parentId) return;
+        if (!node) throw new Error("Can't find bookmark for id.");
+        if (!node.parentId) throw new Error("Can't modify the root bookmark folders.");
         const parent = findNode(node.parentId);
         if (parent?.children) {
           parent.children = parent.children.filter((c) => c.id !== id);

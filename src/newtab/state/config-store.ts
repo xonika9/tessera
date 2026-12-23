@@ -7,6 +7,7 @@ import {
   type TesseraConfig,
   TesseraConfigSchema,
 } from "#app/shared/config";
+import { CONFIG_LOCK, withCrossPageLock } from "#app/shared/locks";
 
 interface ConfigState {
   config: TesseraConfig;
@@ -17,7 +18,10 @@ interface ConfigState {
   saveError: boolean;
   /** Validates, applies, and persists a whole config. */
   updateConfig(next: TesseraConfig): Promise<void>;
-  /** Applies a change to the current config (settings controls use this for live preview). */
+  /**
+   * Applies a change to the config (settings controls use this for live preview). `recipe` must
+   * be pure: it runs on the shown config for the preview and on the stored one for the save.
+   */
   patchConfig(recipe: (config: TesseraConfig) => TesseraConfig): Promise<void>;
 }
 
@@ -34,33 +38,45 @@ let confirmedConfig: TesseraConfig = DEFAULT_CONFIG;
 /** Active syncs whose storage read was skipped; each is retried once our writes finish. */
 const deferredReloads = new Set<() => void>();
 
-export const useConfigStore = create<ConfigState>((set, get) => ({
-  config: DEFAULT_CONFIG,
-  loaded: false,
-  error: false,
-  saveError: false,
-  async updateConfig(next) {
-    const config = TesseraConfigSchema.parse(next);
+const sameConfig = (a: TesseraConfig, b: TesseraConfig) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The config to change next. Another page may have saved since this one last synced, so it comes
+ * from storage; a failed read rejects rather than letting an outdated copy overwrite that save.
+ */
+async function readLatestConfig(): Promise<TesseraConfig> {
+  const raw = await getPlatform().storage.get<unknown>(CONFIG_STORAGE_KEY);
+  return raw === null || raw === undefined ? confirmedConfig : parseStoredConfig(raw);
+}
+
+export const useConfigStore = create<ConfigState>((set, get) => {
+  /** Shows `preview` at once, then saves what `resolveNext` returns while no other page writes. */
+  const save = async (
+    preview: TesseraConfig,
+    resolveNext: () => TesseraConfig | Promise<TesseraConfig>,
+  ) => {
     const seq = ++writeSeq;
     pendingWrites.add(seq);
-    set({ config });
+    set({ config: preview });
     let failed = false;
     try {
-      await getPlatform().storage.set(CONFIG_STORAGE_KEY, config);
-      if (seq > confirmedSeq) {
-        confirmedSeq = seq;
-        confirmedConfig = config;
-      }
+      await withCrossPageLock(CONFIG_LOCK, async () => {
+        const config = await resolveNext();
+        await getPlatform().storage.set(CONFIG_STORAGE_KEY, config);
+        if (seq > confirmedSeq) {
+          confirmedSeq = seq;
+          confirmedConfig = config;
+        }
+      });
     } catch (error) {
       failed = true;
       throw error;
     } finally {
       pendingWrites.delete(seq);
-      // Roll the live preview back only when no newer write can still supersede it;
+      // Replace the live preview only when no newer write can still supersede it;
       // an older failure must not overwrite a newer in-flight or confirmed value.
       if (![...pendingWrites].some((pending) => pending > seq)) {
-        const target = confirmedConfig;
-        if (get().config !== target) set({ config: target });
+        if (!sameConfig(get().config, confirmedConfig)) set({ config: confirmedConfig });
       }
       if (seq === writeSeq && get().saveError !== failed) set({ saveError: failed });
       if (pendingWrites.size === 0 && deferredReloads.size > 0) {
@@ -69,11 +85,22 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
         for (const runReload of pendingReloads) runReload();
       }
     }
-  },
-  async patchConfig(recipe) {
-    await get().updateConfig(recipe(get().config));
-  },
-}));
+  };
+  return {
+    config: DEFAULT_CONFIG,
+    loaded: false,
+    error: false,
+    saveError: false,
+    async updateConfig(next) {
+      const config = TesseraConfigSchema.parse(next);
+      await save(config, () => config);
+    },
+    async patchConfig(recipe) {
+      const preview = TesseraConfigSchema.parse(recipe(get().config));
+      await save(preview, async () => TesseraConfigSchema.parse(recipe(await readLatestConfig())));
+    },
+  };
+});
 
 let retryConfig: (() => void) | null = null;
 
@@ -109,7 +136,7 @@ export function startConfigSync(): () => void {
     }
     const config = parseStoredConfig(raw);
     // Skip echoes of our own writes so live slider drags don't re-render everything.
-    if (current.loaded && JSON.stringify(current.config) === JSON.stringify(config)) {
+    if (current.loaded && sameConfig(current.config, config)) {
       if (current.error) useConfigStore.setState({ error: false });
       return;
     }

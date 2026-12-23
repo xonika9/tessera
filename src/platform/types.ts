@@ -57,7 +57,8 @@ export interface FaviconAdapter {
   getFaviconUrl(pageUrl: string, size?: number): string;
   /**
    * Downloads a favicon for a public `host` from an online favicon service and
-   * returns it as a `data:` URL, or `null` when none is available. Callers must
+   * returns it as a `data:` URL, or `null` when none is available. Rejects when that could
+   * not be determined (offline, timeout, service error), so a later try may succeed. Callers must
    * pass only hosts accepted by `getPublicHost` (`src/shared/url.ts`). With
    * `minSize`, returns only an icon at least that many pixels wide (or `null`).
    * Aborting `signal` cancels an in-flight request and skips remaining services.

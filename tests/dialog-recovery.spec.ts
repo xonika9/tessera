@@ -75,3 +75,37 @@ test("switching rapidly to another dialog keeps the new dialog open", async () =
   await page.keyboard.press("Escape");
   await expect(nextDialog).toHaveCount(0);
 });
+
+for (const { item, dialogId, field } of [
+  { item: "Add bookmark", dialogId: "bookmark-dialog", field: "url" },
+  { item: "Add folder", dialogId: "folder-dialog", field: "title" },
+]) {
+  test(`a late save from a cancelled "${item}" dialog leaves the newer dialog open`, async () => {
+    await seedTwoBookmarks();
+    await page.bringToFront();
+    await page.evaluate(() => {
+      const create = chrome.bookmarks.create.bind(chrome.bookmarks);
+      const w = window as Window & { __releaseCreate?: () => void };
+      const gate = new Promise<void>((resolve) => {
+        w.__releaseCreate = resolve;
+      });
+      chrome.bookmarks.create = ((input: Parameters<typeof chrome.bookmarks.create>[0]) =>
+        gate.then(() => create(input))) as typeof chrome.bookmarks.create;
+    });
+    await page.getByTestId("main").click({ button: "right", position: { x: 700, y: 500 } });
+    await page.getByRole("menuitem", { name: item }).click();
+    const dialog = page.getByTestId(dialogId);
+    await dialog.locator(`input[name="${field}"]`).fill("late.example");
+    await page.keyboard.press("Enter");
+    await expect(dialog.locator("button[type=submit]")).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+
+    const newer = await openIconDialog(page, "Keep target");
+    await page.evaluate(() =>
+      (window as Window & { __releaseCreate?: () => void }).__releaseCreate?.(),
+    );
+    await expect(page.getByTestId("main").locator(".tile")).toHaveCount(3);
+    await expect(newer).toBeVisible();
+  });
+}
