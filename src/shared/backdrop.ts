@@ -1,16 +1,18 @@
-import { type Rgb, relativeLuminance } from "#app/shared/color";
+import {
+  DARK_TEXT_RGB,
+  LIGHT_TEXT_RGB,
+  luminanceContrast,
+  type Rgb,
+  relativeLuminance,
+} from "#app/shared/color";
 
 /** Which text color reads on the background: white text (`light`) or dark text (`dark`). */
 export type TextTone = "light" | "dark";
 
-/** The two text colors `textColorMode` can force (kept in sync with `appearance.ts`). */
-const LIGHT_TEXT: Rgb = { r: 255, g: 255, b: 255 };
-const DARK_TEXT: Rgb = { r: 32, g: 33, b: 36 };
-
 /** A horizontal band of the page as fractions of its height (`0` = top, `1` = bottom). */
 export interface Band {
-  top: number;
-  bottom: number;
+  topFraction: number;
+  bottomFraction: number;
 }
 
 /** Top bar, grid labels, and dock: every place the themed text is drawn over the background. */
@@ -19,10 +21,10 @@ export function textBands(viewportHeight: number, topbarPx: number, dockPx: numb
   const top = Math.min(topbarPx / height, 0.4);
   const dock = Math.min(dockPx / height, 0.4);
   const bands: Band[] = [
-    { top: 0, bottom: top },
-    { top, bottom: 1 - dock },
+    { topFraction: 0, bottomFraction: top },
+    { topFraction: top, bottomFraction: 1 - dock },
   ];
-  if (dock > 0) bands.push({ top: 1 - dock, bottom: 1 });
+  if (dock > 0) bands.push({ topFraction: 1 - dock, bottomFraction: 1 });
   return bands;
 }
 
@@ -36,8 +38,8 @@ export function bandLuminance(
   height: number,
   band: Band,
 ): number {
-  const first = Math.min(height - 1, Math.max(0, Math.floor(band.top * height)));
-  const last = Math.max(first + 1, Math.min(height, Math.ceil(band.bottom * height)));
+  const first = Math.min(height - 1, Math.max(0, Math.floor(band.topFraction * height)));
+  const last = Math.max(first + 1, Math.min(height, Math.ceil(band.bottomFraction * height)));
   let sum = 0;
   let count = 0;
   for (let y = first; y < last; y++) {
@@ -51,9 +53,7 @@ export function bandLuminance(
 }
 
 function contrastOnLuminance(text: Rgb, luminance: number): number {
-  const lighter = Math.max(relativeLuminance(text), luminance);
-  const darker = Math.min(relativeLuminance(text), luminance);
-  return (lighter + 0.05) / (darker + 0.05);
+  return luminanceContrast(relativeLuminance(text), luminance);
 }
 
 /**
@@ -64,5 +64,5 @@ export function pickTextTone(bandLuminances: readonly number[]): TextTone {
   if (bandLuminances.length === 0) return "light";
   const worst = (text: Rgb) =>
     Math.min(...bandLuminances.map((luminance) => contrastOnLuminance(text, luminance)));
-  return worst(DARK_TEXT) > worst(LIGHT_TEXT) ? "dark" : "light";
+  return worst(DARK_TEXT_RGB) > worst(LIGHT_TEXT_RGB) ? "dark" : "light";
 }

@@ -1,16 +1,8 @@
-import { create } from "zustand";
 import { useConfigStore } from "#app/newtab/state/config-store";
+import { useWallpaperRevision } from "#app/newtab/state/wallpaper-revision";
 import { useStoredBlobUrl } from "#app/newtab/use-stored-blob-url";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
 
-export const useWallpaperRevision = create<{ revision: number }>(() => ({ revision: 0 }));
-
-/** Re-reads the wallpaper Blob after an upload or restore. */
-export function reloadWallpaper() {
-  useWallpaperRevision.setState((s) => ({ revision: s.revision + 1 }));
-}
-
-/** Object URL for the uploaded wallpaper stored in IndexedDB. */
 function useWallpaperUrl(enabled: boolean, fileName: string | null): string | null {
   const revision = useWallpaperRevision((s) => s.revision);
   // `fileName`/`revision` change whenever a new wallpaper is uploaded or restored.

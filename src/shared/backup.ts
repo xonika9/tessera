@@ -109,7 +109,6 @@ export function backupFileName(now = new Date()): string {
   return `tessera-backup-${now.toISOString().slice(0, 10)}.json`;
 }
 
-/** Parses and validates a backup file via `parseBackupJson`, with a readable error. */
 export function readBackup(raw: string): BackupPayload {
   try {
     return parseBackupJson(raw);
@@ -216,7 +215,6 @@ export async function restoreBackupWithRollback(
     if (node && isBookmark(node)) assign(entry.id, entry.icon);
   }
   if (validateImage) {
-    // Sequential so a broken image stops before later assets are decoded or written.
     for (const { label, blob } of assets) {
       try {
         await validateImage(blob, label);
@@ -235,14 +233,13 @@ export async function restoreBackupWithRollback(
   ]);
   const replaceAssets = (nextWallpaper: Blob | null, nextIcons: [string, Blob][]) =>
     kv.replace({
-      prefixes: [KV_KEYS.iconPrefix],
-      keys: [KV_KEYS.wallpaper],
+      deletePrefixes: [KV_KEYS.iconPrefix],
+      deleteKeys: [KV_KEYS.wallpaper],
       puts: [
         ...(nextWallpaper ? [[KV_KEYS.wallpaper, nextWallpaper] as [string, Blob]] : []),
         ...nextIcons,
       ],
     });
-  // Only wallpaper and `icon:` keys change in this transaction; favicon caches stay.
   await replaceAssets(
     wallpaper,
     icons.map(({ key, blob }) => [key, blob]),
@@ -253,17 +250,4 @@ export async function restoreBackupWithRollback(
       await replaceAssets(previousWallpaper ?? null, previousIcons);
     },
   };
-}
-
-/**
- * Replaces wallpaper and custom icons in IndexedDB with the backup's assets
- * and returns the config to apply.
- */
-export async function restoreBackup(
-  payload: BackupPayload,
-  kv: KeyValueStore,
-  tree: BookmarkNode[],
-  validateImage?: ImageValidator,
-): Promise<TesseraConfig> {
-  return (await restoreBackupWithRollback(payload, kv, tree, validateImage)).config;
 }

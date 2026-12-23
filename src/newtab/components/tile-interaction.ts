@@ -9,6 +9,8 @@ import { openBookmark } from "#app/newtab/open-bookmark";
 import { useUiStore } from "#app/newtab/state/ui-store";
 import type { BookmarkNode } from "#app/platform/types";
 
+export type TileVariant = "grid" | "dock";
+
 /**
  * Shared click/selection/drag wiring for bookmark and folder tiles.
  * `Shift+Click` toggles selection; `handleClick` returns `true` when the click was consumed

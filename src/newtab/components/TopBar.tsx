@@ -20,7 +20,6 @@ export function TopBar() {
   const roots = visibleRootFolders(getRootFolders(tree), path[0]);
   const crumbs = path.map((id) => index.get(id)).filter((n) => n !== undefined);
   const untitledTitle = t("folder.untitled");
-  // Inside a folder the trail replaces the root tabs; its first crumb leads back to the root.
   const inFolder = crumbs.length > 1;
 
   return (
@@ -84,7 +83,6 @@ export function TopBar() {
       )}
 
       {clipboard?.mode === "cut" && clipboard.ids.length > 0 && (
-        // Cut items wait here until pasted; Escape (with focus inside) or × forgets them.
         // biome-ignore lint/a11y/noStaticElementInteractions: Escape handler for the buttons inside.
         <div
           className="topbar-clipboard"

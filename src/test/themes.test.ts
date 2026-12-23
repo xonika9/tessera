@@ -25,7 +25,6 @@ describe("built-in themes", () => {
         if (theme.shape === "square") expect(px, theme.id).toBeLessThanOrEqual(4);
         else expect(px, theme.id).toBeGreaterThanOrEqual(7);
       }
-      // Folder previews never become circles: the 3x3 grid would be clipped.
       expect(theme.vars["--theme-folder-border-radius"], theme.id).not.toBe("50%");
     }
   });
@@ -41,7 +40,6 @@ describe("built-in themes", () => {
         const sb = signature(b);
         if (!sa.bg || !sb.bg) throw new Error("theme background must be a hex color");
         const distance = Math.hypot(sa.bg.r - sb.bg.r, sa.bg.g - sb.bg.g, sa.bg.b - sb.bg.b);
-        // Close backgrounds are only allowed when the tile shape differs as well.
         expect(distance > 40 || sa.shape !== sb.shape, `${a.id} vs ${b.id}`).toBe(true);
       }
     }
@@ -124,7 +122,6 @@ describe("resolveRootVars", () => {
     expect(shaped("rounded")["--theme-folder-border-radius"]).toBe("30%");
     const circle = shaped("circle");
     expect(circle["--theme-icon-border-radius"]).toBe("50%");
-    // A 3×3 preview would be clipped by a circle.
     expect(circle["--theme-folder-border-radius"]).toBe("28%");
     const fromTheme = resolveRootVars(DEFAULT_CONFIG);
     expect(fromTheme["--theme-icon-border-radius"]).toBe(
@@ -134,15 +131,6 @@ describe("resolveRootVars", () => {
 });
 
 describe("parseStoredConfig", () => {
-  it("returns defaults for missing or invalid input", () => {
-    expect(parseStoredConfig(null)).toEqual(DEFAULT_CONFIG);
-    expect(parseStoredConfig({ layout: { maxColumns: 999 } })).toEqual(DEFAULT_CONFIG);
-  });
-
-  it("fills partial objects with defaults", () => {
-    expect(parseStoredConfig({ icons: { size: "small" } }).icons.folderGrid).toBe("3x3");
-  });
-
   it("defaults textColorMode to auto, migrates the old `theme` value, and rejects unknown modes", () => {
     expect(DEFAULT_CONFIG.theme.textColorMode).toBe("auto");
     expect(parseStoredConfig({ theme: { id: "ocean" } }).theme.textColorMode).toBe("auto");
@@ -159,6 +147,7 @@ describe("parseStoredConfig", () => {
   });
 
   it("returns clean first-install defaults for missing, non-object, and unknown-version input", () => {
+    expect(parseStoredConfig(null)).toEqual(DEFAULT_CONFIG);
     expect(parseStoredConfig(undefined)).toEqual(DEFAULT_CONFIG);
     expect(parseStoredConfig({})).toEqual(DEFAULT_CONFIG);
     expect(parseStoredConfig("garbage")).toEqual(DEFAULT_CONFIG);

@@ -45,7 +45,6 @@ function groups(t: Translate, mac: boolean): { title: string; rows: Row[] }[] {
   ];
 }
 
-/** The `?` sheet: every keyboard shortcut, with ⌘ or Ctrl for the platform in use. */
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const t = useT();
   return (

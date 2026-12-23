@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { DOCK_TILE_EXTRA_HEIGHT } from "#app/newtab/components/Dock";
 import { contrastRatio, hexToRgb, type Rgb } from "#app/shared/color";
 import { BUILTIN_THEMES, type ThemeDefinition } from "#app/shared/themes";
+
+const css = readFileSync(new URL("../shared/styles.css", import.meta.url), "utf8");
 
 interface Rgba extends Rgb {
   a: number;
@@ -18,13 +21,11 @@ function parseColor(value: string): Rgba {
   return { r, g, b, a };
 }
 
-/** `top` painted over `bottom`. */
 function over(top: Rgba, bottom: Rgba): Rgba {
   const mix = (a: number, b: number) => a * top.a + b * (1 - top.a);
   return { r: mix(top.r, bottom.r), g: mix(top.g, bottom.g), b: mix(top.b, bottom.b), a: 1 };
 }
 
-/** The flat background color plus every gradient stop: the worst case lies at one of them. */
 function backgroundStops(theme: ThemeDefinition): Rgba[] {
   const image = theme.vars["--theme-background-image"].match(/#[0-9a-f]{6}/gi) ?? [];
   return [theme.vars["--theme-background-color"], ...image].map(parseColor);
@@ -32,9 +33,7 @@ function backgroundStops(theme: ThemeDefinition): Rgba[] {
 
 const worst = (values: number[]) => Math.min(...values);
 
-/** `opacity` of the inactive top-bar items, read from the stylesheet that ships. */
 function inactiveTabOpacity(): number {
-  const css = readFileSync(new URL("../shared/styles.css", import.meta.url), "utf8");
   const block = css.match(/\.topbar-item\s*\{([^}]*)\}/)?.[1] ?? "";
   const opacity = block.match(/opacity:\s*([\d.]+)/)?.[1];
   if (!opacity) throw new Error("`.topbar-item` has no opacity");
@@ -48,7 +47,6 @@ describe("keyboard focus ring", () => {
       const inner = parseColor(theme.vars["--theme-focus-ring-inner-color"]);
       const stops = backgroundStops(theme);
       expect(worst(stops.map((stop) => contrastRatio(ring, stop)))).toBeGreaterThanOrEqual(3);
-      // The two tones also separate from each other, so one of them shows on any wallpaper.
       expect(contrastRatio(ring, inner)).toBeGreaterThanOrEqual(3);
     });
   }
@@ -70,21 +68,21 @@ describe("inactive top-bar tabs", () => {
   }
 });
 
-/** A custom property's `oklch(L 0 0)` lightness (neutral grays) from the block that declares it. */
-function grayToken(block: RegExp, name: string): Rgba {
-  const css = readFileSync(new URL("../shared/styles.css", import.meta.url), "utf8");
-  const body = css.match(block)?.[1] ?? "";
-  const lightness = body.match(new RegExp(`--${name}:\\s*oklch\\(([\\d.]+) 0 0\\)`))?.[1];
-  if (!lightness) throw new Error(`--${name} is not a neutral oklch gray`);
-  // Neutral oklch: linear light = L³; encode to sRGB.
-  const linear = Number(lightness) ** 3;
+function neutralOklchToSrgb(lightness: number): Rgba {
+  const linear = lightness ** 3;
   const encoded = linear <= 0.0031308 ? 12.92 * linear : 1.055 * linear ** (1 / 2.4) - 0.055;
   const v = encoded * 255;
   return { r: v, g: v, b: v, a: 1 };
 }
 
+function grayToken(block: RegExp, name: string): Rgba {
+  const body = css.match(block)?.[1] ?? "";
+  const lightness = body.match(new RegExp(`--${name}:\\s*oklch\\(([\\d.]+) 0 0\\)`))?.[1];
+  if (!lightness) throw new Error(`--${name} is not a neutral oklch gray`);
+  return neutralOklchToSrgb(Number(lightness));
+}
+
 describe("secondary text in the search list and settings", () => {
-  // The highlighted search row and the settings sidebar sit on `--muted`.
   it("light: muted text has 4.5:1 on the muted surface (highlighted row)", () => {
     const text = grayToken(/:root\s*\{([^}]*)\}/, "muted-foreground");
     const surface = grayToken(/:root\s*\{([^}]*)\}/, "muted");
@@ -95,5 +93,13 @@ describe("secondary text in the search list and settings", () => {
     const text = grayToken(/\n\.dark\s*\{([^}]*)\}/, "muted-foreground");
     const surface = grayToken(/\n\.dark\s*\{([^}]*)\}/, "muted");
     expect(contrastRatio(text, surface)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("dock tile geometry", () => {
+  it("reserves the same extra height in the dock row as `.tile--dock` adds in CSS", () => {
+    const block = css.match(/\.tile--dock\s*\{([^}]*)\}/)?.[1] ?? "";
+    const extra = block.match(/height:\s*calc\(var\(--bookmark-icon-size\) \+ (\d+)px\)/)?.[1];
+    expect(Number(extra)).toBe(DOCK_TILE_EXTRA_HEIGHT);
   });
 });

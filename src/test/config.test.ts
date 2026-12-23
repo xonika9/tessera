@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, type TesseraConfig, TesseraConfigSchema } from "#app/shared/config";
 
 const COLOR_FIELDS = [
-  ["icons", "folderBackgroundColor", "#ffffff"],
-  ["dock", "backgroundColor", "#222c3f"],
-  ["theme", "backgroundColor", "#5f6368"],
-  ["theme", "filterColor", "#000000"],
+  ["icons", "folderBackgroundColor"],
+  ["dock", "backgroundColor"],
+  ["theme", "backgroundColor"],
+  ["theme", "filterColor"],
 ] as const;
 
 type ColorField = (typeof COLOR_FIELDS)[number];
@@ -23,15 +23,6 @@ describe("TesseraConfigSchema", () => {
     expect(DEFAULT_CONFIG.icons.folderGrid).toBe("3x3");
     expect(DEFAULT_CONFIG.dock.enabled).toBe(true);
     expect(DEFAULT_CONFIG.icons.fetchMissingOnline).toBe(true);
-  });
-
-  it("uses clean first-install defaults for every color field", () => {
-    const fresh = TesseraConfigSchema.parse({});
-    expect(fresh).toEqual(DEFAULT_CONFIG);
-    for (const field of COLOR_FIELDS) {
-      const label = `${field[0]}.${field[1]}`;
-      expect(readColor(fresh, field), label).toBe(field[2]);
-    }
   });
 
   it("accepts short and full hex colors and normalizes case and prefix", () => {

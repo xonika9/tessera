@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { decode } from "#app/newtab/favicon/custom-icons";
 import { clearFaviconCache } from "#app/newtab/favicon/favicon-visual";
 import { useT } from "#app/newtab/i18n";
@@ -18,13 +18,6 @@ import {
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { getPlatform } from "#app/platform/index";
-import {
-  BackupError,
-  backupFileName,
-  createBackup,
-  readBackup,
-  restoreBackupWithRollback,
-} from "#app/shared/backup";
 import { broadcast } from "#app/shared/broadcast";
 import { BlendModeSchema, TEXT_COLOR_MODES, type TesseraConfig } from "#app/shared/config";
 import { LANGUAGE_NAMES, type MessageKey, resolveLocale } from "#app/shared/i18n";
@@ -32,12 +25,13 @@ import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
 import { BUILTIN_THEMES, getTheme, type ThemeDefinition } from "#app/shared/themes";
 import { listFolders } from "#app/shared/tree";
 
+const ignoreFailureShownBySaveError = () => undefined;
+
 function useConfig() {
   const config = useConfigStore((s) => s.config);
   const patchConfig = useConfigStore((s) => s.patchConfig);
-  // The store reports failures in `saveError`; this handler only avoids unhandled rejections.
   const save = (recipe: (config: TesseraConfig) => TesseraConfig) =>
-    void patchConfig(recipe).catch(() => undefined);
+    void patchConfig(recipe).catch(ignoreFailureShownBySaveError);
   /** Shallow-merges into one top-level section of the config. */
   const patch = <K extends keyof TesseraConfig>(key: K, value: Partial<TesseraConfig[K]>) =>
     save((c) => ({ ...c, [key]: { ...(c[key] as object), ...value } }));
@@ -184,10 +178,7 @@ export function IconsSection() {
         <div className="flex items-center gap-3">
           <Button
             onClick={() => {
-              void clearFaviconCache().then(() => {
-                broadcast({ type: "favicon-cache-cleared" });
-                setCleared(true);
-              });
+              void clearFaviconCache().then(() => setCleared(true));
             }}
           >
             {t("icons.clearCache")}
@@ -208,7 +199,15 @@ export function DockSection() {
   const { config, patch } = useConfig();
   const tree = useBookmarksStore((s) => s.tree);
   const dock = config.dock;
-  const folders = listFolders(tree, t("folder.untitled"));
+  const folderOptions = useMemo(
+    () =>
+      listFolders(tree, t("folder.untitled")).map((folder) => ({
+        value: folder.id,
+        label: folder.title,
+        depth: folder.depth,
+      })),
+    [tree, t],
+  );
   return (
     <>
       <SectionTitle>{t("settings.nav.dock")}</SectionTitle>
@@ -223,7 +222,7 @@ export function DockSection() {
           value={dock.folderId}
           disabled={!dock.enabled}
           testId="dock-folder"
-          options={folders.map((f) => ({ value: f.id, label: f.title, depth: f.depth }))}
+          options={folderOptions}
           onChange={(folderId) => patch("dock", { folderId })}
         />
         <Row label={t("dock.align")}>
@@ -276,7 +275,6 @@ export function DockSection() {
   );
 }
 
-/** Miniature of the theme: top bar, two bookmark tiles, a folder preview, and the dock. */
 function ThemeCard({
   theme,
   active,
@@ -605,163 +603,6 @@ export function LanguageSection() {
           onChange={(language) => save((c) => ({ ...c, language }))}
         />
       </Group>
-    </>
-  );
-}
-
-/** Decodes an image through a temporary object URL so unreadable bytes fail before restore. */
-async function validateImage(blob: Blob): Promise<void> {
-  const url = URL.createObjectURL(blob);
-  const image = new Image();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve();
-      image.onerror = () => reject(new Error("image could not be decoded"));
-      image.src = url;
-    });
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-export function BackupSection() {
-  const t = useT();
-  const { config } = useConfig();
-  const updateConfig = useConfigStore((s) => s.updateConfig);
-  const tree = useBookmarksStore((s) => s.tree);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const busyRef = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
-
-  const exclusive = async (task: () => Promise<void>) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    try {
-      await task();
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  };
-
-  const backup = () =>
-    exclusive(async () => {
-      try {
-        const payload = await createBackup(config, getKeyValueStore(), tree);
-        download(backupFileName(), JSON.stringify(payload, null, 2));
-        setStatus({ ok: true, text: t("backup.saved") });
-      } catch (error) {
-        setStatus({
-          ok: false,
-          text: t("backup.errorExport", {
-            detail: error instanceof Error ? error.message : String(error),
-          }),
-        });
-      }
-    });
-
-  const restore = (file: File | undefined) => {
-    if (!file) return;
-    const errorDetail = (error: unknown) =>
-      error instanceof Error ? error.message : String(error);
-    return exclusive(async () => {
-      try {
-        const payload = readBackup(await file.text());
-        const restored = await restoreBackupWithRollback(
-          payload,
-          getKeyValueStore(),
-          tree,
-          validateImage,
-        );
-        try {
-          await updateConfig(restored.config);
-        } catch (error) {
-          try {
-            await restored.rollback();
-          } catch (rollbackError) {
-            setStatus({
-              ok: false,
-              text: t("backup.errorRestoreRollbackFailed", {
-                detail: errorDetail(error),
-                rollbackDetail: errorDetail(rollbackError),
-              }),
-            });
-            return;
-          }
-          setStatus({
-            ok: false,
-            text: t("backup.errorRestoreRolledBack", { detail: errorDetail(error) }),
-          });
-          return;
-        }
-        broadcast({ type: "wallpaper-changed" });
-        broadcast({ type: "custom-icons-changed" });
-        setStatus({ ok: true, text: t("backup.restored") });
-      } catch (error) {
-        let text: string;
-        if (!(error instanceof BackupError)) {
-          text = t("backup.errorRestore", { detail: errorDetail(error) });
-        } else if (error.kind === "json") {
-          text = t("backup.errorJson");
-        } else {
-          text = t("backup.errorFormat", { detail: error.detail });
-        }
-        setStatus({ ok: false, text });
-      }
-    });
-  };
-
-  return (
-    <>
-      <SectionTitle>{t("settings.nav.backup")}</SectionTitle>
-      <Group title={t("backup.backup")}>
-        <Hint>{t("backup.backupHint")}</Hint>
-        <div className="flex items-center gap-3">
-          <Button primary disabled={busy} onClick={() => void backup()}>
-            {t("backup.backup")}
-          </Button>
-        </div>
-      </Group>
-      <Group title={t("backup.restore")}>
-        <Hint>{t("backup.restoreHint")}</Hint>
-        <div className="flex items-center gap-3">
-          <Button disabled={busy} onClick={() => fileRef.current?.click()}>
-            {t("backup.restore")}
-          </Button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/json,.json"
-            hidden
-            data-testid="restore-input"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              void restore(file);
-            }}
-          />
-        </div>
-      </Group>
-      {status && (
-        <p
-          className={status.ok ? "text-muted-foreground text-sm" : "text-destructive text-sm"}
-          role={status.ok ? "status" : "alert"}
-          data-testid="backup-status"
-        >
-          {status.text}
-        </p>
-      )}
     </>
   );
 }

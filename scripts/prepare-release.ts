@@ -9,7 +9,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { compareVersions, nextVersion, parseVersion } from "./release/calver";
+import { compareVersions, nextVersion, parseReleaseTag, parseVersion } from "./release/calver";
 import {
   ReleaseError,
   releaseNotes,
@@ -24,11 +24,8 @@ function previousReleaseTag(current: string): string | null {
   const tags = listVersionTags(ROOT)
     .filter((tag) => tag !== current)
     .flatMap((tag) => {
-      try {
-        return [{ tag, version: parseVersion(tag.slice(1)) }];
-      } catch {
-        return [];
-      }
+      const version = parseReleaseTag(tag);
+      return version ? [{ tag, version }] : [];
     })
     .sort((a, b) => compareVersions(b.version, a.version));
   return tags[0]?.tag ?? null;

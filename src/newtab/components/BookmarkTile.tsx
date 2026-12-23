@@ -1,7 +1,6 @@
 import type { CSSProperties } from "react";
-import { useTileInteraction } from "#app/newtab/components/tile-interaction";
-import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
-import { faviconLayout, useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
+import { type TileVariant, useTileInteraction } from "#app/newtab/components/tile-interaction";
+import { useBookmarkArtwork } from "#app/newtab/favicon/use-bookmark-artwork";
 import { openBookmark } from "#app/newtab/open-bookmark";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { recordOpened } from "#app/newtab/state/recents";
@@ -12,7 +11,7 @@ import { getDomainStem } from "#app/shared/url";
 interface BookmarkTileProps {
   node: BookmarkNode & { url: string };
   iconSize: number;
-  variant?: "grid" | "dock";
+  variant?: TileVariant;
   tabIndex: number;
 }
 
@@ -22,10 +21,6 @@ function stemFontSize(stem: string, iconSize: number): number {
   return Math.round(Math.max(iconSize * 0.14, Math.min(iconSize * 0.24, fit)));
 }
 
-/**
- * Tile artwork: custom image, the favicon (filling the tile or on a white tile, see
- * `faviconLayout`), or the domain as text on a color derived from the host.
- */
 export function BookmarkIcon({
   node,
   iconSize,
@@ -33,9 +28,8 @@ export function BookmarkIcon({
   node: BookmarkNode & { url: string };
   iconSize: number;
 }) {
-  const custom = useCustomIcon(node.id);
-  const visual = useFaviconVisual(node.url, custom.status === "absent");
   const tileStyle = useConfigStore((s) => s.config.icons.tileStyle);
+  const { custom, visual, layout } = useBookmarkArtwork(node.id, node.url, tileStyle);
   const stem = getDomainStem(node.url);
 
   if (custom.status === "present") {
@@ -45,7 +39,6 @@ export function BookmarkIcon({
       </span>
     );
   }
-  const layout = visual?.faviconUrl ? faviconLayout(visual, tileStyle) : undefined;
   const style: CSSProperties = {
     backgroundColor:
       layout === "plain" ? LIGHT_TILE_COLOR : (visual?.color ?? "var(--tile-placeholder)"),

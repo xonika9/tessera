@@ -31,11 +31,8 @@ export const BlendModeSchema = z.enum([
  * Configs saved before `auto` existed hold `theme` (always the theme's text); they become `auto`.
  */
 export const TEXT_COLOR_MODES = ["auto", "light", "dark"] as const;
-export const TextColorModeSchema = z.preprocess(
-  (value) => (value === "theme" ? "auto" : value),
-  z.enum(TEXT_COLOR_MODES),
-);
-export type TextColorMode = (typeof TEXT_COLOR_MODES)[number];
+const migrateLegacyTextColorMode = (value: unknown) => (value === "theme" ? "auto" : value);
+const TextColorModeSchema = z.preprocess(migrateLegacyTextColorMode, z.enum(TEXT_COLOR_MODES));
 
 export const TesseraConfigSchema = z.object({
   version: z.literal(1).default(1),
@@ -112,21 +109,20 @@ export const TesseraConfigSchema = z.object({
 
 export type TesseraConfig = z.infer<typeof TesseraConfigSchema>;
 
+const IMAGE_DATA_URL = /^data:image\/[\w.+-]+;base64,/;
+
 export const BackupPayloadSchema = z.object({
   app: z.literal("tessera"),
   exportedAt: z.string(),
   config: TesseraConfigSchema,
   backgroundDataUrl: z
     .string()
-    .regex(/^data:image\/[\w.+-]+;base64,/, "wallpaper must be a base64 image data URL")
+    .regex(IMAGE_DATA_URL, "wallpaper must be a base64 image data URL")
     .nullable()
     .optional(),
   /** Custom tile images keyed by bookmark id, as base64 image data URLs. */
   customIcons: z
-    .record(
-      z.string(),
-      z.string().regex(/^data:image\/[\w.+-]+;base64,/, "icons must be base64 image data URLs"),
-    )
+    .record(z.string(), z.string().regex(IMAGE_DATA_URL, "icons must be base64 image data URLs"))
     .optional(),
   /**
    * Bookmark URL of each custom icon (same keys as `customIcons`). Restore matches by
@@ -183,6 +179,8 @@ export function parseStoredConfig(raw: unknown): TesseraConfig {
   if (!record) return DEFAULT_CONFIG;
   // Never migrate or recover from another schema version.
   if (record.version !== undefined && record.version !== 1) return DEFAULT_CONFIG;
+  const parsed = TesseraConfigSchema.safeParse(record);
+  if (parsed.success) return parsed.data;
   const recovered = recoverFields(TesseraConfigSchema, record, {
     ...DEFAULT_CONFIG,
   } as Record<string, unknown>);

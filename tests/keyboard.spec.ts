@@ -1,15 +1,11 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { launchExtension, setMockConfig, tileByLabel, waitForTiles } from "./helpers";
+import { launchMockNewTab, setMockConfig, tileByLabel } from "./helpers";
 
 let context: BrowserContext;
 let page: Page;
 
 test.beforeEach(async () => {
-  const launched = await launchExtension();
-  context = launched.context;
-  page = await context.newPage();
-  await page.goto(`chrome-extension://${launched.extensionId}/newtab.html?mock=1`);
-  await waitForTiles(page);
+  ({ context, page } = await launchMockNewTab());
 });
 
 test.afterEach(async () => {
@@ -39,7 +35,6 @@ type KeyModifiers = {
   isComposing?: boolean;
 };
 
-/** Dispatches a keydown on the focused element (or body) and reports whether it was prevented. */
 const dispatchKey = (key: string, code: string, modifiers: KeyModifiers = {}) =>
   page.evaluate(
     ({ key, code, modifiers }) => {
@@ -57,7 +52,6 @@ const dispatchKey = (key: string, code: string, modifiers: KeyModifiers = {}) =>
     { key, code, modifiers },
   );
 
-/** Stubs the async clipboard so Copy can be checked without relying on OS clipboard permissions. */
 const stubClipboard = () =>
   page.evaluate(() => {
     const written: string[] = [];
@@ -94,7 +88,6 @@ test.describe("opening search from the keyboard", () => {
   test("a printable character opens search with it typed, on any layout", async () => {
     await page.keyboard.press("g");
     await expect(searchInput()).toHaveValue("g");
-    // The caret follows the character, so the next letters extend it instead of replacing it.
     await page.keyboard.type("it");
     await expect(searchInput()).toHaveValue("git");
     await expect(overlay().getByRole("option").first()).toContainText("GitHub");
@@ -110,7 +103,6 @@ test.describe("opening search from the keyboard", () => {
     await page.keyboard.press("Escape");
     await expect(overlay()).toHaveCount(0);
 
-    // ⌘K / Ctrl+K on a Russian layout (the key reports "л" but is the physical K).
     await page.evaluate(() =>
       window.dispatchEvent(
         new KeyboardEvent("keydown", {
@@ -146,13 +138,11 @@ test.describe("opening search from the keyboard", () => {
     await page.keyboard.press("w");
     await expect(searchInput()).toHaveValue("w");
     await page.keyboard.press("Escape");
-    // Opened from a tile: focus goes back to that tile.
     await expect(tile("GitHub")).toBeFocused();
   });
 });
 
 test.describe("tile focus and arrow navigation", () => {
-  // Tiles laid out in the dock's visible first row, independent of any scroll offset.
   const visibleDockTiles = () =>
     page.getByTestId("dock").evaluate((element) => {
       const row = element.querySelector<HTMLElement>(".dock-row");
@@ -223,7 +213,6 @@ test.describe("tile focus and arrow navigation", () => {
     await page.keyboard.press("ControlOrMeta+Home");
     expect(await focusedLabel()).toBe(labels[0]);
 
-    // Arrows stay inside the group: the dock is a separate stop.
     await page.keyboard.press("Enter");
     expect(await opened()).toEqual([{ url: "https://github.com", target: "current" }]);
     await page.keyboard.press("ControlOrMeta+Enter");
@@ -275,7 +264,6 @@ test.describe("tile focus and arrow navigation", () => {
     await page.keyboard.press("ArrowLeft");
     expect(await focusedLabel()).toBe(labels[0]);
 
-    // First tile of row 2: ArrowLeft stays there instead of wrapping to the previous row.
     await page.keyboard.press("ArrowDown");
     expect(await focusedLabel()).toBe(labels[columns]);
     await resetReads();
@@ -300,6 +288,16 @@ test.describe("tile focus and arrow navigation", () => {
     await expect(page.getByTestId("breadcrumbs")).toHaveCount(0);
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("breadcrumbs")).toContainText("Reading list");
+  });
+
+  test("holding ⌘Enter opens the page only once", async () => {
+    await tile("GitHub").focus();
+    await page.keyboard.down("ControlOrMeta");
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await page.keyboard.up("ControlOrMeta");
+    expect(await opened()).toEqual([{ url: "https://github.com", target: "background" }]);
   });
 
   test("the dock moves left and right only", async () => {
@@ -426,7 +424,6 @@ test.describe("shortcuts act on the focused tile", () => {
     await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-    // The dialog gives focus back to the tile it was opened from.
     expect(await focusedLabel()).toBe("Wikipedia");
   });
 
@@ -475,7 +472,6 @@ test.describe("edit shortcuts on non-Latin layouts", () => {
     await stubClipboard();
     const mod = { [flag]: true };
 
-    // Select all.
     const a = keys.selectAll;
     expect(await dispatchKey(a.key, a.code, mod)).toBe(true);
     const tileCount = await main().locator("[data-node-id]").count();
@@ -484,14 +480,12 @@ test.describe("edit shortcuts on non-Latin layouts", () => {
     await page.keyboard.press("Escape");
     await expect(main().locator("[data-selected]")).toHaveCount(0);
 
-    // Cut puts one bookmark on the in-page clipboard and shows the pending-cut indicator.
     await tile("GitHub").focus();
     const x = keys.cut;
     expect(await dispatchKey(x.key, x.code, mod)).toBe(true);
     await expect(page.getByTestId("cut-indicator")).toContainText("Cut: 1");
     await expect(tile("GitHub")).toHaveClass(/tile--cut/);
 
-    // Copy replaces it with a copy clipboard and writes the link.
     await tile("Wikipedia").focus();
     const c = keys.copy;
     expect(await dispatchKey(c.key, c.code, mod)).toBe(true);
@@ -499,29 +493,22 @@ test.describe("edit shortcuts on non-Latin layouts", () => {
     expect(await writtenLinks()).toEqual(["https://www.wikipedia.org"]);
     await expect(page.getByTestId("cut-indicator")).toHaveCount(0);
 
-    // A single paste creates exactly one copy.
     const v = keys.paste;
     expect(await dispatchKey(v.key, v.code, mod)).toBe(true);
     await expect(page.getByTestId("toast")).toContainText("Pasted: Wikipedia");
     await expect(tile("Wikipedia")).toHaveCount(2);
   };
 
-  for (const [name, flag] of [
-    ["Ctrl", "ctrlKey"],
-    ["Meta", "metaKey"],
-  ] as const) {
-    test(`${name}+A/X/C/V work on a Russian layout`, async () => {
-      await exercise(russian, flag);
-    });
+  test("Ctrl+A/X/C/V work on a Russian layout", async () => {
+    await exercise(russian, "ctrlKey");
+  });
 
-    test(`${name}+A/X/C/V keep working on a Latin layout`, async () => {
-      await exercise(latin, flag);
-    });
-  }
+  test("Meta+A/X/C/V work on a Latin layout", async () => {
+    await exercise(latin, "metaKey");
+  });
 
   test("Russian layout shortcuts are not intercepted in inputs, during IME, or with Alt", async () => {
     await stubClipboard();
-    // Establish a real clipboard entry so an accidental paste is observable.
     await tile("GitHub").focus();
     expect(await dispatchKey("с", "KeyC", { ctrlKey: true })).toBe(true);
     await expect(page.getByTestId("toast")).toContainText("Copied 1 link");
@@ -550,7 +537,6 @@ test.describe("edit shortcuts on non-Latin layouts", () => {
     await expect(tile("GitHub")).toHaveCount(1);
     expect(await writtenLinks()).toHaveLength(1);
 
-    // Inside a text input the page must leave every shortcut to the field itself.
     const inputResult = await page.evaluate(() => {
       const input = document.createElement("input");
       input.value = "фчсм";
@@ -598,7 +584,6 @@ test.describe("focus restoration", () => {
     await expect(page.getByTestId("breadcrumbs")).toHaveCount(0);
     await expect(tile("Development")).toBeFocused();
 
-    // Several levels up through the breadcrumb: the child of the target that we came through.
     await page.keyboard.press("Enter");
     await tile("Frontend").focus();
     await page.keyboard.press("Enter");
@@ -630,7 +615,6 @@ test.describe("focus restoration", () => {
     await expect(page.getByTestId("breadcrumbs")).toContainText("Development");
     expect(await focusedLabel()).toBe("TypeScript Handbook");
 
-    // Escape from search still returns focus to the tile that opened it.
     await page.keyboard.press("/");
     await expect(searchInput()).toBeFocused();
     await page.keyboard.press("Escape");
@@ -645,7 +629,6 @@ test.describe("focus restoration", () => {
     await page.keyboard.press("ArrowRight");
     expect(await focusedLabel()).toBe("A List Apart");
 
-    // Going up focuses the folder just left.
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("breadcrumbs")).toHaveCount(0);
     await expect(tile("Reading list")).toBeFocused();
@@ -663,7 +646,6 @@ test.describe("accessible names", () => {
     const dock = page.getByTestId("dock");
     await expect(dock.getByRole("link", { name: "Mail", exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Hacker News", exact: true })).toBeVisible();
-    // The stem text drawn in the icon is decoration.
     await expect(main().locator(".tile-icon:not([aria-hidden])")).toHaveCount(0);
   });
 

@@ -59,6 +59,19 @@ describe("chrome platform tabs adapter", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("opens no window for a batch that contains a bookmarklet", async () => {
+    const windowsCreate = vi.fn();
+    vi.stubGlobal("chrome", { windows: { create: windowsCreate } });
+
+    const failed = await createChromePlatform().tabs.openMany(
+      ["https://one.test", "javascript:alert(1)"],
+      "window",
+    );
+
+    expect(failed).toBe(2);
+    expect(windowsCreate).not.toHaveBeenCalled();
+  });
+
   it("reports an incognito window failure without retrying as a normal window", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const windowsCreate = vi.fn(async () => {

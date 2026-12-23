@@ -2,7 +2,6 @@ import { cn } from "cn";
 import { Button } from "#app/components/ui/button";
 import { useT } from "#app/newtab/i18n";
 
-/** Localized startup read failure with an explicit retry action. */
 export function LoadError({ onRetry, className }: { onRetry: () => void; className?: string }) {
   const t = useT();
   return (

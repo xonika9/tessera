@@ -9,9 +9,8 @@ import {
 } from "#app/components/ui/context-menu";
 import { useT } from "#app/newtab/i18n";
 import { buildMenu, type MenuEntry, type MenuItem } from "#app/newtab/menus";
-import { claimEscape, useUiStore } from "#app/newtab/state/ui-store";
+import { onDismiss, useUiStore } from "#app/newtab/state/ui-store";
 
-/** Splits the flat entry list into groups at dividers (shadcn: items live inside a group). */
 function groupEntries(entries: MenuEntry[]): MenuItem[][] {
   const groups: MenuItem[][] = [[]];
   for (const entry of entries) {
@@ -19,6 +18,29 @@ function groupEntries(entries: MenuEntry[]): MenuItem[][] {
     else groups[groups.length - 1]?.push(entry);
   }
   return groups.filter((group) => group.length > 0);
+}
+
+const isInsideMenu = (target: EventTarget | null) =>
+  target instanceof Element && target.closest('[data-slot="context-menu-content"]') !== null;
+
+function useCloseOnOutsideInteraction(open: boolean, closeMenu: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const closeIfOutside = (event: Event) => {
+      if (!isInsideMenu(event.target)) closeMenu();
+    };
+    const onClose = () => closeMenu();
+    window.addEventListener("pointerdown", closeIfOutside, true);
+    window.addEventListener("resize", onClose);
+    window.addEventListener("blur", onClose);
+    window.addEventListener("wheel", closeIfOutside, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", closeIfOutside, true);
+      window.removeEventListener("resize", onClose);
+      window.removeEventListener("blur", onClose);
+      window.removeEventListener("wheel", closeIfOutside);
+    };
+  }, [open, closeMenu]);
 }
 
 /**
@@ -36,32 +58,7 @@ export function ContextMenu() {
     () => ({ getBoundingClientRect: () => DOMRect.fromRect({ x, y, width: 0, height: 0 }) }),
     [x, y],
   );
-  const open = menu !== null;
-
-  // Without a trigger element Base UI cannot tell an outside press, so close it here
-  // (outside pointer press, scroll wheel outside the menu, resize, or the window losing focus).
-  useEffect(() => {
-    if (!open) return;
-    const inMenu = (target: EventTarget | null) =>
-      target instanceof Element && target.closest('[data-slot="context-menu-content"]') !== null;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!inMenu(event.target)) closeMenu();
-    };
-    const onWheel = (event: WheelEvent) => {
-      if (!inMenu(event.target)) closeMenu();
-    };
-    const onClose = () => closeMenu();
-    window.addEventListener("pointerdown", onPointerDown, true);
-    window.addEventListener("resize", onClose);
-    window.addEventListener("blur", onClose);
-    window.addEventListener("wheel", onWheel, { passive: true });
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown, true);
-      window.removeEventListener("resize", onClose);
-      window.removeEventListener("blur", onClose);
-      window.removeEventListener("wheel", onWheel);
-    };
-  }, [open, closeMenu]);
+  useCloseOnOutsideInteraction(menu !== null, closeMenu);
 
   if (!menu) return null;
   const groups = groupEntries(buildMenu(menu, t));
@@ -70,11 +67,7 @@ export function ContextMenu() {
     <ContextMenuRoot
       key={`${menu.x}:${menu.y}:${menu.kind}`}
       open
-      onOpenChange={(open, details) => {
-        if (open) return;
-        claimEscape(details);
-        closeMenu();
-      }}
+      onOpenChange={onDismiss(closeMenu)}
     >
       <ContextMenuContent
         anchor={anchor}

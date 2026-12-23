@@ -13,6 +13,12 @@ const outDir = resolve(import.meta.dirname, "../.artifacts");
 
 type Shoot = (page: Page, name: string, options?: { parkPointer?: boolean }) => Promise<void>;
 
+/** A plain reload would keep the `#folder=` route, so navigate to the URL without its hash. */
+async function openRootFolder(page: Page) {
+  await page.goto(page.url().replace(/#.*$/, ""));
+  await waitForTiles(page);
+}
+
 /** Context menus, dialogs, search, selection, and a drag in progress. */
 async function captureInteractions(page: Page, shoot: Shoot) {
   const closeAll = async () => {
@@ -244,9 +250,7 @@ async function main() {
 
     // 6. Settings window sections (its own window, sharing the mock config via localStorage).
     await page.evaluate(() => localStorage.clear());
-    // Back to the root: a plain reload would keep the `#folder=` route from step 2.
-    await page.goto(page.url().replace(/#.*$/, ""));
-    await waitForTiles(page);
+    await openRootFolder(page);
     const settings = await context.newPage();
     await settings.setViewportSize({ width: 880, height: 640 });
     await settings.goto(`chrome-extension://${extensionId}/settings.html?mock=1`);

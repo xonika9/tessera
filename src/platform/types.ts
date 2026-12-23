@@ -34,6 +34,24 @@ export interface StorageAdapter {
 /** Outer size of the settings window (its page lays out for ~880×640). */
 export const SETTINGS_WINDOW = { width: 880, height: 680 };
 
+export interface WindowBounds {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export function centerWithin(
+  host: WindowBounds,
+  width: number,
+  height: number,
+): { left: number; top: number } {
+  return {
+    left: Math.round(host.left + (host.width - width) / 2),
+    top: Math.max(host.top, Math.round(host.top + (host.height - height) / 2)),
+  };
+}
+
 export interface FaviconAdapter {
   /** URL of the favicon image for `pageUrl`; empty string when none can be provided. */
   getFaviconUrl(pageUrl: string, size?: number): string;
@@ -53,7 +71,10 @@ export interface FaviconAdapter {
 /** Where a single link opens: in place, or in a new inactive/active tab. */
 export type OpenPlacement = "current" | "background" | "foreground";
 
-export type OpenTarget = OpenPlacement | "tab" | "window" | "incognito" | "extension";
+/** Where several links open together. */
+export type OpenManyTarget = "tab" | "window" | "incognito";
+
+export type OpenTarget = OpenPlacement | OpenManyTarget | "extension";
 
 export interface TabsAdapter {
   open(url: string, placement?: OpenPlacement): Promise<void>;
@@ -61,7 +82,7 @@ export interface TabsAdapter {
    * Opens several URLs: as inactive tabs, or together in one new (incognito) window.
    * Resolves with how many links could not be opened.
    */
-  openMany(urls: string[], target: "tab" | "window" | "incognito"): Promise<number>;
+  openMany(urls: string[], target: OpenManyTarget): Promise<number>;
   /** Opens a page of this extension (e.g. `newtab.html`) in a new active tab. */
   openExtensionPage(path: string): Promise<void>;
   /**

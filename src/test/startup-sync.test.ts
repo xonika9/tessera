@@ -8,6 +8,7 @@ import { retryConfigSync, startConfigSync, useConfigStore } from "#app/newtab/st
 import { getPlatform } from "#app/platform/index";
 import type { BookmarkNode } from "#app/platform/types";
 import { DEFAULT_CONFIG, TesseraConfigSchema } from "#app/shared/config";
+import { deferred } from "#app/test/helpers";
 
 const TREE_A: BookmarkNode[] = [
   {
@@ -24,16 +25,6 @@ const TREE_B: BookmarkNode[] = [
     children: [{ id: "2", parentId: "0", title: "Bar B", children: [] }],
   },
 ];
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
-}
 
 const flush = async () => {
   await Promise.resolve();
@@ -176,7 +167,6 @@ describe("bookmarks startup sync failures", () => {
     const stop = startBookmarksSync();
     expect(getTree).toHaveBeenCalledTimes(1);
 
-    // Three bookmark events arrive while the first (failing) read is in flight.
     notify();
     notify();
     notify();

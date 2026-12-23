@@ -11,24 +11,16 @@ import { useUiStore } from "#app/newtab/state/ui-store";
 import type { BookmarkNode } from "#app/platform/types";
 import { gridMaxWidth, tileMetrics } from "#app/shared/layout";
 
-export function BookmarkGrid({ items }: { items: BookmarkNode[] }) {
-  const layout = useConfigStore((s) => s.config.layout);
-  const size = useConfigStore((s) => s.config.icons.size);
-  const path = useBookmarksStore((s) => s.path);
+/** Moves focus into the new folder's tiles after navigation instead of dropping it on `<body>`. */
+function useFocusAfterNavigation(
+  path: string[],
+  ids: string[],
+  focusTile: (id: string) => boolean,
+) {
   const focusFirstTileFor = useBookmarksStore((s) => s.focusFirstTileFor);
   const clearFocusFirstTileRequest = useBookmarksStore((s) => s.clearFocusFirstTileRequest);
-  const tile = tileMetrics(size);
-  const t = useT();
-  const openDialog = useUiStore((s) => s.openDialog);
-  const ids = items.map((node) => node.id);
-  const roving = useRovingFocus(ids);
-
-  // Changing folder would drop focus on <body>: entering puts it on the first tile, going up on
-  // the folder just left. (The first render only records the path.)
   const previousPath = useRef<string[] | null>(null);
-  const { focusTile } = roving;
   const pathKey = path.join("/");
-  // Runs once per folder change, with that render's `ids` and `path`.
   useEffect(() => {
     const previous = previousPath.current;
     previousPath.current = path;
@@ -38,6 +30,18 @@ export function BookmarkGrid({ items }: { items: BookmarkNode[] }) {
     const target = focusTargetAfterNavigation(previous, path, ids, explicit);
     if (target) focusTile(target);
   }, [pathKey, focusFirstTileFor, clearFocusFirstTileRequest, focusTile]);
+}
+
+export function BookmarkGrid({ items }: { items: BookmarkNode[] }) {
+  const layout = useConfigStore((s) => s.config.layout);
+  const size = useConfigStore((s) => s.config.icons.size);
+  const path = useBookmarksStore((s) => s.path);
+  const tile = tileMetrics(size);
+  const t = useT();
+  const openDialog = useUiStore((s) => s.openDialog);
+  const ids = items.map((node) => node.id);
+  const roving = useRovingFocus(ids);
+  useFocusAfterNavigation(path, ids, roving.focusTile);
 
   if (items.length === 0) {
     const folderId = path[path.length - 1];

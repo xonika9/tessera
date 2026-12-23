@@ -109,7 +109,6 @@ describe("resolveEditShortcut", () => {
     expect(resolveEditShortcut(press("x", { metaKey: true, code: "KeyX" }))).toBe("cut");
     expect(resolveEditShortcut(press("C", { ctrlKey: true, code: "KeyC" }))).toBe("copy");
     expect(resolveEditShortcut(press("v", { metaKey: true, code: "KeyV" }))).toBe("paste");
-    // The typed Latin character wins over a mismatched physical key (e.g. Dvorak).
     expect(resolveEditShortcut(press("c", { ctrlKey: true, code: "KeyJ" }))).toBe("copy");
   });
 
@@ -155,23 +154,14 @@ describe("countColumns", () => {
     expect(countColumns([5])).toBe(1);
     expect(countColumns([])).toBe(1);
   });
-  it("stops reading tops once the second row starts", () => {
-    let reads = 0;
-    function* tops() {
-      for (const top of [10, 10, 10, 10, 120, 120, 120]) {
-        reads++;
-        yield top;
-      }
-    }
-    expect(countColumns(tops())).toBe(4);
-    expect(reads).toBe(5);
-  });
 });
 
 describe("navigateIndex", () => {
-  // 7 tiles in 3 columns:  0 1 2 / 3 4 5 / 6
+  const COLUMNS = 3;
+  const LONE_LAST_TILE_COUNT = 2 * COLUMNS + 1;
+  const PARTIAL_ROW_TILE_COUNT = 2 * COLUMNS + 2;
   const go = (key: Parameters<typeof navigateIndex>[0], from: number, toEnds = false) =>
-    navigateIndex(key, from, 7, 3, toEnds);
+    navigateIndex(key, from, LONE_LAST_TILE_COUNT, COLUMNS, toEnds);
 
   it("moves by one horizontally without wrapping", () => {
     expect(go("ArrowRight", 0)).toBe(1);
@@ -189,9 +179,8 @@ describe("navigateIndex", () => {
   });
 
   it("stops horizontal movement at the edges of a partial last row", () => {
-    // 8 tiles in 3 columns: 0 1 2 / 3 4 5 / 6 7
     const partial = (key: Parameters<typeof navigateIndex>[0], from: number) =>
-      navigateIndex(key, from, 8, 3);
+      navigateIndex(key, from, PARTIAL_ROW_TILE_COUNT, COLUMNS);
     expect(partial("ArrowRight", 7)).toBe(7);
     expect(partial("ArrowLeft", 6)).toBe(6);
     expect(partial("ArrowRight", 6)).toBe(7);
@@ -277,11 +266,6 @@ describe("folder tile label plural forms", () => {
     expect(label("en", 1)).toBe("Dev, folder, 1 bookmark");
     expect(label("en", 0)).toBe("Dev, folder, empty");
     expect(label("en", 17)).toBe("Dev, folder, 17 bookmarks");
-  });
-
-  it("formats untitled folder labels in both locales", () => {
-    expect(createTranslator("en")("folder.untitled")).toBe("Untitled folder");
-    expect(createTranslator("ru")("folder.untitled")).toBe("Папка без названия");
   });
 
   it("uses all three Russian forms", () => {

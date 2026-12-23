@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { BookmarkPlus, Check, ExternalLink, Settings } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "#app/components/ui/button";
@@ -23,8 +24,21 @@ import { type FolderOption, listFolders } from "#app/shared/tree";
 type View = { kind: "menu" } | { kind: "form"; tab: ActiveTab } | { kind: "saved"; folder: string };
 type FoldersStatus = "loading" | "ready" | "error";
 
-/** Pages Chrome refuses to bookmark or that make no sense as tiles. */
 const isBookmarkable = (url: string) => /^(https?|file|ftp):/i.test(url);
+
+function FoldersError({ onRetry, className }: { onRetry: () => void; className?: string }) {
+  const t = useT();
+  return (
+    <div className={cn("flex items-center justify-between gap-2", className)}>
+      <p className="text-destructive text-sm" role="alert">
+        {t("popup.foldersError")}
+      </p>
+      <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+        {t("popup.retry")}
+      </Button>
+    </div>
+  );
+}
 
 export function PopupApp() {
   const platform = getPlatform();
@@ -40,16 +54,14 @@ export function PopupApp() {
   const saveInFlight = useRef(false);
   const t = useT();
   useDocumentLanguage();
-  const mounted = useRef(true);
   const folderRequest = useRef(0);
 
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
+  useEffect(
+    () => () => {
       folderRequest.current += 1;
-    };
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => startConfigSync(), []);
 
@@ -60,19 +72,15 @@ export function PopupApp() {
     setFolderId("");
     platform.bookmarks.getTree().then(
       (tree) => {
-        if (!mounted.current || requestId !== folderRequest.current) return;
+        if (requestId !== folderRequest.current) return;
         const list = listFolders(tree, t("folder.untitled"));
         const remembered = useConfigStore.getState().config.popup.folderId;
         setFolders(list);
-        setFolderId((current) => {
-          if (list.some((f) => f.id === current)) return current;
-          if (list.some((f) => f.id === remembered)) return remembered;
-          return list[0]?.id ?? "";
-        });
+        setFolderId(list.some((f) => f.id === remembered) ? remembered : (list[0]?.id ?? ""));
         setFoldersStatus("ready");
       },
       () => {
-        if (!mounted.current || requestId !== folderRequest.current) return;
+        if (requestId !== folderRequest.current) return;
         setFoldersStatus("error");
       },
     );
@@ -83,8 +91,8 @@ export function PopupApp() {
     loadFolders();
   }, [loaded, loadFolders]);
 
-  const openPage = (path: string) => {
-    void platform.tabs.openExtensionPage(path).then(() => {
+  const closeAfter = (opening: Promise<unknown>) => {
+    void opening.then(() => {
       if (platform.isExtension) window.close();
     });
   };
@@ -94,11 +102,9 @@ export function PopupApp() {
     try {
       tab = await platform.tabs.getActive();
     } catch {
-      if (!mounted.current) return;
       setError(t("popup.tabError"));
       return;
     }
-    if (!mounted.current) return;
     if (!tab || !isBookmarkable(tab.url)) {
       setError(t("popup.noTab"));
       return;
@@ -134,15 +140,13 @@ export function PopupApp() {
         console.warn("[tessera] saving the popup folder failed:", failure);
         warning = t("popup.folderNotSaved");
       }
-      if (!mounted.current) return;
       setError(warning);
       setView({ kind: "saved", folder: folders.find((f) => f.id === folderId)?.title ?? "" });
     } catch (failure) {
-      if (!mounted.current) return;
       setError(describeSaveError(failure, t));
     } finally {
       saveInFlight.current = false;
-      if (mounted.current) setSaving(false);
+      setSaving(false);
     }
   };
 
@@ -197,16 +201,7 @@ export function PopupApp() {
               </SelectGroup>
             </SelectContent>
           </Select>
-          {foldersStatus === "error" && (
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-destructive text-sm" role="alert">
-                {t("popup.foldersError")}
-              </p>
-              <Button type="button" size="sm" variant="outline" onClick={loadFolders}>
-                {t("popup.retry")}
-              </Button>
-            </div>
-          )}
+          {foldersStatus === "error" && <FoldersError onRetry={loadFolders} />}
         </div>
         {error && (
           <p className="text-destructive text-sm" role="alert">
@@ -230,7 +225,7 @@ export function PopupApp() {
       <Button
         variant="ghost"
         className="popup-item justify-start font-normal"
-        onClick={() => openPage("newtab.html")}
+        onClick={() => closeAfter(platform.tabs.openExtensionPage("newtab.html"))}
       >
         <ExternalLink data-icon="inline-start" aria-hidden />
         {t("popup.openNewTab")}
@@ -253,14 +248,7 @@ export function PopupApp() {
         </p>
       )}
       {foldersStatus === "error" && (
-        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-          <p className="text-destructive text-sm" role="alert">
-            {t("popup.foldersError")}
-          </p>
-          <Button type="button" size="sm" variant="outline" onClick={loadFolders}>
-            {t("popup.retry")}
-          </Button>
-        </div>
+        <FoldersError onRetry={loadFolders} className="px-2.5 py-1.5" />
       )}
       {error && (
         <p className="px-2.5 py-1.5 text-destructive text-sm" role="alert">
@@ -271,11 +259,7 @@ export function PopupApp() {
       <Button
         variant="ghost"
         className="popup-item justify-start font-normal"
-        onClick={() => {
-          void platform.tabs.openSettings().then(() => {
-            if (platform.isExtension) window.close();
-          });
-        }}
+        onClick={() => closeAfter(platform.tabs.openSettings())}
       >
         <Settings data-icon="inline-start" aria-hidden />
         {t("popup.settings")}

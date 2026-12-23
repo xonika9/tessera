@@ -1,17 +1,12 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { launchExtension, MOCK_DB_NAME, setMockConfig, waitForTiles } from "./helpers";
+import { launchMockNewTab, MOCK_DB_NAME, setMockConfig, waitForTiles } from "./helpers";
 
 let context: BrowserContext;
 let page: Page;
 let extensionId: string;
 
 test.beforeEach(async () => {
-  const launched = await launchExtension();
-  context = launched.context;
-  extensionId = launched.extensionId;
-  page = await context.newPage();
-  await page.goto(`chrome-extension://${launched.extensionId}/newtab.html?mock=1`);
-  await waitForTiles(page);
+  ({ context, page, extensionId } = await launchMockNewTab());
 });
 
 test.afterEach(async () => {
@@ -37,7 +32,6 @@ test("folder navigation with breadcrumbs and Escape", async () => {
   await expect(crumbs).toContainText("Bookmarks Bar");
   await expect(crumbs).toContainText("Development");
   await expect(crumbs.locator('[aria-current="location"]')).toHaveText("Frontend");
-  // Inside a folder only the trail is shown, not the root tabs.
   await expect(page.locator(".topbar-root")).toHaveCount(0);
 
   await crumbs.getByRole("button", { name: "Development" }).click();
@@ -65,8 +59,6 @@ test("browser Back/Forward (and the trackpad swipe) move between folders, not aw
   await page.goForward();
   await expect(grid()).toHaveAttribute("data-folder-id", development ?? "");
 
-  // Escape to the previous folder steps back in history instead of adding an entry,
-  // so Forward re-enters the folder and one more Back still stays on the New Tab page.
   await page.keyboard.press("Escape");
   await expect(grid()).toHaveAttribute("data-folder-id", "1");
   await page.goForward();
@@ -186,28 +178,23 @@ test("tile looks: large icons on their own plate fill the tile, the rest sit on 
         tone: el.getAttribute("data-tone"),
         background: getComputedStyle(el).backgroundColor,
       }));
-  // Black square icon with a small red dot → fills the tile; the tile shows the plate color.
   expect(await look("X")).toMatchObject({
     layout: "full",
     tone: "dark",
     background: "rgb(10, 10, 10)",
   });
-  // Blue plate with a red center → fills the tile in its blue, accents never win.
   const vk = await look("VK");
   expect(vk.layout).toBe("full");
   const [r, , b] = (vk.background.match(/\d+/g) ?? []).map(Number);
   expect(b).toBeGreaterThan(r ?? 255);
-  // A round logo has no square plate → favicon on a white tile.
   expect(await look("GitHub")).toMatchObject({
     layout: "plain",
     background: "rgb(255, 255, 255)",
   });
 
-  // "On white" puts every favicon on a white tile.
   await setMockConfig(page, { icons: { tileStyle: "plain" } });
   expect(await look("X")).toMatchObject({ layout: "plain", background: "rgb(255, 255, 255)" });
 
-  // Folder previews: "Always fill" covers every cell, "On white" none.
   const cells = grid().getByRole("button", { name: "Development" }).locator(".mini-bookmark");
   await setMockConfig(page, { icons: { miniStyle: "full" } });
   await expect(cells.first()).toHaveAttribute("data-layout", "full");
@@ -221,7 +208,6 @@ test("tile looks: large icons on their own plate fill the tile, the rest sit on 
 });
 
 test("online favicon fallback fills missing icons for public hosts only", async () => {
-  // Kick and ChatGPT are unknown to the (mock) browser and come from the online fallback.
   await expect(grid().getByRole("link", { name: "Kick" }).locator(".tile-icon")).toHaveAttribute(
     "data-tone",
     "dark",
@@ -231,14 +217,12 @@ test("online favicon fallback fills missing icons for public hosts only", async 
     "light",
   );
   const asked = await page.evaluate(() => window.__tesseraRemoteFaviconHosts ?? []);
-  // GitHub has a browser favicon too, but a sharp online version is still requested.
   expect(asked).toEqual(expect.arrayContaining(["kick.com", "chatgpt.com", "github.com"]));
   for (const host of asked) {
     expect(host).not.toMatch(/localhost|^192\.168\.|\.internal$|^127\.|^10\./);
   }
 
   await setMockConfig(page, { icons: { fetchMissingOnline: false } });
-  // Drop cached colors so every tile is analyzed again with the fallback off.
   await page.evaluate(
     (dbName) =>
       new Promise<void>((done, fail) => {

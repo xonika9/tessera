@@ -1,10 +1,12 @@
 import {
   type BookmarkNode,
+  centerWithin,
   type OpenTarget,
   type PlatformAdapters,
   SETTINGS_WINDOW,
 } from "#app/platform/types";
-import { getHostKey } from "#app/shared/url";
+import { indexTree } from "#app/shared/tree";
+import { getHostKey, isBookmarklet } from "#app/shared/url";
 
 type FixtureNode = { title: string; url?: string; children?: FixtureNode[] };
 
@@ -109,31 +111,32 @@ function buildTree(nodes: FixtureNode[], parentId: string): BookmarkNode[] {
   });
 }
 
-const INITIAL_TREE: BookmarkNode[] = [{ id: "0", title: "", children: buildTree(FIXTURE, "0") }];
-
 /**
  * Original, generated favicon stand-ins (letter marks) so color extraction and
  * badge rendering can be exercised without network access. Hosts missing from
  * this map have "no favicon" and render as text tiles. `online` entries are
  * unknown to the browser and only come from the (mocked) online fallback;
- * `dot`/`center` add small accents that must not decide the tile color.
+ * `accentDot`/`playBadge` add small accents that must not decide the tile color.
  */
 interface MockFavicon {
   bg: string;
   fg: string;
   mark: string;
   shape?: "circle";
-  /** Small accent circle in the top-right corner. */
-  dot?: string;
-  /** Central circle with a white play triangle. */
-  center?: string;
+  accentDot?: string;
+  playBadge?: string;
   online?: boolean;
-  /** The (mocked) online service also has a large version of this known icon. */
-  hires?: boolean;
+  hasOnlineHires?: boolean;
 }
 
 const MOCK_FAVICONS: Record<string, MockFavicon> = {
-  "github.com": { bg: "transparent", fg: "#1b1f24", mark: "G", shape: "circle", hires: true },
+  "github.com": {
+    bg: "transparent",
+    fg: "#1b1f24",
+    mark: "G",
+    shape: "circle",
+    hasOnlineHires: true,
+  },
   "wikipedia.org": { bg: "#ffffff", fg: "#202122", mark: "W" },
   "developer.mozilla.org": { bg: "#1b1b1b", fg: "#ffffff", mark: "M" },
   "typescriptlang.org": { bg: "#3178c6", fg: "#ffffff", mark: "TS" },
@@ -167,8 +170,8 @@ const MOCK_FAVICONS: Record<string, MockFavicon> = {
   "postgresql.org": { bg: "#336791", fg: "#ffffff", mark: "Pg" },
   "tailwindcss.com": { bg: "#ffffff", fg: "#38bdf8", mark: "T" },
   "duolingo.com": { bg: "#58cc02", fg: "#ffffff", mark: "D", shape: "circle" },
-  "x.com": { bg: "#0a0a0a", fg: "#ffffff", mark: "X", dot: "#f4212e" },
-  "vk.com": { bg: "#0077ff", fg: "#ffffff", mark: "", center: "#ff3347" },
+  "x.com": { bg: "#0a0a0a", fg: "#ffffff", mark: "X", accentDot: "#f4212e" },
+  "vk.com": { bg: "#0077ff", fg: "#ffffff", mark: "", playBadge: "#ff3347" },
   "kick.com": { bg: "#0b0e0f", fg: "#53fc18", mark: "K", online: true },
   "chatgpt.com": { bg: "transparent", fg: "#0d0d0d", mark: "C", online: true },
   "youtube.com": { bg: "#ff0033", fg: "#ffffff", mark: "Y" },
@@ -186,11 +189,13 @@ function mockFaviconSvg(spec: MockFavicon): string {
   const mark = spec.mark
     ? `<text x="32" y="33" fill="${fg}" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="${fontSize}" text-anchor="middle" dominant-baseline="central">${spec.mark}</text>`
     : "";
-  const dot = spec.dot ? `<circle cx="51" cy="13" r="6" fill="${spec.dot}"/>` : "";
-  const center = spec.center
-    ? `<circle cx="32" cy="32" r="14" fill="${spec.center}"/><path d="M27 24 L41 32 L27 40 Z" fill="#ffffff"/>`
+  const accentDot = spec.accentDot
+    ? `<circle cx="51" cy="13" r="6" fill="${spec.accentDot}"/>`
     : "";
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">${shape}${mark}${dot}${center}</svg>`;
+  const playBadge = spec.playBadge
+    ? `<circle cx="32" cy="32" r="14" fill="${spec.playBadge}"/><path d="M27 24 L41 32 L27 40 Z" fill="#ffffff"/>`
+    : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">${shape}${mark}${accentDot}${playBadge}</svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
@@ -227,17 +232,12 @@ declare global {
   }
 }
 
-const isBookmarklet = (url: string) => /^\s*javascript:/i.test(url);
 const isRejected = (url: string) =>
   isBookmarklet(url) ||
   (typeof window !== "undefined" && (window.__tesseraRejectedUrls?.includes(url) ?? false));
 
-function cloneTree(nodes: BookmarkNode[]): BookmarkNode[] {
-  return structuredClone(nodes);
-}
-
 export function createMockPlatform(): PlatformAdapters {
-  const tree = cloneTree(INITIAL_TREE);
+  const tree: BookmarkNode[] = [{ id: "0", title: "", children: buildTree(FIXTURE, "0") }];
   const listeners = new Set<() => void>();
   let nextId = 1000;
 
@@ -250,16 +250,8 @@ export function createMockPlatform(): PlatformAdapters {
     for (const listener of listeners) listener();
   };
 
-  const findNode = (nodes: BookmarkNode[], id: string): BookmarkNode | null => {
-    for (const node of nodes) {
-      if (node.id === id) return node;
-      if (node.children) {
-        const found = findNode(node.children, id);
-        if (found) return found;
-      }
-    }
-    return null;
-  };
+  // Indexed per call: the tree is mutated in place.
+  const findNode = (id: string) => indexTree(tree).get(id);
 
   return {
     isExtension: false,
@@ -276,7 +268,7 @@ export function createMockPlatform(): PlatformAdapters {
             if (node.children) renumber(node.children);
           });
         };
-        const copy = cloneTree(tree);
+        const copy = structuredClone(tree);
         renumber(copy);
         return copy;
       },
@@ -295,7 +287,7 @@ export function createMockPlatform(): PlatformAdapters {
             url: input.url,
           });
         }
-        const parent = findNode(tree, input.parentId ?? "1");
+        const parent = findNode(input.parentId ?? "1");
         const created: BookmarkNode = {
           id: String(nextId++),
           parentId: parent?.id ?? "1",
@@ -311,7 +303,7 @@ export function createMockPlatform(): PlatformAdapters {
         return structuredClone(created);
       },
       async update(id, changes) {
-        const node = findNode(tree, id);
+        const node = findNode(id);
         if (!node) throw new Error(`Bookmark ${id} not found`);
         if (changes.title !== undefined) node.title = changes.title;
         if (changes.url !== undefined) node.url = changes.url;
@@ -327,12 +319,12 @@ export function createMockPlatform(): PlatformAdapters {
           }
           failure.remaining -= 1;
         }
-        const node = findNode(tree, id);
+        const node = findNode(id);
         if (!node?.parentId) throw new Error(`Bookmark ${id} not found`);
-        const oldParent = findNode(tree, node.parentId);
-        const newParent = findNode(tree, destination.parentId ?? node.parentId);
+        const oldParent = findNode(node.parentId);
+        const newParent = findNode(destination.parentId ?? node.parentId);
         if (!newParent?.children) throw new Error("Invalid destination");
-        if (findNode([node], newParent.id)) throw new Error("Can't move a folder into itself");
+        if (indexTree([node]).has(newParent.id)) throw new Error("Can't move a folder into itself");
         if (oldParent?.children) {
           // Same semantics as chrome.bookmarks.move: `index` counts positions
           // in the destination list *before* the node is removed from it.
@@ -347,9 +339,9 @@ export function createMockPlatform(): PlatformAdapters {
         return structuredClone(node);
       },
       async removeTree(id) {
-        const node = findNode(tree, id);
+        const node = findNode(id);
         if (!node?.parentId) return;
-        const parent = findNode(tree, node.parentId);
+        const parent = findNode(node.parentId);
         if (parent?.children) {
           parent.children = parent.children.filter((c) => c.id !== id);
         }
@@ -397,7 +389,7 @@ export function createMockPlatform(): PlatformAdapters {
         window.__tesseraRemoteFaviconHosts ??= [];
         window.__tesseraRemoteFaviconHosts.push(host);
         const spec = MOCK_FAVICONS[host.replace(/^www\./, "")];
-        if (options?.minSize) return spec?.hires ? mockFaviconSvg(spec) : null;
+        if (options?.minSize) return spec?.hasOnlineHires ? mockFaviconSvg(spec) : null;
         return spec?.online ? mockFaviconSvg(spec) : null;
       },
     },
@@ -430,10 +422,15 @@ export function createMockPlatform(): PlatformAdapters {
       async openSettings(section) {
         // Same-origin popup window: it shares the mock localStorage and IndexedDB namespaces.
         const hash = section ? `#${section}` : "";
-        const left = Math.round(window.screenX + (window.outerWidth - SETTINGS_WINDOW.width) / 2);
-        const top = Math.max(
-          window.screenY,
-          Math.round(window.screenY + (window.outerHeight - SETTINGS_WINDOW.height) / 2),
+        const { left, top } = centerWithin(
+          {
+            left: window.screenX,
+            top: window.screenY,
+            width: window.outerWidth,
+            height: window.outerHeight,
+          },
+          SETTINGS_WINDOW.width,
+          SETTINGS_WINDOW.height,
         );
         const features = `popup,width=${SETTINGS_WINDOW.width},height=${SETTINGS_WINDOW.height},left=${left},top=${top}`;
         window.open(`settings.html?mock=1${hash}`, "tessera-settings-mock", features)?.focus();

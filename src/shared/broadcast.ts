@@ -20,7 +20,6 @@ function openChannel(): BroadcastChannel {
   return new BroadcastChannel(scopedName(CHANNEL));
 }
 
-/** Delivers `message` to every other open page of the extension (same origin). */
 export function broadcast(message: TesseraMessage): void {
   const channel = openChannel();
   channel.postMessage(message);

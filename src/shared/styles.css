@@ -82,8 +82,6 @@ body {
   color: var(--theme-text-color);
 }
 
-/* ---------- Background layer ---------- */
-
 .background {
   position: fixed;
   inset: 0;
@@ -104,8 +102,6 @@ body {
   background-position: center;
 }
 
-/* ---------- Shell ---------- */
-
 .app {
   position: relative;
   z-index: 1;
@@ -124,8 +120,6 @@ body {
   /* The last row fades out above the dock instead of being cut at its edge (it ends within the padding). */
   mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
 }
-
-/* ---------- Top bar ---------- */
 
 .topbar {
   display: flex;
@@ -168,7 +162,6 @@ body {
   line-height: 20px;
   white-space: nowrap;
   font-weight: 500;
-  /* Inactive tabs: >= 4.5:1 on every built-in theme (src/test/a11y-contrast.test.ts). */
   opacity: 0.9;
   cursor: pointer;
   transition: opacity 120ms ease;
@@ -179,7 +172,6 @@ body {
   opacity: 1;
 }
 
-/* Root tabs: the active one is bolder; a hidden bold copy reserves its width so tabs don't shift. */
 .topbar-root {
   display: inline-grid;
   flex-shrink: 0;
@@ -239,7 +231,6 @@ body {
   opacity: 0.55;
 }
 
-/* Pending Cut: a quiet chip that pastes the cut items into the folder being viewed. */
 .topbar-clipboard {
   display: inline-flex;
   flex-shrink: 0;
@@ -272,8 +263,6 @@ body {
   width: 16px;
   height: 16px;
 }
-
-/* ---------- Grid ---------- */
 
 .bookmark-grid {
   display: grid;
@@ -310,8 +299,7 @@ body {
   text-shadow: none;
 }
 
-/* ---------- Tiles (docs/DESIGN_TOKENS.md → Bookmark Tile Geometry) ---------- */
-
+/* docs/DESIGN_TOKENS.md → Bookmark Tile Geometry */
 .tile {
   position: relative;
   display: flex;
@@ -327,17 +315,12 @@ body {
   transition: background-color 120ms ease;
 }
 
-/* Hover: the theme's soft overlay. Not while dragging, and a selected tile keeps its own tint. */
 @media (hover: hover) {
   body:not(.is-dragging) .tile:not(.tile--selected):hover {
     background-color: var(--theme-overlay-color-hover);
   }
 }
 
-/*
- * Two-tone keyboard focus, drawn inside the tile (the dock row clips anything outside it):
- * the outer ring contrasts with the theme background, the inner ink with the ring.
- */
 .tile:focus-visible {
   outline: 2px solid var(--theme-focus-ring-color);
   outline-offset: -2px;
@@ -361,7 +344,6 @@ body {
   overflow: hidden;
 }
 
-/* Favicon on a white tile (`plain`) or covering the whole tile (`full`, app-icon style). */
 .tile-favicon--plain {
   width: 60%;
   height: 60%;
@@ -419,8 +401,6 @@ body {
   line-clamp: 1;
 }
 
-/* ---------- Folder tiles ---------- */
-
 .folder-plain {
   background: var(--theme-icon-folder-background-color);
   color: var(--theme-icon-folder-color);
@@ -452,7 +432,6 @@ body {
   align-content: center;
 }
 
-/* A lone child stands centered. */
 .folder-preview--1x1 {
   grid-template-columns: 52%;
   place-content: center;
@@ -510,7 +489,6 @@ body {
   text-transform: uppercase;
 }
 
-/* Nested folder in a preview: folder-colored disc with a white folder glyph. */
 .mini-folder-disc {
   display: flex;
   align-items: center;
@@ -526,8 +504,6 @@ body {
   width: 54%;
   height: 54%;
 }
-
-/* ---------- Dock ---------- */
 
 .dock {
   position: relative;
@@ -569,8 +545,6 @@ body {
   text-shadow: var(--theme-text-shadow);
   opacity: 0.8;
 }
-
-/* ---------- Selection, cut, drag-and-drop ---------- */
 
 .tile--selected {
   background-color: var(--theme-selection-color);
@@ -659,8 +633,6 @@ body.is-dragging .topbar-item {
   text-align: center;
 }
 
-/* ---------- Custom icons ---------- */
-
 .tile-icon--custom {
   background: var(--tile-placeholder);
 }
@@ -671,15 +643,11 @@ body.is-dragging .topbar-item {
   object-fit: cover;
 }
 
-/* ---------- Settings window ---------- */
-
 /* `settings.html` is a plain light surface, independent of the New Tab theme. */
 body.settings-body {
   background: var(--background);
   color: var(--foreground);
 }
-
-/* ---------- Toolbar popup ---------- */
 
 /* The popup is a plain light surface, independent of the New Tab theme. */
 body.popup-body {

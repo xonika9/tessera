@@ -11,13 +11,11 @@ import { withOpacity } from "#app/shared/color";
 import { gridMaxWidth, tileMetrics, visibleDockItems } from "#app/shared/layout";
 import { displayFolderTitle, isFolder } from "#app/shared/tree";
 
-/** Dock tiles are `icon + 38px` tall (`.tile--dock`). */
-const DOCK_TILE_EXTRA_HEIGHT = 38;
+export const DOCK_TILE_EXTRA_HEIGHT = 38;
 /** On a short viewport (a 720px laptop) the dock shrinks to this icon size to leave room for the grid. */
 const COMPACT_DOCK_ICON = 64;
 const SHORT_VIEWPORT = "(max-height: 799px)";
 
-/** The dock's single row of tiles: one Tab stop, arrow keys inside (like the grid). */
 function DockRow({
   items,
   iconSize,
@@ -34,7 +32,7 @@ function DockRow({
   const tile = tileMetrics(size);
   // A smaller dock icon keeps the grid's column pitch: grid tracks stay as wide as the grid's
   // tiles (icons centered in them), and a wrapping centered row widens its gap by the difference.
-  const slack = tile.icon - iconSize;
+  const columnPitchCompensation = tile.icon - iconSize;
   const roving = useRovingFocus(
     items.map((node) => node.id),
     { singleRow: true },
@@ -52,7 +50,7 @@ function DockRow({
       style={{
         gridTemplateColumns: `repeat(auto-fill, ${tile.width}px)`,
         gridAutoRows: `${rowHeight}px`,
-        columnGap: layout.columnGap + (centered ? slack : 0),
+        columnGap: layout.columnGap + (centered ? columnPitchCompensation : 0),
         height: rowHeight,
         maxWidth: gridMaxWidth(layout, tile.width),
         ["--column-gap" as string]: `${layout.columnGap}px`,
@@ -105,10 +103,9 @@ export function Dock() {
     };
   }, [visible]);
 
-  if (!dock.enabled || !folder || !isFolder(folder)) return null;
+  if (!visible) return null;
 
   const tile = tileMetrics(size);
-  // At most one grid row of icons: as many as the grid has columns.
   const items = visibleDockItems(folder.children, layout.maxColumns);
   const iconSize = compact ? Math.min(tile.icon, COMPACT_DOCK_ICON) : tile.icon;
   const rowHeight = iconSize + DOCK_TILE_EXTRA_HEIGHT;

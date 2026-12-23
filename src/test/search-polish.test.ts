@@ -3,7 +3,7 @@ import type { BookmarkNode } from "#app/platform/types";
 import { planFolderPreview } from "#app/shared/folder-preview";
 import { MAX_RECENTS, parseRecents, pushRecent } from "#app/shared/recents";
 import { highlightParts, resultPath, resultsForIds, searchBookmarks } from "#app/shared/search";
-import { folderTrail, indexTree, type NodeIndex, visibleRootFolders } from "#app/shared/tree";
+import { indexTree, type NodeIndex, visibleRootFolders } from "#app/shared/tree";
 import { displayUrl } from "#app/shared/url";
 
 describe("displayUrl", () => {
@@ -161,39 +161,8 @@ describe("recent bookmarks", () => {
   });
 });
 
-describe("searchBookmarks reference parity", () => {
-  const reference = (index: NodeIndex, rawQuery: string, limit = 50) => {
-    const query = rawQuery.trim().toLowerCase();
-    if (!query) return [];
-    const tokens = query.split(/\s+/);
-    const rank = (node: BookmarkNode) => {
-      const title = node.title.toLowerCase();
-      if (title.startsWith(query)) return 0;
-      if (title.split(/[\s\-_./]+/).some((word) => word.startsWith(query))) return 1;
-      if (title.includes(query)) return 2;
-      return 3;
-    };
-    const matches: { node: BookmarkNode; score: number }[] = [];
-    for (const node of index.values()) {
-      if (node.parentId === undefined || !index.get(node.parentId)?.parentId) continue;
-      const haystack = `${node.title}\n${node.url ?? ""}`.toLowerCase();
-      if (tokens.every((token) => haystack.includes(token))) {
-        matches.push({ node, score: rank(node) });
-      }
-    }
-    matches.sort(
-      (a, b) =>
-        a.score - b.score ||
-        a.node.title.length - b.node.title.length ||
-        a.node.title.localeCompare(b.node.title),
-    );
-    return matches.slice(0, limit).map(({ node }) => ({
-      id: node.id,
-      trail: folderTrail(index, node),
-    }));
-  };
-
-  const actual = (index: NodeIndex, query: string, limit?: number) =>
+describe("searchBookmarks limits and caching", () => {
+  const idsAndTrails = (index: NodeIndex, query: string, limit?: number) =>
     searchBookmarks(index, query, limit).map(({ node, trail }) => ({ id: node.id, trail }));
 
   const tree = (prefix: string, renamed = false): BookmarkNode[] => {
@@ -250,37 +219,37 @@ describe("searchBookmarks reference parity", () => {
     ];
   };
 
-  it("returns identical ids, order, and trails across duplicates, languages, and limits", () => {
+  it("keeps the head of the full ranking across duplicates, languages, and limits", () => {
     const index = indexTree(tree("a"));
     const queries = ["docs", "DOCS", "café", "über", "докум", "stanbul", "docs api", " "];
     const limits = [undefined, 0, 1, 2, 3, 5, 7, 20, 300, -2, 3.9, Infinity, NaN];
     for (const query of queries) {
       for (const limit of limits) {
-        const expected = reference(index, query, limit);
-        expect(actual(index, query, limit)).toEqual(expected);
-        expect(actual(index, query, limit).map((r) => r.id)).toEqual(expected.map((r) => r.id));
+        const expected = idsAndTrails(index, query, Infinity).slice(0, limit ?? 50);
+        expect(idsAndTrails(index, query, limit), `${query} / ${limit}`).toEqual(expected);
       }
     }
   });
 
   it("does not reuse cached strings after index replacement or in-place edits", () => {
-    const first = indexTree(tree("a"));
-    expect(actual(first, "docs", 5).length).toBeGreaterThan(0);
+    const ids = (index: NodeIndex, query: string) =>
+      searchBookmarks(index, query, 5).map(({ node }) => node.id);
+
+    expect(ids(indexTree(tree("a")), "docs")).toEqual(["a100", "a101", "a110", "a111", "a102"]);
 
     const replaced = indexTree(tree("b", true));
-    for (const query of ["docs", "alpha", "café"]) {
-      expect(actual(replaced, query, 5)).toEqual(reference(replaced, query, 5));
-    }
-    expect(actual(replaced, "docs")).toEqual(reference(replaced, "docs"));
-    expect(actual(replaced, "docs").map((r) => r.id)).not.toContain("b100");
+    expect(ids(replaced, "docs")).toEqual(["b110", "b111", "b102", "b103", "b108"]);
+    expect(ids(replaced, "alpha")).toEqual(["b100", "b101"]);
+    expect(ids(replaced, "café")).toEqual(["b11", "b105"]);
 
     const node = replaced.get("b100");
     if (!node) throw new Error("missing b100");
     node.title = "Alpha Beta Gamma";
     node.url = "https://changed.example/";
-    for (const query of ["gamma", "alpha", "changed"]) {
-      expect(actual(replaced, query, 5)).toEqual(reference(replaced, query, 5));
-    }
+    expect(ids(replaced, "gamma")).toEqual(["b100"]);
+    expect(ids(replaced, "alpha")).toEqual(["b101", "b100"]);
+    expect(ids(replaced, "changed")).toEqual(["b100"]);
+    expect(ids(replaced, "one.example")).toEqual([]);
   });
 });
 

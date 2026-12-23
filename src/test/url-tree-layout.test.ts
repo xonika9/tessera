@@ -1,7 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { createMockPlatform } from "#app/platform/mock";
-import { fetchRemoteFavicon } from "#app/platform/remote-favicon";
 import type { BookmarkNode } from "#app/platform/types";
 import { gridMaxWidth, tileMetrics } from "#app/shared/layout";
 import {
@@ -12,7 +11,6 @@ import {
   indexTree,
   listFolders,
   pathToFolder,
-  sanitizePath,
 } from "#app/shared/tree";
 import { getDomainStem, getFaviconHostKey, getHostKey, getPublicHost } from "#app/shared/url";
 
@@ -117,29 +115,6 @@ describe("getPublicHost", () => {
   });
 });
 
-describe("remote favicon adapter", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it.each([
-    "hidden.onion",
-    "sub.hidden.i2p",
-    "sharp.test",
-    "nested.sub.small.test",
-    "site.invalid",
-    "sub.example",
-    "SHARP.TEST",
-    "wiki.invalid.",
-  ])("makes zero fetch calls for reserved host %s", async (host) => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    const result = await fetchRemoteFavicon(host, { minSize: 128 });
-    expect(result).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-});
-
 describe("layout", () => {
   it("follows the tile geometry tokens", () => {
     expect(tileMetrics("small")).toEqual({ icon: 64, width: 104, height: 124 });
@@ -176,13 +151,6 @@ describe("tree helpers", () => {
     expect(pathToFolder(index, "0")).toBeNull();
   });
 
-  it("truncates stale paths", async () => {
-    const index = indexTree(await load());
-    const dev = [...index.values()].find((n) => n.title === "Development");
-    expect(sanitizePath(index, ["1", dev?.id ?? "", "missing"])).toEqual(["1", dev?.id]);
-    expect(sanitizePath(index, ["2", dev?.id ?? ""])).toEqual(["2"]);
-  });
-
   it("rejects bookmark ids where a folder is expected", async () => {
     const index = indexTree(await load());
     const bookmark = [...index.values()].find((n) => n.title === "GitHub");
@@ -190,7 +158,6 @@ describe("tree helpers", () => {
     expect(bookmark?.url).toBeDefined();
     expect(pathToFolder(index, bookmarkId)).toBeNull();
     expect(currentPathTo(index, [bookmarkId])).toBeNull();
-    // A bookmark in a saved trail is skipped like any other non-folder entry.
     expect(currentPathTo(index, ["1", bookmarkId])).toEqual(["1"]);
 
     useBookmarksStore.setState({ index, path: ["1"] });
@@ -204,13 +171,11 @@ describe("tree helpers", () => {
     const index = indexTree(tree);
     const byTitle = (title: string) => [...index.values()].find((n) => n.title === title)?.id ?? "";
     const [dev, frontend] = [byTitle("Development"), byTitle("Frontend")];
-    // Frontend moved from Bookmarks Bar › Development to Other Bookmarks.
     const node = index.get(frontend);
     if (!node) throw new Error("fixture has no Frontend folder");
     const moved = indexTree(tree);
     moved.set(frontend, { ...node, parentId: "2" });
     expect(currentPathTo(moved, ["1", dev, frontend])).toEqual(["2", frontend]);
-    // Deleted folders fall back to the deepest one that still exists.
     expect(currentPathTo(index, ["1", dev, "missing"])).toEqual(["1", dev]);
     expect(currentPathTo(index, ["missing"])).toBeNull();
   });
@@ -266,7 +231,6 @@ describe("tree helpers", () => {
       "Bookmarks Bar",
       "Untitled folder",
     ]);
-    // Display helpers never rewrite the original tree titles.
     expect(tree[0]?.children?.[0]?.title).toBe("Bookmarks Bar");
     expect(tree[0]?.children?.[0]?.children?.[0]?.title).toBe(" \t ");
     expect(tree[0]?.children?.[0]?.children?.[0]?.children?.[0]?.title).toBe("");

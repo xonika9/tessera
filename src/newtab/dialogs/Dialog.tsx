@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useRef } from "react";
 import { Button } from "#app/components/ui/button";
 import {
   DialogContent,
@@ -9,7 +9,8 @@ import {
 } from "#app/components/ui/dialog";
 import { Label } from "#app/components/ui/label";
 import { useT } from "#app/newtab/i18n";
-import { claimEscape } from "#app/newtab/state/ui-store";
+import { onDismiss } from "#app/newtab/state/ui-store";
+import { useExclusive } from "#app/newtab/use-exclusive";
 
 interface DialogProps {
   title: string;
@@ -18,8 +19,6 @@ interface DialogProps {
   /** Starts on Cancel even when the action is not destructive (e.g. opening many tabs). */
   initialFocus?: "cancel";
   cancelLabel?: string;
-  /** Without it there is no primary button (e.g. the icon dialog applies changes immediately). */
-  /** May be async: further submits are ignored until it settles (no double-create). */
   onSubmit?: () => void | Promise<void>;
   onClose: () => void;
   children: ReactNode;
@@ -41,20 +40,11 @@ export function Dialog({
   const t = useT();
   const formRef = useRef<HTMLFormElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const busyRef = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useExclusive();
 
-  const handleSubmit = async (event: FormEvent) => {
+  const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (!onSubmit || busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    try {
-      await onSubmit();
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
+    if (onSubmit) void run(onSubmit);
   };
 
   /**
@@ -76,14 +66,7 @@ export function Dialog({
   };
 
   return (
-    <DialogRoot
-      open
-      onOpenChange={(open, details) => {
-        if (open) return;
-        claimEscape(details);
-        onClose();
-      }}
-    >
+    <DialogRoot open onOpenChange={onDismiss(onClose)}>
       <DialogContent
         showCloseButton={false}
         initialFocus={resolveInitialFocus}
@@ -91,11 +74,7 @@ export function Dialog({
         className="sm:max-w-md"
         onContextMenu={(event) => event.preventDefault()}
       >
-        <form
-          ref={formRef}
-          className="flex flex-col gap-4"
-          onSubmit={(event) => void handleSubmit(event)}
-        >
+        <form ref={formRef} className="flex flex-col gap-4" onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle className="truncate">{title}</DialogTitle>
           </DialogHeader>

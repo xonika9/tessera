@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { deleteCustomIcon, setCustomIcon } from "#app/newtab/favicon/custom-icons";
 import {
   clearFaviconCache,
   fetchRemoteLimited,
@@ -8,7 +9,9 @@ import {
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { getPlatform } from "#app/platform/index";
 import { fetchRemoteFavicon } from "#app/platform/remote-favicon";
+import { onBroadcast, type TesseraMessage } from "#app/shared/broadcast";
 import { TesseraConfigSchema } from "#app/shared/config";
+import { type Deferred, deferred } from "#app/test/helpers";
 
 const ICON_URL =
   "data:image/svg+xml," +
@@ -16,23 +19,8 @@ const ICON_URL =
     '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#000"/></svg>',
   );
 
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve(value: T): void;
-  reject(error: unknown): void;
-}
-
-function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const yieldOneMicrotask = () => Promise.resolve();
 
 function setOnline(enabled: boolean): void {
   useConfigStore.setState({
@@ -88,7 +76,6 @@ describe("remote favicon requests", () => {
     await flush();
     expect(calls).toHaveLength(4);
 
-    // Even an adapter that ignores the abort signal cannot leak a late result through.
     for (const call of calls) call.result.resolve(ICON_URL);
     await expect(Promise.all(active)).resolves.toEqual([null, null, null, null]);
     await expect(Promise.all(queued)).resolves.toEqual([null, null]);
@@ -158,8 +145,7 @@ describe("remote favicon requests", () => {
     expect(started).toHaveLength(4);
 
     release("h1.test");
-    // Let h1's `finally` hand its slot to h5; a new caller arrives before h5 resumes.
-    await Promise.resolve();
+    await yieldOneMicrotask();
     const late = fetchRemoteLimited("h7.test");
     await flush();
     expect(started).toEqual(["h1.test", "h2.test", "h3.test", "h4.test", "h5.test"]);
@@ -205,5 +191,25 @@ describe("remote favicon adapter", () => {
       fetchRemoteFavicon("example.com", { signal: controller.signal }),
     ).resolves.toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("custom icon changes", () => {
+  it("announce the bookmark to other pages on every save and delete", async () => {
+    const messages: TesseraMessage[] = [];
+    const stop = onBroadcast((message) => messages.push(message));
+    try {
+      await setCustomIcon("42", new Blob(["icon"]), { prepared: true });
+      await vi.waitFor(() => expect(messages).toHaveLength(1));
+      await deleteCustomIcon("42");
+      await vi.waitFor(() => expect(messages).toHaveLength(2));
+      await flush();
+      expect(messages).toEqual([
+        { type: "custom-icon-changed", id: "42" },
+        { type: "custom-icon-changed", id: "42" },
+      ]);
+    } finally {
+      stop();
+    }
   });
 });

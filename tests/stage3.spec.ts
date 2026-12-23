@@ -8,11 +8,12 @@ import {
   type Worker,
 } from "@playwright/test";
 import {
-  launchExtension,
+  launchMockNewTab,
   MOCK_DB_NAME,
   REAL_DB_NAME,
   seedWallpaper,
   setMockConfig,
+  solidPng,
   tileByLabel,
   waitForTiles,
 } from "./helpers";
@@ -23,11 +24,7 @@ let extensionId: string;
 let serviceWorker: Worker;
 
 test.beforeEach(async () => {
-  const launched = await launchExtension();
-  ({ context, extensionId, serviceWorker } = launched);
-  page = await context.newPage();
-  await page.goto(`chrome-extension://${extensionId}/newtab.html?mock=1`);
-  await waitForTiles(page);
+  ({ context, page, extensionId, serviceWorker } = await launchMockNewTab());
 });
 
 test.afterEach(async () => {
@@ -35,7 +32,6 @@ test.afterEach(async () => {
   await context.close();
 });
 
-/** The separate settings window (a popup page sharing storage with the New Tab page). */
 let settingsPage: Page | null = null;
 const win = () => {
   if (!settingsPage) throw new Error("settings window is not open");
@@ -70,13 +66,11 @@ const gridStyle = () =>
 const rootVar = (name: string) =>
   page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
 
-/** Picks an option of a shadcn `Select` (the popup lives in a portal outside the section). */
 async function choose(trigger: Locator, option: string | RegExp) {
   await trigger.click();
   await trigger.page().getByRole("option", { name: option }).click();
 }
 
-/** Moves a shadcn `Slider` to `value` with the keyboard (Home, then ArrowRight steps). */
 async function slide(testId: string, value: number) {
   const thumb = win().getByTestId(testId).getByRole("slider");
   await thumb.focus();
@@ -88,8 +82,7 @@ async function slide(testId: string, value: number) {
 
 type KvSeed = { key: string; bytes?: number[]; type?: string; value?: unknown };
 
-/** Writes blobs or plain values into the extension's IndexedDB `kv` store. */
-async function seedKv(target: Page, entries: KvSeed[]) {
+async function seedKv(target: Page, entries: KvSeed[], dbName = MOCK_DB_NAME) {
   await target.evaluate(
     async ({ dbName, items }) => {
       await new Promise<void>((done, fail) => {
@@ -106,17 +99,19 @@ async function seedKv(target: Page, entries: KvSeed[]) {
                 : item.value;
             store.put(value, item.key);
           }
-          tx.oncomplete = () => done();
+          tx.oncomplete = () => {
+            request.result.close();
+            done();
+          };
           tx.onerror = () => fail(tx.error);
         };
       });
     },
-    { dbName: MOCK_DB_NAME, items: entries },
+    { dbName, items: entries },
   );
 }
 
-/** Reads the wanted keys from IndexedDB; blobs become `{ type, bytes }`. */
-async function kvSnapshot(target: Page, wanted: string[]) {
+async function kvSnapshot(target: Page, wanted: string[], dbName = MOCK_DB_NAME) {
   return target.evaluate(
     async ({ dbName, keys }) => {
       const entries = await new Promise<{ key: string; value: unknown }[]>((done, fail) => {
@@ -129,6 +124,7 @@ async function kvSnapshot(target: Page, wanted: string[]) {
           const allKeys = store.getAllKeys();
           const allValues = store.getAll();
           tx.oncomplete = () => {
+            request.result.close();
             const names = allKeys.result.map(String);
             done(names.map((key, i) => ({ key, value: allValues.result[i] })));
           };
@@ -145,7 +141,32 @@ async function kvSnapshot(target: Page, wanted: string[]) {
       }
       return out;
     },
-    { dbName: MOCK_DB_NAME, keys: wanted },
+    { dbName, keys: wanted },
+  );
+}
+
+async function kvBytes(target: Page, key: string, dbName = MOCK_DB_NAME) {
+  const entry = (await kvSnapshot(target, [key], dbName))[key] as { bytes?: number[] } | undefined;
+  return entry?.bytes ?? null;
+}
+
+async function clearKv(target: Page) {
+  await target.evaluate(
+    (dbName) =>
+      new Promise<void>((done, fail) => {
+        const request = indexedDB.open(dbName, 1);
+        request.onerror = () => fail(request.error);
+        request.onsuccess = () => {
+          const tx = request.result.transaction("kv", "readwrite");
+          tx.objectStore("kv").clear();
+          tx.oncomplete = () => {
+            request.result.close();
+            done();
+          };
+          tx.onerror = () => fail(tx.error);
+        };
+      }),
+    MOCK_DB_NAME,
   );
 }
 
@@ -160,31 +181,6 @@ const SVG = Buffer.from(
 const BLUE_SVG = Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#2196f3"/></svg>',
 );
-
-/** Reads the wallpaper Blob stored in IndexedDB as a byte array. */
-async function wallpaperBytes(target: Page): Promise<number[]> {
-  return target.evaluate(
-    (dbName) =>
-      new Promise<number[]>((resolve, reject) => {
-        const request = indexedDB.open(dbName, 1);
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => {
-          const store = request.result.transaction("kv", "readonly").objectStore("kv");
-          const get = store.get("wallpaper");
-          get.onerror = () => reject(get.error);
-          get.onsuccess = () => {
-            const value: unknown = get.result;
-            if (!(value instanceof Blob)) {
-              resolve([]);
-              return;
-            }
-            value.arrayBuffer().then((buffer) => resolve([...new Uint8Array(buffer)]), reject);
-          };
-        };
-      }),
-    MOCK_DB_NAME,
-  );
-}
 
 test("settings open in a separate window that switches sections and closes with Escape", async () => {
   await openSettings();
@@ -205,11 +201,9 @@ test("settings open in a separate window that switches sections and closes with 
       section,
     );
   }
-  // The New Tab page underneath stays fully usable.
   await tile("Notion").click({ modifiers: ["Shift"] });
   await expect(tile("Notion")).toHaveAttribute("data-selected", "true");
 
-  // Escape inside an open select closes only the select.
   await settings().locator('[data-section="dock"]').click();
   await win().getByTestId("dock-folder").click();
   await expect(win().getByRole("listbox")).toBeVisible();
@@ -265,7 +259,6 @@ test("A failed settings save rolls back and shows a localized error", async () =
   await expect.poll(async () => (await gridStyle()).columns).toBe(5);
   await expect.poll(savedColumns).toBe(5);
 
-  // Make every later config write reject inside the settings window.
   await win().evaluate(() => {
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = function (this: Storage, key: string, value: string) {
@@ -277,7 +270,6 @@ test("A failed settings save rolls back and shows a localized error", async () =
   await thumb.focus();
   await thumb.press("ArrowRight");
 
-  // The control rolls back, the error banner is localized, and nothing was persisted.
   await expect(win().getByTestId("settings-save-error")).toBeVisible();
   await expect(win().getByTestId("settings-save-error")).toHaveText(
     "Couldn't save settings. Your last change was undone.",
@@ -286,7 +278,6 @@ test("A failed settings save rolls back and shows a localized error", async () =
   await expect.poll(async () => (await gridStyle()).columns).toBe(5);
   await expect.poll(savedColumns).toBe(5);
 
-  // The saved value survives a New Tab reload as well.
   await page.reload();
   await waitForTiles(page);
   await expect.poll(async () => (await gridStyle()).columns).toBe(5);
@@ -313,28 +304,12 @@ test("Icons size, folder preview mode, and clear cache", async () => {
   );
   await expect(tile("Development").locator(".folder-plain")).toBeVisible();
   await expect(settings().getByRole("tab", { name: "Grid 3x3" })).toBeDisabled();
-  // A cache entry no page will recreate: it must be gone after "Clear cache". (Open New Tab
-  // pages are told to re-resolve their tiles, so real hosts are written again right away.)
-  const sentinel = (action: "put" | "get") =>
-    page.evaluate(
-      ({ mode, dbName }) =>
-        new Promise<unknown>((done) => {
-          const req = indexedDB.open(dbName, 1);
-          req.onsuccess = () => {
-            const store = req.result.transaction("kv", "readwrite").objectStore("kv");
-            const op =
-              mode === "put"
-                ? store.put({ v: 0 }, "favicon:sentinel.test")
-                : store.get("favicon:sentinel.test");
-            op.onsuccess = () => done(op.result ?? null);
-          };
-        }),
-      { mode: action, dbName: MOCK_DB_NAME },
-    );
-  await sentinel("put");
+  const orphanCacheEntry = "favicon:sentinel.test";
+  await seedKv(page, [{ key: orphanCacheEntry, value: { v: 0 } }]);
+  expect(await kvSnapshot(page, [orphanCacheEntry])).toEqual({ [orphanCacheEntry]: { v: 0 } });
   await settings().getByRole("button", { name: "Clear cache" }).click();
   await expect(settings().getByText("Cache cleared")).toBeVisible();
-  expect(await sentinel("get")).toBeNull();
+  expect(await kvSnapshot(page, [orphanCacheEntry])).toEqual({});
   await expect(tile("GitHub").locator(".tile-icon img")).toBeVisible();
 });
 
@@ -357,12 +332,10 @@ test("Dock settings: hide, change folder, alignment, custom background", async (
   expect(await firstX(dock)).toBeGreaterThan(gridX);
   await settings().getByRole("tab", { name: "Left" }).click();
   await expect(dock).toHaveAttribute("data-align", "left");
-  // Left-aligned dock icons sit under the grid's columns, not at the window edge.
   await expect.poll(() => firstX(dock)).toBe(gridX);
   const secondX = async (locator: Locator) =>
     Math.round((await locator.locator(".tile").nth(1).boundingBox())?.x ?? 0);
   expect(await secondX(dock)).toBe(await secondX(page.getByTestId("bookmark-grid")));
-  // The dock shows at most as many icons as the grid has columns, without scrolling.
   await settings().locator('[data-section="layout"]').click();
   await slide("slider-maxColumns", 3);
   await expect(dock.locator(".tile")).toHaveCount(3);
@@ -371,7 +344,6 @@ test("Dock settings: hide, change folder, alignment, custom background", async (
   await settings().getByRole("tab", { name: "Color" }).click();
   await expect(dock).toHaveCSS("background-color", "rgba(34, 44, 63, 0.25)");
   await settings().getByRole("switch", { name: "Double-click on dock opens folder" }).click();
-  // The hint title disappears once the New Tab page received the change.
   await expect(dock).not.toHaveAttribute("title");
   const box = await dock.boundingBox();
   await page.mouse.dblclick((box?.x ?? 0) + 8, (box?.y ?? 0) + 20);
@@ -421,7 +393,6 @@ test("Icon shape: tile shape, corner radius, and folder icon shape override the 
 
   await settings().getByTestId("tile-shape").getByRole("tab", { name: "Circle" }).click();
   await expect(icon).toHaveCSS("border-radius", "50%");
-  // Folder previews stay rounded squares under circle tiles so the grid is not clipped.
   await expect(tile("Development").locator(".tile-icon")).toHaveCSS("border-radius", "28%");
 
   await settings().getByTestId("tile-shape").getByRole("tab", { name: "Rounded" }).click();
@@ -437,7 +408,6 @@ test("Icon shape: tile shape, corner radius, and folder icon shape override the 
 
 test("Text color is Auto by default: dark on a light wallpaper, and can be forced light or dark", async () => {
   await openSettings("background");
-  // On the theme's own background Auto keeps the theme's white text.
   await expect(
     settings().getByTestId("text-color-mode").getByRole("tab", { name: "Auto" }),
   ).toHaveAttribute("aria-selected", "true");
@@ -447,7 +417,6 @@ test("Text color is Auto by default: dark on a light wallpaper, and can be force
     .getByTestId("wallpaper-input")
     .setInputFiles({ name: "light.svg", mimeType: "image/svg+xml", buffer: LIGHT_SVG });
   await expect(page.locator(".background-image")).toHaveCSS("background-image", /^url\("blob:/);
-  // A near-white wallpaper under Default Dark: Auto measures it and switches to dark text.
   await expect.poll(() => rootVar("--theme-text-color")).toBe("#202124");
   await expect(tile("GitHub").locator(".tile-label")).toHaveCSS("color", "rgb(32, 33, 36)");
   await expect(page.locator("html")).not.toHaveClass(/dark/);
@@ -456,10 +425,8 @@ test("Text color is Auto by default: dark on a light wallpaper, and can be force
     settings().getByTestId("text-color-mode").getByRole("tab", { name });
   await mode("Light").click();
   await expect.poll(() => rootVar("--theme-text-color")).toBe("#ffffff");
-  // Forced light text brings the dark surfaces with it.
   await expect(page.locator("html")).toHaveClass(/dark/);
 
-  // The choice persists: forced light text (unlike what Auto picks here) is back after a reload.
   await page.reload();
   await waitForTiles(page);
   await expect.poll(() => rootVar("--theme-text-color")).toBe("#ffffff");
@@ -481,7 +448,7 @@ test("A corrupted wallpaper upload keeps the current background and a same-name 
   await input().setInputFiles({ name: "green.svg", mimeType: "image/svg+xml", buffer: SVG });
   await expect(name).toHaveText("green.svg");
   await expect(background).toHaveCSS("background-image", /^url\("blob:/);
-  const oldBytes = await wallpaperBytes(page);
+  const oldBytes = await kvBytes(page, "wallpaper");
   expect(oldBytes).toEqual([...SVG]);
   const oldImage = await backgroundImage();
 
@@ -494,10 +461,9 @@ test("A corrupted wallpaper upload keeps the current background and a same-name 
     "This image could not be read. Choose another file.",
   );
   await expect(name).toHaveText("green.svg");
-  expect(await wallpaperBytes(page)).toEqual(oldBytes);
+  expect(await kvBytes(page, "wallpaper")).toEqual(oldBytes);
   expect(await backgroundImage()).toBe(oldImage);
 
-  // The failed file did not claim its name: retrying with a valid SVG of that name succeeds.
   await input().setInputFiles({
     name: "broken.png",
     mimeType: "image/svg+xml",
@@ -505,7 +471,7 @@ test("A corrupted wallpaper upload keeps the current background and a same-name 
   });
   await expect(settings().getByRole("alert")).toHaveCount(0);
   await expect(name).toHaveText("broken.png");
-  expect(await wallpaperBytes(page)).toEqual([...LIGHT_SVG]);
+  expect(await kvBytes(page, "wallpaper")).toEqual([...LIGHT_SVG]);
   await expect.poll(backgroundImage).not.toBe(oldImage);
   await expect(background).toHaveCSS("background-image", /^url\("blob:/);
 });
@@ -519,7 +485,7 @@ test("A wallpaper write failure keeps the current background and shows an error"
 
   await input.setInputFiles({ name: "green.svg", mimeType: "image/svg+xml", buffer: SVG });
   await expect(name).toHaveText("green.svg");
-  const oldBytes = await wallpaperBytes(page);
+  const oldBytes = await kvBytes(page, "wallpaper");
   const oldImage = await backgroundImage();
 
   await win().evaluate(() => {
@@ -537,7 +503,7 @@ test("A wallpaper write failure keeps the current background and shows an error"
     "Could not save the image. Please try again.",
   );
   await expect(name).toHaveText("green.svg");
-  expect(await wallpaperBytes(page)).toEqual(oldBytes);
+  expect(await kvBytes(page, "wallpaper")).toEqual(oldBytes);
   expect(await backgroundImage()).toBe(oldImage);
 
   await win().evaluate(() => {
@@ -548,7 +514,7 @@ test("A wallpaper write failure keeps the current background and shows an error"
   await input.setInputFiles({ name: "blue.svg", mimeType: "image/svg+xml", buffer: BLUE_SVG });
   await expect(settings().getByRole("alert")).toHaveCount(0);
   await expect(name).toHaveText("blue.svg");
-  expect(await wallpaperBytes(page)).toEqual([...BLUE_SVG]);
+  expect(await kvBytes(page, "wallpaper")).toEqual([...BLUE_SVG]);
 });
 
 test("A wallpaper read failure leaves the page usable with no unhandled rejections", async () => {
@@ -588,10 +554,10 @@ test("A wallpaper read failure leaves the page usable with no unhandled rejectio
 
   await input.setInputFiles({ name: "blue.svg", mimeType: "image/svg+xml", buffer: BLUE_SVG });
   await expect(name).toHaveText("blue.svg");
-  // The background and the backdrop-tone measurement both re-read the wallpaper.
+  const WALLPAPER_READERS = ["background", "backdrop tone"];
   const failedReads = () =>
     page.evaluate(() => (window as Window & { __failedReads?: number }).__failedReads ?? 0);
-  await expect.poll(failedReads).toBeGreaterThanOrEqual(2);
+  await expect.poll(failedReads).toBeGreaterThanOrEqual(WALLPAPER_READERS.length);
   await expect(background).toHaveCSS("background-image", "none");
   await page.waitForTimeout(100);
   const unhandledRejections = () =>
@@ -601,7 +567,6 @@ test("A wallpaper read failure leaves the page usable with no unhandled rejectio
   expect(await unhandledRejections()).toEqual([]);
   expect(pageErrors).toEqual([]);
 
-  // The page still works, and recovery succeeds once reads are available again.
   await tile("Notion").click({ modifiers: ["Shift"] });
   await expect(tile("Notion")).toHaveAttribute("data-selected", "true");
   await page.evaluate(() => {
@@ -668,7 +633,6 @@ test("New Tab title follows the interface language while Settings keeps its own"
 });
 
 test("Backup downloads config, wallpaper, and icons; Restore brings them back", async () => {
-  // Custom icon + wallpaper + layout change to capture.
   await tile("GitHub").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Icon…" }).click();
   await page
@@ -697,23 +661,11 @@ test("Backup downloads config, wallpaper, and icons; Restore brings them back", 
   expect(payload.backgroundDataUrl).toMatch(/^data:image\/svg\+xml;base64,/);
   expect(Object.keys(payload.customIcons)).toEqual(["1-1"]);
 
-  // Diverge, then restore.
   await settings().locator('[data-section="layout"]').click();
   await slide("slider-maxColumns", 8);
   await settings().locator('[data-section="theme"]').click();
   await settings().getByRole("button", { name: "Reset background" }).click();
-  await page.evaluate(
-    (dbName) =>
-      new Promise<void>((done) => {
-        const req = indexedDB.open(dbName, 1);
-        req.onsuccess = () => {
-          const tx = req.result.transaction("kv", "readwrite");
-          tx.objectStore("kv").clear();
-          tx.oncomplete = () => done();
-        };
-      }),
-    MOCK_DB_NAME,
-  );
+  await clearKv(page);
 
   await settings().locator('[data-section="backup"]').click();
   await settings().getByTestId("restore-input").setInputFiles(backupPath);
@@ -723,90 +675,18 @@ test("Backup downloads config, wallpaper, and icons; Restore brings them back", 
   await expect(tile("GitHub").locator(".tile-icon--custom")).toBeVisible();
 });
 
-/** Generates a real 4×4 PNG in the page and returns its bytes. */
-async function realPng(page: Page): Promise<Buffer> {
-  const base64 = await page.evaluate(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 4;
-    canvas.height = 4;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("no 2d context");
-    ctx.fillStyle = "#ff0000";
-    ctx.fillRect(0, 0, 4, 4);
-    return canvas.toDataURL("image/png").split(",")[1] as string;
-  });
-  return Buffer.from(base64, "base64");
-}
-
-async function seedAssets(page: Page, assets: Record<string, { type: string; base64: string }>) {
-  await page.evaluate(
-    async ({ dbName, items }) =>
-      new Promise<void>((done, fail) => {
-        const req = indexedDB.open(dbName, 1);
-        req.onupgradeneeded = () => req.result.createObjectStore("kv");
-        req.onerror = () => fail(req.error);
-        req.onsuccess = () => {
-          const tx = req.result.transaction("kv", "readwrite");
-          for (const [key, { type, base64 }] of Object.entries(items)) {
-            const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-            tx.objectStore("kv").put(new Blob([bytes], { type }), key);
-          }
-          tx.oncomplete = () => done();
-          tx.onerror = () => fail(tx.error);
-        };
-      }),
-    { dbName: MOCK_DB_NAME, items: assets },
-  );
-}
-
-async function readAssets(page: Page, keys: string[]) {
-  return page.evaluate(
-    async ({ dbName, wanted }) => {
-      const db = await new Promise<IDBDatabase>((done, fail) => {
-        const req = indexedDB.open(dbName, 1);
-        req.onupgradeneeded = () => req.result.createObjectStore("kv");
-        req.onerror = () => fail(req.error);
-        req.onsuccess = () => done(req.result);
-      });
-      const tx = db.transaction("kv", "readonly");
-      const store = tx.objectStore("kv");
-      const values = await Promise.all(
-        wanted.map(
-          (key) =>
-            new Promise<unknown>((done, fail) => {
-              const get = store.get(key);
-              get.onsuccess = () => done(get.result);
-              get.onerror = () => fail(get.error);
-            }),
-        ),
-      );
-      const result: Record<string, { type: string; base64: string } | null> = {};
-      for (const [i, value] of values.entries()) {
-        const key = wanted[i] as string;
-        if (!(value instanceof Blob)) {
-          result[key] = null;
-          continue;
-        }
-        const bytes = new Uint8Array(await value.arrayBuffer());
-        let binary = "";
-        for (const b of bytes) binary += String.fromCharCode(b);
-        result[key] = { type: value.type, base64: btoa(binary) };
-      }
-      return result;
-    },
-    { dbName: MOCK_DB_NAME, wanted: keys },
-  );
-}
-
 test("Restore rejects truncated PNG wallpaper and icon without touching current assets", async () => {
-  const png = await realPng(page);
+  const png = solidPng(4, [255, 0, 0]);
   const pngBase64 = png.toString("base64");
   const truncated = png.subarray(0, 24).toString("base64");
   const existing = {
-    wallpaper: { type: "image/png", base64: pngBase64 },
-    "icon:1-1": { type: "image/svg+xml", base64: SVG.toString("base64") },
+    wallpaper: { type: "image/png", bytes: [...png] },
+    "icon:1-1": { type: "image/svg+xml", bytes: [...SVG] },
   };
-  await seedAssets(page, existing);
+  await seedKv(
+    page,
+    Object.entries(existing).map(([key, blob]) => ({ key, ...blob })),
+  );
   await page.reload();
   await waitForTiles(page);
   await openSettings("backup");
@@ -832,7 +712,7 @@ test("Restore rejects truncated PNG wallpaper and icon without touching current 
     "This file is not a Tessera backup (wallpaper: image data could not be decoded).",
   );
   expect((await gridStyle()).columns).toBe(8);
-  expect(await readAssets(page, Object.keys(existing))).toEqual(existing);
+  expect(await kvSnapshot(page, Object.keys(existing))).toEqual(existing);
 
   const truncatedIcon = Buffer.from(
     JSON.stringify({
@@ -853,12 +733,11 @@ test("Restore rejects truncated PNG wallpaper and icon without touching current 
     "This file is not a Tessera backup (customIcons.1-1: image data could not be decoded).",
   );
   expect((await gridStyle()).columns).toBe(8);
-  expect(await readAssets(page, Object.keys(existing))).toEqual(existing);
+  expect(await kvSnapshot(page, Object.keys(existing))).toEqual(existing);
 });
 
 test("Backup round-trips PNG icons and SVGs with MIME parameters", async () => {
-  const png = await realPng(page);
-  const pngBase64 = png.toString("base64");
+  const png = solidPng(4, [255, 0, 0]);
   await tile("GitHub").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Icon…" }).click();
   await page
@@ -866,6 +745,8 @@ test("Backup round-trips PNG icons and SVGs with MIME parameters", async () => {
     .setInputFiles({ name: "icon.png", mimeType: "image/png", buffer: png });
   await expect(page.getByTestId("icon-dialog").getByText("Using a custom image.")).toBeVisible();
   await page.keyboard.press("Escape");
+  const storedIcon = await kvBytes(page, "icon:1-1");
+  if (!storedIcon) throw new Error("custom icon was not stored");
 
   await openSettings("background");
   await settings().getByTestId("wallpaper-input").setInputFiles({
@@ -885,31 +766,20 @@ test("Backup round-trips PNG icons and SVGs with MIME parameters", async () => {
   expect(payload.backgroundDataUrl).toMatch(/^data:image\/svg\+xml;base64,/);
   expect(payload.backgroundDataUrl).not.toContain("charset");
   expect(payload.customIcons["1-1"]).toMatch(/^data:image\/png;base64,/);
-  expect(payload.customIcons["1-1"].split(",")[1]).toBe(pngBase64);
+  expect(payload.customIcons["1-1"].split(",")[1]).toBe(Buffer.from(storedIcon).toString("base64"));
 
   await settings().locator('[data-section="theme"]').click();
   await settings().getByRole("button", { name: "Reset background" }).click();
-  await page.evaluate(
-    (dbName) =>
-      new Promise<void>((done) => {
-        const req = indexedDB.open(dbName, 1);
-        req.onsuccess = () => {
-          const tx = req.result.transaction("kv", "readwrite");
-          tx.objectStore("kv").clear();
-          tx.oncomplete = () => done();
-        };
-      }),
-    MOCK_DB_NAME,
-  );
+  await clearKv(page);
 
   await settings().locator('[data-section="backup"]').click();
   await settings().getByTestId("restore-input").setInputFiles(backupPath);
   await expect(settings().getByTestId("backup-status")).toHaveText("Backup restored");
   await expect(page.locator(".background-image")).toHaveCSS("background-image", /^url\("blob:/);
   await expect(tile("GitHub").locator(".tile-icon--custom")).toBeVisible();
-  expect(await readAssets(page, ["wallpaper", "icon:1-1"])).toEqual({
-    wallpaper: { type: "image/svg+xml", base64: SVG.toString("base64") },
-    "icon:1-1": { type: "image/png", base64: pngBase64 },
+  expect(await kvSnapshot(page, ["wallpaper", "icon:1-1"])).toEqual({
+    wallpaper: { type: "image/svg+xml", bytes: [...SVG] },
+    "icon:1-1": { type: "image/png", bytes: storedIcon },
   });
 });
 
@@ -939,7 +809,6 @@ test("Backup and Restore share a busy lock and ignore overlapping actions", asyn
     };
   });
 
-  // Rapid double-click synchronously enters the busy guard before the first export finishes.
   await backupButton.evaluate((el) => {
     (el as HTMLButtonElement).click();
     (el as HTMLButtonElement).click();
@@ -954,7 +823,6 @@ test("Backup and Restore share a busy lock and ignore overlapping actions", asyn
   await expect(backupButton).toBeDisabled();
   await expect(restoreButton).toBeDisabled();
 
-  // Extra clicks and a restore file while busy must be ignored.
   await backupButton.dispatchEvent("click");
   await restoreButton.dispatchEvent("click");
   await settings()
@@ -979,6 +847,8 @@ test("Backup and Restore share a busy lock and ignore overlapping actions", asyn
   });
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/^tessera-backup-\d{4}-\d{2}-\d{2}\.json$/);
+  // Closing the browser while a download is still being written can hang `context.close()`.
+  await download.path();
   await expect(settings().getByTestId("backup-status")).toHaveText("Backup downloaded");
   expect(
     await win().evaluate(
@@ -1093,7 +963,6 @@ const newKvSnapshot = {
   "favicon:sentinel.test": FAVICON_SENTINEL,
 };
 
-/** Sets maxColumns to 6, seeds old assets, and opens Settings → Backup. */
 async function prepareRestoreTest() {
   await openSettings("layout");
   await slide("slider-maxColumns", 6);
@@ -1153,7 +1022,6 @@ test("Restore keeps old images when config save fails, reports rollback failure,
   await prepareRestoreTest();
   const status = settings().getByTestId("backup-status");
 
-  // Config save rejects, image rollback succeeds.
   await win().evaluate(() => {
     const originalSetItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
@@ -1183,7 +1051,6 @@ test("Restore keeps old images when config save fails, reports rollback failure,
     "6",
   );
 
-  // Config save rejects and the snapshot rollback write fails too.
   await settings().locator('[data-section="backup"]').click();
   await win().evaluate(() => {
     const flags = window as typeof window & { __failNextIdbPut?: boolean };
@@ -1208,7 +1075,6 @@ test("Restore keeps old images when config save fails, reports rollback failure,
   expect(await kvSnapshot(page, KV_TEST_KEYS)).toEqual(newKvSnapshot);
   expect((await gridStyle()).columns).toBe(6);
 
-  // After clearing the injected failures, a valid restore updates both pages.
   await win().reload();
   await expect(settings()).toBeVisible();
   await settings().locator('[data-section="backup"]').click();
@@ -1250,7 +1116,6 @@ test("toolbar popup bookmarks the active tab into the chosen folder and opens se
   const popup = await popupPromise;
   await popup.waitForURL(/popup\.html/);
   await expect(popup.getByRole("button", { name: "Bookmark current tab" })).toBeVisible();
-  // A setting changed elsewhere while the popup is open must survive its save.
   await serviceWorker.evaluate(() =>
     chrome.storage.local.set({ config: { layout: { maxColumns: 5 } } }),
   );
@@ -1282,8 +1147,6 @@ test("toolbar popup bookmarks the active tab into the chosen folder and opens se
   expect(saved.popupFolder).toBe("2");
   expect(saved.maxColumns).toBe(5);
 
-  // Settings open in their own window (the real chrome.windows path), only once even when
-  // two requests are fired in the same task before the first lookup can finish.
   const opened = context.waitForEvent("page");
   await popup.getByRole("button", { name: "Settings" }).evaluate((button) => {
     (button as HTMLButtonElement).click();
@@ -1298,7 +1161,6 @@ test("toolbar popup bookmarks the active tab into the chosen folder and opens se
       return contexts.filter((c) => c.documentUrl?.includes("/settings.html")).length;
     });
   expect(await settingsWindows()).toBe(1);
-  // Asking again focuses the open window and switches its section instead of opening another.
   await serviceWorker.evaluate(() =>
     chrome.windows.create({ url: chrome.runtime.getURL("newtab.html"), type: "normal" }),
   );
@@ -1311,60 +1173,6 @@ test("toolbar popup bookmarks the active tab into the chosen folder and opens se
   await expect(settingsWindow.getByTestId("settings-layout")).toBeVisible();
   expect(await settingsWindows()).toBe(1);
 });
-
-async function putKvBlob(page: Page, dbName: string, key: string, bytes: number[]) {
-  await page.evaluate(
-    ({ dbName, key, bytes }) =>
-      new Promise<void>((done, fail) => {
-        const req = indexedDB.open(dbName, 1);
-        req.onupgradeneeded = () => req.result.createObjectStore("kv");
-        req.onerror = () => fail(req.error);
-        req.onsuccess = () => {
-          const db = req.result;
-          const tx = db.transaction("kv", "readwrite");
-          tx.objectStore("kv").put(
-            new Blob([new Uint8Array(bytes)], { type: "image/svg+xml" }),
-            key,
-          );
-          tx.oncomplete = () => {
-            db.close();
-            done();
-          };
-          tx.onerror = () => fail(tx.error);
-        };
-      }),
-    { dbName, key, bytes },
-  );
-}
-
-async function readKvBytes(page: Page, dbName: string, key: string): Promise<number[] | null> {
-  return page.evaluate(
-    ({ dbName, key }) =>
-      new Promise<number[] | null>((done, fail) => {
-        const req = indexedDB.open(dbName, 1);
-        req.onupgradeneeded = () => req.result.createObjectStore("kv");
-        req.onerror = () => fail(req.error);
-        req.onsuccess = () => {
-          const db = req.result;
-          const get = db.transaction("kv", "readonly").objectStore("kv").get(key);
-          get.onerror = () => fail(get.error);
-          get.onsuccess = () => {
-            const value: unknown = get.result;
-            db.close();
-            if (!(value instanceof Blob)) {
-              done(null);
-              return;
-            }
-            void value.arrayBuffer().then(
-              (buffer) => done([...new Uint8Array(buffer)]),
-              (error) => fail(error),
-            );
-          };
-        };
-      }),
-    { dbName, key },
-  );
-}
 
 async function recordBroadcasts(page: Page, channels: string[]) {
   await page.evaluate((names) => {
@@ -1398,9 +1206,8 @@ test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from rea
   const MOCK_ICON = [...SVG];
   const REAL_ICON = [...BLUE_SVG];
 
-  // Distinct mock images: generated wallpaper and a custom icon in the mock namespace.
   await seedWallpaper(page);
-  await putKvBlob(page, MOCK_DB_NAME, "icon:1-1", MOCK_ICON);
+  await seedKv(page, [{ key: "icon:1-1", bytes: MOCK_ICON }], MOCK_DB_NAME);
   await setMockConfig(page, {
     theme: { backgroundSource: "file", backgroundFileName: "mock-wallpaper.png" },
   });
@@ -1412,10 +1219,9 @@ test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from rea
       /^url\("blob:/,
     );
   }
-  const mockWallpaperBefore = await readKvBytes(page, MOCK_DB_NAME, "wallpaper");
+  const mockWallpaperBefore = await kvBytes(page, "wallpaper", MOCK_DB_NAME);
   expect(mockWallpaperBefore).not.toBeNull();
 
-  // Distinct real image uploaded through the real settings page, plus a same-key real icon.
   const realPage = await context.newPage();
   await realPage.goto(`${origin}/newtab.html`);
   await realPage.waitForSelector('[data-testid="main"]');
@@ -1436,20 +1242,18 @@ test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from rea
     buffer: realSvg,
   });
   await expect(realPage.locator(".background-image")).toHaveCSS("background-image", /^url\("blob:/);
-  const realWallpaper = await readKvBytes(realPage, REAL_DB_NAME, "wallpaper");
+  const realWallpaper = await kvBytes(realPage, "wallpaper", REAL_DB_NAME);
   expect(realWallpaper).toEqual([...realSvg]);
   expect(realWallpaper).not.toEqual(mockWallpaperBefore);
-  await putKvBlob(realPage, REAL_DB_NAME, "icon:1-1", REAL_ICON);
-  expect(await readKvBytes(realPage, REAL_DB_NAME, "icon:1-1")).toEqual(REAL_ICON);
-  expect(await readKvBytes(page, MOCK_DB_NAME, "icon:1-1")).toEqual(MOCK_ICON);
+  await seedKv(realPage, [{ key: "icon:1-1", bytes: REAL_ICON }], REAL_DB_NAME);
+  expect(await kvBytes(realPage, "icon:1-1", REAL_DB_NAME)).toEqual(REAL_ICON);
+  expect(await kvBytes(page, "icon:1-1", MOCK_DB_NAME)).toEqual(MOCK_ICON);
 
-  // Real-mode broadcast stays on the real channel; mock pages listen to the mock channel.
   await expect.poll(() => broadcastTypes(realPage)).toEqual(["wallpaper-changed"]);
   expect(await broadcastTypes(page)).toEqual([]);
   expect(await broadcastTypes(mockPage2)).toEqual([]);
-  expect(await readKvBytes(page, MOCK_DB_NAME, "wallpaper")).toEqual(mockWallpaperBefore);
+  expect(await kvBytes(page, "wallpaper", MOCK_DB_NAME)).toEqual(mockWallpaperBefore);
 
-  // Backdrop tone caches stay separate in localStorage.
   await expect
     .poll(() => realPage.evaluate(() => localStorage.getItem("tessera:backdrop-tone")))
     .not.toBeNull();
@@ -1461,7 +1265,6 @@ test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from rea
   );
   await realSettings.close();
 
-  // Restoring an empty backup in mock mode must only clear mock assets.
   const mockSettings = await context.newPage();
   await mockSettings.goto(`${origin}/settings.html?mock=1`);
   await mockSettings.waitForSelector('[data-testid="settings-layout"]');
@@ -1475,12 +1278,11 @@ test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from rea
   });
   await expect(mockSettings.getByTestId("backup-status")).toHaveText("Backup restored");
 
-  expect(await readKvBytes(page, MOCK_DB_NAME, "wallpaper")).toBeNull();
-  expect(await readKvBytes(page, MOCK_DB_NAME, "icon:1-1")).toBeNull();
-  expect(await readKvBytes(realPage, REAL_DB_NAME, "wallpaper")).toEqual(realWallpaper);
-  expect(await readKvBytes(realPage, REAL_DB_NAME, "icon:1-1")).toEqual(REAL_ICON);
+  expect(await kvBytes(page, "wallpaper", MOCK_DB_NAME)).toBeNull();
+  expect(await kvBytes(page, "icon:1-1", MOCK_DB_NAME)).toBeNull();
+  expect(await kvBytes(realPage, "wallpaper", REAL_DB_NAME)).toEqual(realWallpaper);
+  expect(await kvBytes(realPage, "icon:1-1", REAL_DB_NAME)).toEqual(REAL_ICON);
 
-  // Mock broadcasts reach both mock pages and never the real page.
   for (const mockPage of [page, mockPage2]) {
     await expect
       .poll(async () => (await broadcastTypes(mockPage)).sort())
@@ -1489,7 +1291,6 @@ test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from rea
   }
   expect(await broadcastTypes(realPage)).toEqual(["wallpaper-changed"]);
 
-  // A new mock wallpaper updates both mock pages live and leaves real data alone.
   await mockSettings.locator('[data-section="background"]').click();
   const mockSvg = Buffer.from(
     '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#33cc55"/></svg>',
@@ -1512,18 +1313,17 @@ test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from rea
       .toBeGreaterThanOrEqual(3);
   }
   expect(await broadcastTypes(realPage)).toEqual(["wallpaper-changed"]);
-  expect(await readKvBytes(page, MOCK_DB_NAME, "wallpaper")).toEqual([...mockSvg]);
-  expect(await readKvBytes(realPage, REAL_DB_NAME, "wallpaper")).toEqual(realWallpaper);
-  expect(await readKvBytes(realPage, REAL_DB_NAME, "icon:1-1")).toEqual(REAL_ICON);
+  expect(await kvBytes(page, "wallpaper", MOCK_DB_NAME)).toEqual([...mockSvg]);
+  expect(await kvBytes(realPage, "wallpaper", REAL_DB_NAME)).toEqual(realWallpaper);
+  expect(await kvBytes(realPage, "icon:1-1", REAL_DB_NAME)).toEqual(REAL_ICON);
   expect(await realPage.evaluate(() => localStorage.getItem("tessera:backdrop-tone"))).toBe(
     realBackdropTone,
   );
 
-  // After reloads, real assets are still untouched and both mock pages keep the mock wallpaper.
   await realPage.reload();
   await realPage.waitForSelector('[data-testid="main"]');
-  expect(await readKvBytes(realPage, REAL_DB_NAME, "wallpaper")).toEqual(realWallpaper);
-  expect(await readKvBytes(realPage, REAL_DB_NAME, "icon:1-1")).toEqual(REAL_ICON);
+  expect(await kvBytes(realPage, "wallpaper", REAL_DB_NAME)).toEqual(realWallpaper);
+  expect(await kvBytes(realPage, "icon:1-1", REAL_DB_NAME)).toEqual(REAL_ICON);
   for (const mockPage of [page, mockPage2]) {
     await mockPage.reload();
     await waitForTiles(mockPage);
@@ -1532,8 +1332,8 @@ test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from rea
       /^url\("blob:/,
     );
   }
-  expect(await readKvBytes(page, MOCK_DB_NAME, "wallpaper")).toEqual([...mockSvg]);
-  expect(await readKvBytes(realPage, REAL_DB_NAME, "wallpaper")).toEqual(realWallpaper);
+  expect(await kvBytes(page, "wallpaper", MOCK_DB_NAME)).toEqual([...mockSvg]);
+  expect(await kvBytes(realPage, "wallpaper", REAL_DB_NAME)).toEqual(realWallpaper);
   await mockSettings.close();
 });
 

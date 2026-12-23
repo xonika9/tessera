@@ -14,9 +14,10 @@ import {
   type Glyph,
   renderGlyphIcon,
 } from "#app/newtab/favicon/glyph-icon";
+import { restoreFocus } from "#app/newtab/focus";
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
-import { type DialogState, hasOverlay, useUiStore } from "#app/newtab/state/ui-store";
+import { type DialogState, useUiStore } from "#app/newtab/state/ui-store";
 import { getDomainStem } from "#app/shared/url";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -39,14 +40,13 @@ export function IconDialog({
   const [glyph, setGlyph] = useState<Glyph | null>(null);
   const [emoji, setEmoji] = useState("");
   /** Icon writes run one after another, so the last pick (or Reset) is what stays. */
-  const writes = useRef<Promise<void>>(Promise.resolve());
-  const opener = useRef<Element | null>(
-    typeof document === "undefined" ? null : document.activeElement,
-  );
+  const lastIconWrite = useRef<Promise<void>>(Promise.resolve());
+  const designSeq = useRef(0);
+  const opener = useRef(document.activeElement);
   const t = useT();
-  const enqueue = (write: () => Promise<void>) => {
-    const next = writes.current.catch(() => undefined).then(write);
-    writes.current = next;
+  const enqueueIconWrite = (write: () => Promise<void>) => {
+    const next = lastIconWrite.current.catch(() => undefined).then(write);
+    lastIconWrite.current = next;
     return next;
   };
   const missing = !node?.url;
@@ -55,16 +55,7 @@ export function IconDialog({
   useEffect(() => {
     if (!missing) return;
     closeDialogIf(dialog);
-    queueMicrotask(() => {
-      const active = document.activeElement;
-      if (hasOverlay() || (active && active !== document.body)) return;
-      const previous = opener.current;
-      const target =
-        previous instanceof HTMLElement && previous.isConnected && previous !== document.body
-          ? previous
-          : document.querySelector<HTMLElement>('[data-testid="search-button"], [data-node-id]');
-      target?.focus();
-    });
+    restoreFocus(opener.current, '[data-testid="search-button"], [data-node-id]');
   }, [missing, dialog, closeDialogIf]);
 
   if (!node?.url) return null;
@@ -75,15 +66,17 @@ export function IconDialog({
     value: (node.title || getDomainStem(url)).trim().charAt(0).toUpperCase() || "•",
   };
 
-  /** Any color or symbol pick immediately replaces the tile with a generated image. */
   const design = async (nextColor: string, nextGlyph: Glyph) => {
+    const seq = ++designSeq.current;
     setColor(nextColor);
     setGlyph(nextGlyph);
     try {
       setError(null);
-      await enqueue(async () =>
-        setCustomIcon(id, await renderGlyphIcon(nextColor, nextGlyph), { prepared: true }),
-      );
+      await enqueueIconWrite(async () => {
+        // Dragging in the color picker queues many designs: only the newest is worth rendering.
+        if (seq !== designSeq.current) return;
+        await setCustomIcon(id, await renderGlyphIcon(nextColor, nextGlyph), { prepared: true });
+      });
     } catch {
       setError(t("icon.unreadable"));
     }
@@ -98,7 +91,7 @@ export function IconDialog({
     }
     try {
       setError(null);
-      await enqueue(() => setCustomIcon(id, file));
+      await enqueueIconWrite(() => setCustomIcon(id, file));
     } catch {
       setError(t("icon.unreadable"));
     }
@@ -130,7 +123,7 @@ export function IconDialog({
               setColor(null);
               setGlyph(null);
               setError(null);
-              void enqueue(async () => {
+              void enqueueIconWrite(async () => {
                 await deleteCustomIcon(id);
                 await refreshFaviconVisual(url);
               });

@@ -1,15 +1,12 @@
-/**
- * Lightweight RU/EN dictionary. `ru` is typed against the English keys, so a
- * missing translation is a type error; the unit test also checks parity.
- */
 export type Locale = "en" | "ru";
 export type LanguagePreference = "auto" | Locale;
 type Params = Record<string, string | number>;
 type Message = string | ((p: Params) => string);
 
 const enPlural = (n: number, one: string, other: string) => (n === 1 ? one : other);
-const ruRules = new Intl.PluralRules("ru");
+let ruRules: Intl.PluralRules | undefined;
 const ruPlural = (n: number, one: string, few: string, many: string) => {
+  ruRules ??= new Intl.PluralRules("ru");
   const form = ruRules.select(n);
   return form === "one" ? one : form === "few" ? few : many;
 };

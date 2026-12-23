@@ -23,6 +23,8 @@ const RELEASE_RELEVANT_FILES = new Set([
   "scripts/prepare-release.ts",
 ]);
 
+const RELEASE_HEADING = /^(\S+) - \d{4}-\d{2}-\d{2}$/;
+
 export class ReleaseError extends Error {}
 
 function level2Sections(changelog: string): { heading: string; body: string }[] {
@@ -76,7 +78,7 @@ export function topReleaseVersion(changelog: string): string | null {
   }
   const top = sections[1];
   if (!top) return null;
-  const match = /^(\S+) - (\d{4}-\d{2}-\d{2})$/.exec(top.heading);
+  const match = RELEASE_HEADING.exec(top.heading);
   if (!match) {
     throw new ReleaseError(
       `Release heading '## ${top.heading}' must be '## YY.M.D.N - YYYY-MM-DD'`,
@@ -84,7 +86,7 @@ export function topReleaseVersion(changelog: string): string | null {
   }
   const versions = new Set<string>();
   for (const section of sections.slice(1)) {
-    const release = /^(\S+) - \d{4}-\d{2}-\d{2}$/.exec(section.heading);
+    const release = RELEASE_HEADING.exec(section.heading);
     if (!release) continue;
     const version = release[1] ?? "";
     if (versions.has(version)) {

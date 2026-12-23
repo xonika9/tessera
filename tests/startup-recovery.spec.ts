@@ -1,5 +1,5 @@
 import { type BrowserContext, expect, type Page, test, type Worker } from "@playwright/test";
-import { launchExtension, waitForTiles } from "./helpers";
+import { FAVICON_SERVICE_RE, launchExtension, waitForTiles } from "./helpers";
 
 type Fault = "storage" | "bookmarks";
 type TestWindow = Window & { __tesseraConfigChanges?: string[] };
@@ -9,7 +9,6 @@ let extensionId: string;
 let serviceWorker: Worker;
 const remoteRequests: string[] = [];
 
-/** Config that turns off remote favicon lookups, plus public/local bookmarks to load. */
 async function seedExtension() {
   await serviceWorker.evaluate(async () => {
     await chrome.storage.local.clear();
@@ -30,7 +29,6 @@ async function seedExtension() {
   });
 }
 
-/** Opens an extension page whose first startup read of `fault` rejects. */
 async function openWithStartupFailure(path: string, fault: Fault): Promise<Page> {
   const page = await context.newPage();
   await page.addInitScript((kind: Fault) => {
@@ -79,13 +77,10 @@ test.beforeEach(async () => {
   context = launched.context;
   extensionId = launched.extensionId;
   serviceWorker = launched.serviceWorker;
-  await context.route(
-    /^https:\/\/(www\.google\.com\/s2\/favicons|[\w-]+\.gstatic\.com\/faviconV2|icons\.duckduckgo\.com\/ip3\/)/,
-    async (route) => {
-      remoteRequests.push(route.request().url());
-      await route.fulfill({ status: 404, contentType: "image/png", body: "" });
-    },
-  );
+  await context.route(FAVICON_SERVICE_RE, async (route) => {
+    remoteRequests.push(route.request().url());
+    await route.fulfill({ status: 404, contentType: "image/png", body: "" });
+  });
   await seedExtension();
 });
 
@@ -101,7 +96,6 @@ test("newtab recovers from a config read failure without shortcut bypass, writes
     "Couldn't load Tessera data. Please try again.",
   );
 
-  // Search shortcuts must not act on the default config while config is unloaded.
   await page.keyboard.press("/");
   await expect(page.getByTestId("search-overlay")).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+k");

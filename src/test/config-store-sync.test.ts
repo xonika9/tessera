@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { StorageAdapter } from "#app/platform/types";
 import { DEFAULT_CONFIG, type TesseraConfig, TesseraConfigSchema } from "#app/shared/config";
+import { type Deferred, deferred } from "#app/test/helpers";
 
 const mocks = vi.hoisted(() => ({
   storage: null as unknown as StorageAdapter,
@@ -9,19 +10,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("#app/platform/index", () => ({
   getPlatform: () => ({ storage: mocks.storage }),
 }));
-
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-}
-
-function deferred<T>(): Deferred<T> {
-  let resolve: (value: T) => void = () => {};
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -147,12 +135,10 @@ describe("config store sync", () => {
     expect(useConfigStore.getState().loaded).toBe(true);
     const initialReads = readCount;
 
-    // Our slider write is in flight; the live state already holds its value.
     writeGate = deferred<void>();
     const writing = useConfigStore.getState().updateConfig(configWithMaxColumns(6));
     expect(useConfigStore.getState().config.layout.maxColumns).toBe(6);
 
-    // Another page writes a different config and fires storage events meanwhile.
     stored = configWithMaxColumns(4);
     emitStorageEvent();
     emitStorageEvent();
@@ -160,7 +146,6 @@ describe("config store sync", () => {
     expect(readCount).toBe(initialReads + 2);
     expect(useConfigStore.getState().config.layout.maxColumns).toBe(6);
 
-    // Finishing the write triggers exactly one deferred re-read for both events.
     writeGate.resolve();
     writeGate = null;
     await writing;
@@ -168,7 +153,6 @@ describe("config store sync", () => {
     expect(readCount).toBe(initialReads + 3);
     expect(useConfigStore.getState().config.layout.maxColumns).toBe(6);
 
-    // The echo event from our own write does not replace or reset the store state.
     let updates = 0;
     const unsubscribeStore = useConfigStore.subscribe(() => {
       updates += 1;

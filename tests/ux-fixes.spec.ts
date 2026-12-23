@@ -1,15 +1,11 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { launchExtension, setMockConfig, tileByLabel, waitForTiles } from "./helpers";
+import { launchMockNewTab, setMockConfig, tileByLabel } from "./helpers";
 
 let context: BrowserContext;
 let page: Page;
 
 test.beforeEach(async () => {
-  const launched = await launchExtension();
-  context = launched.context;
-  page = await context.newPage();
-  await page.goto(`chrome-extension://${launched.extensionId}/newtab.html?mock=1`);
-  await waitForTiles(page);
+  ({ context, page } = await launchMockNewTab());
 });
 
 test.afterEach(async () => {
@@ -18,10 +14,7 @@ test.afterEach(async () => {
 
 const main = () => page.getByTestId("main");
 const tile = (name: string) => tileByLabel(page, name);
-const dockTile = (name: string) =>
-  page.getByTestId("dock").locator('[data-testid="bookmark-tile"]', {
-    has: page.locator(".tile-label", { hasText: new RegExp(`^${name}$`) }),
-  });
+const dockTile = (name: string) => tileByLabel(page, name, "dock");
 const menu = () => page.getByTestId("context-menu");
 const toast = () => page.getByTestId("toast");
 const tileTitles = () => main().locator(".tile-label").allInnerTexts();
@@ -87,7 +80,6 @@ test.describe("delete confirmation and undo", () => {
     await expect(tile("GitHub")).toBeVisible();
     expect(await tileTitles()).toEqual(before);
 
-    // Drag Wikipedia into the "News" folder, then undo.
     const from = await tile("Wikipedia").locator(".tile-icon").boundingBox();
     const to = await tile("News").locator(".tile-icon").boundingBox();
     if (!from || !to) throw new Error("tiles not visible");
@@ -153,6 +145,11 @@ test.describe("partial move failure", () => {
 });
 
 test.describe("toast placement and dismissal", () => {
+  test("the live region is mounted before the first toast", async () => {
+    await expect(toast()).toHaveCount(0);
+    await expect(page.locator('[role="status"][aria-live="polite"]')).toHaveCount(1);
+  });
+
   const copyToast = async () => {
     await page.evaluate(() => {
       Object.defineProperty(navigator, "clipboard", {
@@ -177,7 +174,6 @@ test.describe("toast placement and dismissal", () => {
     await page.clock.pauseAt(start);
     const dismissButton = toast().getByRole("button", { name: "Dismiss" });
 
-    // hover + focus: leaving with the mouse keeps it paused while focus remains.
     await copyToast();
     await toast().hover();
     await dismissButton.focus();
@@ -190,7 +186,6 @@ test.describe("toast placement and dismissal", () => {
     await page.clock.fastForward(2000);
     await expect(toast()).toHaveCount(0);
 
-    // focus + hover: blurring keeps it paused while the pointer remains on it.
     await copyToast();
     await dismissButton.focus();
     await toast().hover();
@@ -269,7 +264,6 @@ test.describe("copy and clipboard", () => {
     await tile("GitHub").click({ modifiers: ["Shift"] });
     await page.keyboard.press("ControlOrMeta+c");
     await expect(toast()).toContainText("Copied 1 link");
-    // The in-page clipboard still pastes copies.
     await tile("News").click();
     await page.keyboard.press("ControlOrMeta+v");
     await expect(tile("GitHub")).toBeVisible();
@@ -281,7 +275,6 @@ test.describe("copy and clipboard", () => {
     await tile("Empty folder").click();
     await expect(page.getByTestId("empty-folder")).toBeVisible();
 
-    // Let the folder copy itself be created, then reject its first child.
     await page.evaluate(() => {
       window.__tesseraFailCreateAfter = 1;
     });
@@ -346,7 +339,6 @@ test.describe("menus", () => {
     await page.getByTestId("open-many-dialog").getByRole("button", { name: "Open" }).click();
     expect(await opened()).toHaveLength(17);
 
-    // Small folders open straight away.
     await tile("Reading list").click({ button: "right" });
     await menu().getByRole("menuitem", { name: "Open all bookmarks (3)" }).click();
     await expect(page.getByTestId("open-many-dialog")).toHaveCount(0);
@@ -354,7 +346,6 @@ test.describe("menus", () => {
   });
 
   test("a skipped link shows a localized toast while the other tabs still open", async () => {
-    // The mock platform refuses the middle link of the folder.
     await page.evaluate(() => {
       window.__tesseraRejectedUrls = ["https://alistapart.com"];
     });
@@ -368,18 +359,6 @@ test.describe("menus", () => {
       { url: "https://www.smashingmagazine.com", target: "tab" },
       { url: "https://lobste.rs", target: "tab" },
     ]);
-
-    // Cancelling a large-group dialog opens nothing.
-    await page.evaluate(() => {
-      window.__tesseraRejectedUrls = [];
-    });
-    await tile("Development").click({ button: "right" });
-    await menu().getByRole("menuitem", { name: "Open all bookmarks (17)" }).click();
-    const confirm = page.getByTestId("open-many-dialog");
-    await expect(confirm).toBeVisible();
-    await confirm.getByRole("button", { name: "Cancel" }).click();
-    await expect(confirm).toHaveCount(0);
-    expect(await opened()).toHaveLength(2);
   });
 
   test("Move to… filters folders, excludes invalid targets, and can be undone", async () => {
@@ -389,7 +368,6 @@ test.describe("menus", () => {
     const dialog = page.getByTestId("move-dialog");
     await expect(dialog).toBeVisible();
     const options = dialog.getByRole("option");
-    // The folder itself and everything inside it are not offered, nor the folder it already is in.
     await expect(options.filter({ hasText: /^Development$/ })).toHaveCount(0);
     await expect(options.filter({ hasText: /^Frontend$/ })).toHaveCount(0);
     await expect(options.filter({ hasText: /^CSS$/ })).toHaveCount(0);
@@ -421,7 +399,6 @@ test.describe("menus", () => {
     await page.getByTestId("breadcrumbs").getByRole("button", { name: "Bookmarks Bar" }).click();
     await expect(tile("Development")).toBeVisible();
 
-    // 15 nested bookmarks left in Development + 1 individual bookmark.
     await tile("Development").click({ modifiers: ["Shift"] });
     await tile("GitHub").click({ modifiers: ["Shift"] });
     await expect(main().locator("[data-selected]")).toHaveCount(2);
@@ -462,46 +439,12 @@ test.describe("menus", () => {
     expect(bookmarkUrls).toEqual(folderUrls);
   });
 
-  test("15 pages in a mixed selection open without a confirmation dialog", async () => {
-    await tile("Development").click();
-    await expect(page.getByTestId("breadcrumbs")).toContainText("Development");
-    for (const name of ["Go", "Rust", "npm"]) {
-      await tile(name).click({ button: "right" });
-      await page.getByRole("menuitem", { name: "Delete…" }).click();
-      await page.getByTestId("delete-dialog").getByRole("button", { name: "Delete" }).click();
-      await expect(tile(name)).toHaveCount(0);
-    }
-    await page.getByTestId("breadcrumbs").getByRole("button", { name: "Bookmarks Bar" }).click();
-    await expect(tile("Development")).toBeVisible();
-
-    // 14 nested bookmarks left in Development + 1 individual bookmark = 15.
-    await tile("Development").click({ modifiers: ["Shift"] });
-    await tile("GitHub").click({ modifiers: ["Shift"] });
-    await expect(main().locator("[data-selected]")).toHaveCount(2);
-
-    await tile("Development").click({ button: "right" });
-    await menu().getByRole("menuitem", { name: "Open all bookmarks (15)" }).click();
-    await expect(page.getByTestId("open-many-dialog")).toHaveCount(0);
-    const folderUrls = (await opened()).map((entry) => entry.url);
-    expect(folderUrls).toHaveLength(15);
-    expect(folderUrls).toContain("https://github.com");
-
-    await page.evaluate(() => {
-      window.__tesseraOpenedTabs = [];
-    });
-    await tile("GitHub").click({ button: "right" });
-    await menu().getByRole("menuitem", { name: "Open in new tab" }).click();
-    await expect(page.getByTestId("open-many-dialog")).toHaveCount(0);
-    expect((await opened()).map((entry) => entry.url)).toEqual(folderUrls);
-  });
-
   test("a selected descendant inside a selected folder is not duplicated", async () => {
     await tile("Development").click();
     await expect(page.getByTestId("breadcrumbs")).toContainText("Development");
     const frontendId = await tile("Frontend").getAttribute("data-node-id");
     if (!frontendId) throw new Error("Frontend tile has no id");
 
-    // Keep Development open in the grid while the dock shows Frontend's own children.
     await setMockConfig(page, { dock: { enabled: true, folderId: frontendId } });
     await expect(page.getByTestId("breadcrumbs")).toContainText("Development");
     await expect(dockTile("Vite")).toBeVisible();
@@ -529,6 +472,17 @@ test.describe("menus", () => {
     expect(bookmarkUrls.filter((url) => url === "https://vite.dev")).toHaveLength(1);
   });
 
+  test("a repeated context-menu request keeps the selection temporary", async () => {
+    await tile("GitHub").dispatchEvent("contextmenu", { button: 2 });
+    await expect(menu()).toBeVisible();
+    await tile("GitHub").dispatchEvent("contextmenu", { button: 2 });
+    await expect(menu()).toBeVisible();
+    await expect(main().locator("[data-selected]")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(menu()).toHaveCount(0);
+    await expect(main().locator("[data-selected]")).toHaveCount(0);
+  });
+
   test("a selection made by a right-click does not outlive the menu", async () => {
     await tile("GitHub").click({ button: "right" });
     await expect(main().locator("[data-selected]")).toHaveCount(1);
@@ -536,12 +490,10 @@ test.describe("menus", () => {
     await expect(menu()).toHaveCount(0);
     await expect(main().locator("[data-selected]")).toHaveCount(0);
     await page.keyboard.press("Backspace");
-    // Focus is back on the tile, so Delete acts on it alone; no selection was left behind.
     await expect(page.getByTestId("delete-dialog")).toContainText("Delete “GitHub”?");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("delete-dialog")).toHaveCount(0);
 
-    // A selection that existed before stays, and so does one whose menu item was used.
     await tile("GitHub").click({ modifiers: ["Shift"] });
     await tile("GitHub").click({ button: "right" });
     await page.keyboard.press("Escape");

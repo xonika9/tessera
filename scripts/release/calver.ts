@@ -29,6 +29,16 @@ export function parseVersion(version: string): ParsedVersion {
   return { year: fullYear, month, day, number };
 }
 
+/** Version of a `v…` release tag, or `null` for tags outside the CalVer scheme. */
+export function parseReleaseTag(tag: string): ParsedVersion | null {
+  if (!tag.startsWith("v")) return null;
+  try {
+    return parseVersion(tag.slice(1));
+  } catch {
+    return null;
+  }
+}
+
 export function isoDate(day: CalendarDay): string {
   return `${day.year}-${String(day.month).padStart(2, "0")}-${String(day.day).padStart(2, "0")}`;
 }
@@ -55,13 +65,8 @@ export function nextVersion(tags: readonly string[], day: CalendarDay = releaseD
   }
   let last = 0;
   for (const tag of tags) {
-    if (!tag.startsWith("v")) continue;
-    let released: ParsedVersion;
-    try {
-      released = parseVersion(tag.slice(1));
-    } catch {
-      continue; // Tags outside the CalVer scheme are ignored.
-    }
+    const released = parseReleaseTag(tag);
+    if (!released) continue;
     const order = compareVersions({ ...released, number: 0 }, { ...day, number: 0 });
     if (order > 0) throw new Error(`release tag ${tag} is dated after the proposed release day`);
     if (order === 0) last = Math.max(last, released.number);

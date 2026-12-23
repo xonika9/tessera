@@ -18,13 +18,17 @@ export function recordOpened(id: string) {
     .catch(() => {});
 }
 
+const sameIds = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((id, i) => id === b[i]);
+
 /** Loads the list and keeps it in sync with other New Tab pages. */
 export function startRecentsSync(): () => void {
   const { storage } = getPlatform();
   let alive = true;
   const load = async () => {
     const ids = parseRecents(await storage.get<unknown>(RECENTS_STORAGE_KEY).catch(() => null));
-    if (alive) useRecentsStore.setState({ ids });
+    // Our own write echoes back through storage; the list it carries is already shown.
+    if (alive && !sameIds(useRecentsStore.getState().ids, ids)) useRecentsStore.setState({ ids });
   };
   void load();
   const stop = storage.subscribe(RECENTS_STORAGE_KEY, () => void load());

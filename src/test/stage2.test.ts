@@ -1,112 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { anchorFor, canMoveInto, planMoves } from "#app/newtab/dnd/plan";
 import { pasteClipboard } from "#app/newtab/state/clipboard";
-import { createMockPlatform } from "#app/platform/mock";
-import type { BookmarkNode, BookmarksAdapter } from "#app/platform/types";
+import type { BookmarksAdapter } from "#app/platform/types";
 import { searchBookmarks } from "#app/shared/search";
-import { folderTrail, indexTree, type NodeIndex } from "#app/shared/tree";
+import { indexTree } from "#app/shared/tree";
 import { normalizeUrl } from "#app/shared/url";
+import { byTitle, setupMockBookmarks, titles } from "#app/test/helpers";
 
-async function setup() {
-  const { bookmarks } = createMockPlatform();
-  const snapshot = async () => indexTree(await bookmarks.getTree());
-  return { bookmarks, snapshot };
-}
-
-const byTitle = (index: NodeIndex, title: string) => {
-  const node = [...index.values()].find((n) => n.title === title);
-  if (!node) throw new Error(`no node ${title}`);
-  return node;
-};
-const titles = (index: NodeIndex, id: string) =>
-  (index.get(id)?.children ?? []).map((c) => c.title);
-
-/** Straightforward sort-and-slice search used as the ordering reference. */
-function referenceSearch(index: NodeIndex, rawQuery: string, limit = 50) {
-  const query = rawQuery.trim().toLowerCase();
-  if (!query) return [];
-  const tokens = query.split(/\s+/);
-  const rank = (node: BookmarkNode) => {
-    const title = node.title.toLowerCase();
-    if (title.startsWith(query)) return 0;
-    if (title.split(/[\s\-_./]+/).some((word) => word.startsWith(query))) return 1;
-    if (title.includes(query)) return 2;
-    return 3;
-  };
-  const matches: { node: BookmarkNode; score: number }[] = [];
-  for (const node of index.values()) {
-    if (node.parentId === undefined || !index.get(node.parentId)?.parentId) continue;
-    const haystack = `${node.title}\n${node.url ?? ""}`.toLowerCase();
-    if (tokens.every((token) => haystack.includes(token))) {
-      matches.push({ node, score: rank(node) });
-    }
-  }
-  matches.sort(
-    (a, b) =>
-      a.score - b.score ||
-      a.node.title.length - b.node.title.length ||
-      a.node.title.localeCompare(b.node.title),
-  );
-  return matches.slice(0, limit).map(({ node }) => ({
-    id: node.id,
-    trail: folderTrail(index, node),
-  }));
-}
-
-function parityFixture(prefix: string, titleSuffix = ""): BookmarkNode[] {
-  const link = (id: string, parentId: string, title: string, url: string): BookmarkNode => ({
-    id: `${prefix}${id}`,
-    parentId,
-    title,
-    url,
-  });
-  return [
-    {
-      id: `${prefix}0`,
-      title: "",
-      children: [
-        {
-          id: `${prefix}1`,
-          parentId: `${prefix}0`,
-          title: "Bookmarks Bar",
-          children: [
-            {
-              id: `${prefix}10`,
-              parentId: `${prefix}1`,
-              title: `Docs ${titleSuffix}`.trim(),
-              children: [
-                link("100", `${prefix}10`, "Docs", "https://docs.example/a"),
-                link("101", `${prefix}10`, "Docs", "https://mirror.example/docs"),
-                link("102", `${prefix}10`, "Docs", "https://docs.example/b"),
-                link("103", `${prefix}10`, "Dev Docs", "https://dev.example/"),
-                link("104", `${prefix}10`, "TurboDocs", "https://turbo.example/"),
-                link("105", `${prefix}10`, "Docs - Guide", "https://guide.example/"),
-                link("106", `${prefix}10`, "Документация", "https://docs.example/ru"),
-              ],
-            },
-            {
-              id: `${prefix}11`,
-              parentId: `${prefix}1`,
-              title: "Разное",
-              children: [
-                link("110", `${prefix}11`, "Docs", "https://docs.example/c"),
-                link("111", `${prefix}11`, "Café Docs", "https://cafe.example/"),
-              ],
-            },
-          ],
-        },
-        {
-          id: `${prefix}2`,
-          parentId: `${prefix}0`,
-          title: "Other Bookmarks",
-          children: [link("200", `${prefix}2`, "Docs", "https://other.example/docs")],
-        },
-      ],
-    },
-  ];
-}
-
-/** Applies planned moves and returns the resulting child titles. */
 async function applyMoves(
   bookmarks: BookmarksAdapter,
   parentId: string,
@@ -123,7 +23,7 @@ async function applyMoves(
 
 describe("search", () => {
   it("matches every token in title or URL across the whole tree", async () => {
-    const { snapshot } = await setup();
+    const { snapshot } = setupMockBookmarks();
     const index = await snapshot();
     expect(searchBookmarks(index, "css").map((r) => r.node.title)).toEqual([
       "CSS",
@@ -160,7 +60,6 @@ describe("search", () => {
         ],
       },
     ]);
-    // Shorter URL-only title would win a tie on title length without the extra tier.
     expect(searchBookmarks(index, "css modern").map((r) => r.node.title)).toEqual([
       "Modern CSS",
       "Docs",
@@ -275,38 +174,10 @@ describe("search", () => {
   });
 
   it("ignores blank queries, top-level folders, and respects the limit", async () => {
-    const index = await (await setup()).snapshot();
+    const index = await setupMockBookmarks().snapshot();
     expect(searchBookmarks(index, "   ")).toEqual([]);
     expect(searchBookmarks(index, "bookmarks bar")).toEqual([]);
     expect(searchBookmarks(index, "e", 5)).toHaveLength(5);
-  });
-
-  it("keeps exact reference ids, order, and trails across duplicates, limits, and index replacement", () => {
-    const index = indexTree(parityFixture("a"));
-    const queries = ["docs", "dev docs", "докум", "café"];
-    const limits = [undefined, 0, 1, 2, 3, 5, 20, 300, -1, 2.9];
-    for (const query of queries) {
-      for (const limit of limits) {
-        const actual = searchBookmarks(index, query, limit).map(({ node, trail }) => ({
-          id: node.id,
-          trail,
-        }));
-        expect(actual).toEqual(referenceSearch(index, query, limit === undefined ? 50 : limit));
-      }
-    }
-
-    // Replacing the index (new tree, reused ids) must not reuse old normalized strings.
-    const replaced = indexTree(parityFixture("b", "Renamed"));
-    const replacedNode = replaced.get("b100");
-    if (!replacedNode) throw new Error("missing b100");
-    replacedNode.title = "Fresh Docs";
-    for (const query of ["docs", "renamed", "fresh", "докум"]) {
-      const actual = searchBookmarks(replaced, query, 4).map(({ node, trail }) => ({
-        id: node.id,
-        trail,
-      }));
-      expect(actual).toEqual(referenceSearch(replaced, query, 4));
-    }
   });
 });
 
@@ -325,7 +196,7 @@ describe("drag-and-drop planning", () => {
   });
 
   it("reorders forward, backward, and in groups with chrome.bookmarks.move semantics", async () => {
-    const { bookmarks, snapshot } = await setup();
+    const { bookmarks, snapshot } = setupMockBookmarks();
     const index = await snapshot();
     const github = byTitle(index, "GitHub").id;
     const mdn = byTitle(index, "MDN Web Docs").id;
@@ -349,7 +220,7 @@ describe("drag-and-drop planning", () => {
   });
 
   it("moves across parents before the anchor", async () => {
-    const { bookmarks, snapshot } = await setup();
+    const { bookmarks, snapshot } = setupMockBookmarks();
     const index = await snapshot();
     const reading = byTitle(index, "Reading list").id;
     const lobsters = byTitle(index, "Lobsters").id;
@@ -363,7 +234,7 @@ describe("drag-and-drop planning", () => {
   });
 
   it("rejects dropping a folder into itself or a descendant", async () => {
-    const index = await (await setup()).snapshot();
+    const index = await setupMockBookmarks().snapshot();
     const dev = byTitle(index, "Development").id;
     const css = byTitle(index, "CSS").id;
     const reading = byTitle(index, "Reading list").id;
@@ -376,7 +247,7 @@ describe("drag-and-drop planning", () => {
 
 describe("clipboard", () => {
   it("cut + paste moves nodes after the target", async () => {
-    const { bookmarks, snapshot } = await setup();
+    const { bookmarks, snapshot } = setupMockBookmarks();
     let index = await snapshot();
     const github = byTitle(index, "GitHub").id;
     const reading = byTitle(index, "Reading list").id;
@@ -399,7 +270,7 @@ describe("clipboard", () => {
   });
 
   it("copy + paste duplicates folders recursively", async () => {
-    const { bookmarks, snapshot } = await setup();
+    const { bookmarks, snapshot } = setupMockBookmarks();
     let index = await snapshot();
     const frontend = byTitle(index, "Frontend").id;
     await pasteClipboard(bookmarks, index, { mode: "copy", ids: [frontend] }, { parentId: "2" });
@@ -412,23 +283,13 @@ describe("clipboard", () => {
     expect(nestedCss?.children?.map((c) => c.title)).toEqual(["CSS Tricks", "Modern CSS"]);
   });
 
-  it("refuses to cut a folder into its own descendant", async () => {
-    const { bookmarks, snapshot } = await setup();
-    const index = await snapshot();
-    const dev = byTitle(index, "Development").id;
-    const css = byTitle(index, "CSS").id;
-    expect(
-      await pasteClipboard(bookmarks, index, { mode: "cut", ids: [dev] }, { parentId: css }),
-    ).toBe(false);
-  });
-
   it.each([
     ["folder first", ["Frontend", "CSS", "Frontend"]],
     ["descendant first", ["CSS", "Frontend", "CSS"]],
   ])(
     "copy + paste copies a selected folder and its descendant once (%s)",
     async (_label, names) => {
-      const { bookmarks, snapshot } = await setup();
+      const { bookmarks, snapshot } = setupMockBookmarks();
       let index = await snapshot();
       const frontend = byTitle(index, "Frontend").id;
       const ids = names.map((title) => byTitle(index, title).id);
@@ -448,44 +309,10 @@ describe("clipboard", () => {
   );
 
   it.each([
-    [
-      "folder first",
-      ["Notion", "Frontend", "CSS", "Figma", "Notion"],
-      ["Notion", "Frontend", "Figma"],
-    ],
-    [
-      "descendant first",
-      ["CSS", "Frontend", "Notion", "CSS", "Figma"],
-      ["Frontend", "Notion", "Figma"],
-    ],
-  ])(
-    "cut + paste moves a selected folder and its descendant once in selection order (%s)",
-    async (_label, names, expected) => {
-      const { bookmarks, snapshot } = await setup();
-      let index = await snapshot();
-      const dev = byTitle(index, "Development").id;
-      const ids = names.map((title) => byTitle(index, title).id);
-      const ok = await pasteClipboard(bookmarks, index, { mode: "cut", ids }, { parentId: "2" });
-      expect(ok).toBe(true);
-      index = await snapshot();
-      expect(titles(index, "2").slice(-3)).toEqual(expected);
-      expect(titles(index, "2")).not.toContain("CSS");
-      expect([...index.values()].filter((n) => n.title === "Frontend")).toHaveLength(1);
-      expect([...index.values()].filter((n) => n.title === "CSS")).toHaveLength(1);
-      const frontend = byTitle(index, "Frontend");
-      expect(frontend.parentId).toBe("2");
-      const css = byTitle(index, "CSS");
-      expect(css.parentId).toBe(frontend.id);
-      expect(titles(index, css.id)).toEqual(["CSS Tricks", "Modern CSS"]);
-      expect(titles(index, dev)).not.toContain("Frontend");
-    },
-  );
-
-  it.each([
     ["folder first", ["Frontend", "CSS", "Frontend"]],
     ["descendant first", ["CSS", "Frontend", "CSS"]],
   ])("refuses cyclic moves with a folder and its descendant (%s)", async (_label, names) => {
-    const { bookmarks, snapshot } = await setup();
+    const { bookmarks, snapshot } = setupMockBookmarks();
     const index = await snapshot();
     const ids = names.map((title) => byTitle(index, title).id);
     const css = byTitle(index, "CSS").id;

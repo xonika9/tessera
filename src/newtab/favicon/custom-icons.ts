@@ -17,12 +17,13 @@ const useIconVersions = create<{
   bump: (id) => set((s) => ({ versions: { ...s.versions, [id]: (s.versions[id] ?? 0) + 1 } })),
 }));
 
-/** Every icon change on any page is announced (and invalidated here), so misses are absent. */
+const iconKey = (id: string) => `${KV_KEYS.iconPrefix}${id}`;
+
 const storedIcons = createPrefixSnapshot<Blob>(KV_KEYS.iconPrefix, { missingMeansAbsent: true });
 
 /** Re-reads one bookmark's custom icon (changed on another page). */
 export function reloadCustomIcon(id: string) {
-  storedIcons.invalidate(`${KV_KEYS.iconPrefix}${id}`);
+  storedIcons.invalidate(iconKey(id));
   useIconVersions.getState().bump(id);
 }
 
@@ -57,16 +58,37 @@ export async function decode(file: Blob): Promise<HTMLImageElement> {
   }
 }
 
-async function downscale(file: Blob): Promise<Blob> {
-  const img = await decode(file);
-  const width = img.naturalWidth || MAX_ICON_EDGE;
-  const height = img.naturalHeight || MAX_ICON_EDGE;
-  const scale = Math.min(1, MAX_ICON_EDGE / Math.max(width, height));
+/** `img` on a canvas whose longest side is at most `maxEdge` (never enlarged). */
+export function drawScaled(img: HTMLImageElement, maxEdge: number): HTMLCanvasElement {
+  // An SVG without its own size reports 0.
+  const width = img.naturalWidth || maxEdge;
+  const height = img.naturalHeight || maxEdge;
+  const scale = Math.min(1, maxEdge / Math.max(width, height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
   canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvasToPng(canvas);
+  return canvas;
+}
+
+async function downscale(file: Blob): Promise<Blob> {
+  return canvasToPng(drawScaled(await decode(file), MAX_ICON_EDGE));
+}
+
+/**
+ * Custom icons of the given bookmarks, for copying them or restoring them on Undo. Reads
+ * IndexedDB directly: the tiles' snapshot may be older than what is about to be deleted.
+ */
+export async function readCustomIcons(ids: string[]): Promise<Map<string, Blob>> {
+  const store = getKeyValueStore();
+  const found = new Map<string, Blob>();
+  await Promise.all(
+    ids.map(async (id) => {
+      const blob = await store.get<Blob>(iconKey(id)).catch(() => undefined);
+      if (blob) found.set(id, blob);
+    }),
+  );
+  return found;
 }
 
 /**
@@ -79,14 +101,14 @@ export async function setCustomIcon(
   { prepared = false }: { prepared?: boolean } = {},
 ): Promise<void> {
   const blob = prepared ? image : await downscale(image);
-  await getKeyValueStore().set(`${KV_KEYS.iconPrefix}${id}`, blob);
+  await getKeyValueStore().set(iconKey(id), blob);
   reloadCustomIcon(id);
   broadcast({ type: "custom-icon-changed", id });
 }
 
 export async function deleteCustomIcon(id: string): Promise<void> {
   await getKeyValueStore()
-    .delete(`${KV_KEYS.iconPrefix}${id}`)
+    .delete(iconKey(id))
     .catch(() => undefined);
   reloadCustomIcon(id);
   broadcast({ type: "custom-icon-changed", id });
@@ -98,5 +120,5 @@ export async function deleteCustomIcon(id: string): Promise<void> {
  */
 export function useCustomIcon(id: string): StoredBlobState {
   const version = useIconVersions((s) => `${s.epoch}:${s.versions[id] ?? 0}`);
-  return useStoredBlobUrl(() => storedIcons.get(`${KV_KEYS.iconPrefix}${id}`), `${id}:${version}`);
+  return useStoredBlobUrl(() => storedIcons.get(iconKey(id)), `${id}:${version}`);
 }

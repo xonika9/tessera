@@ -1,13 +1,8 @@
 import { Folder } from "lucide-react";
 import { folderPageUrl } from "#app/newtab/actions";
-import { useTileInteraction } from "#app/newtab/components/tile-interaction";
-import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
-import {
-  type FaviconLayout,
-  type FaviconVisual,
-  faviconLayout,
-  useFaviconVisual,
-} from "#app/newtab/favicon/favicon-visual";
+import { type TileVariant, useTileInteraction } from "#app/newtab/components/tile-interaction";
+import type { FaviconLayout, FaviconVisual } from "#app/newtab/favicon/favicon-visual";
+import { useBookmarkArtwork } from "#app/newtab/favicon/use-bookmark-artwork";
 import { useT } from "#app/newtab/i18n";
 import { isBackgroundOpen, openBookmark } from "#app/newtab/open-bookmark";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
@@ -20,11 +15,10 @@ import { getDomainStem } from "#app/shared/url";
 
 interface FolderTileProps {
   node: BookmarkNode;
-  variant?: "grid" | "dock";
+  variant?: TileVariant;
   tabIndex: number;
 }
 
-/** Cell behind a mini favicon: its own plate, white, or the tile color while loading. */
 function miniBackground(visual: FaviconVisual | null, layout: FaviconLayout | undefined): string {
   if (layout === "full") return visual?.fullBleed ? visual.color : "transparent";
   if (layout === "plain") return LIGHT_TILE_COLOR;
@@ -32,9 +26,8 @@ function miniBackground(visual: FaviconVisual | null, layout: FaviconLayout | un
 }
 
 function MiniBookmark({ id, url }: { id: string; url: string }) {
-  const custom = useCustomIcon(id);
-  const visual = useFaviconVisual(url, custom.status === "absent");
   const miniStyle = useConfigStore((s) => s.config.icons.miniStyle);
+  const { custom, visual, layout } = useBookmarkArtwork(id, url, miniStyle);
   if (custom.status === "present") {
     return (
       <span className="mini-cell mini-custom">
@@ -42,7 +35,6 @@ function MiniBookmark({ id, url }: { id: string; url: string }) {
       </span>
     );
   }
-  const layout = visual?.faviconUrl ? faviconLayout(visual, miniStyle) : undefined;
   const background = miniBackground(visual, layout);
   return (
     <span
@@ -62,9 +54,11 @@ function MiniBookmark({ id, url }: { id: string; url: string }) {
 }
 
 function FolderPreview({ node }: { node: BookmarkNode }) {
-  const icons = useConfigStore((s) => s.config.icons);
+  const folderGrid = useConfigStore((s) => s.config.icons.folderGrid);
+  const backgroundColor = useConfigStore((s) => s.config.icons.folderBackgroundColor);
+  const backgroundOpacity = useConfigStore((s) => s.config.icons.folderBackgroundOpacity);
   const all = node.children ?? [];
-  const plan = planFolderPreview(all.length, icons.folderGrid);
+  const plan = planFolderPreview(all.length, folderGrid);
   const children = all.slice(0, plan.visible);
 
   return (
@@ -72,9 +66,7 @@ function FolderPreview({ node }: { node: BookmarkNode }) {
       className={`tile-icon folder-preview folder-preview--${plan.grid}`}
       data-count={children.length}
       aria-hidden
-      style={{
-        backgroundColor: withOpacity(icons.folderBackgroundColor, icons.folderBackgroundOpacity),
-      }}
+      style={{ backgroundColor: withOpacity(backgroundColor, backgroundOpacity) }}
     >
       {children.length === 0 ? (
         <Folder className="folder-preview-empty" aria-hidden />

@@ -1,18 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createChromePlatform } from "#app/platform/chrome";
 import { SETTINGS_WINDOW } from "#app/platform/types";
+import { deferred } from "#app/test/helpers";
 
 const BASE = "chrome-extension://test/settings.html";
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 const settingsContext = (windowId: number) =>
   ({ documentUrl: `${BASE}#theme`, windowId }) as unknown as chrome.runtime.ExtensionContext;
@@ -182,6 +173,17 @@ describe("openSettings", () => {
       top: Math.round(80 + (900 - SETTINGS_WINDOW.height) / 2),
       focused: true,
     });
+  });
+
+  it("keeps the window's title bar inside a host shorter than Settings", async () => {
+    const { create } = installChrome({
+      getContexts: async () => [],
+      getLastFocused: async () => ({ left: 0, top: 80, width: 1200, height: 400 }),
+    });
+
+    await createChromePlatform().tabs.openSettings("layout");
+
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ top: 80 }));
   });
 
   it("falls back to the screen work area when no focused normal window is available", async () => {

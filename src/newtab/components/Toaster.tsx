@@ -4,11 +4,6 @@ import { Button } from "#app/components/ui/button";
 import { useT } from "#app/newtab/i18n";
 import { type Toast, useToastStore } from "#app/newtab/state/toast-store";
 
-/**
- * The single toast ("Deleted: … · Undo"). The live region stays mounted so screen readers
- * announce a message when it appears; colors come from the shadcn tokens, so it follows the
- * active theme. Sits above the dock so it does not cover dock icons.
- */
 export function Toaster() {
   const toast = useToastStore((s) => s.toast);
   return (
@@ -24,7 +19,6 @@ export function Toaster() {
   );
 }
 
-/** Dismisses itself after `durationMs`; the timer pauses while the pointer or focus is on it. */
 function ToastView({ toast }: { toast: Toast }) {
   const dismiss = useToastStore((s) => s.dismiss);
   const t = useT();

@@ -184,7 +184,6 @@ test("aborting the schema upgrade transaction leaves the old version and cache i
     );
     await tab.goto(`chrome-extension://${extensionId}/newtab.html?mock=1`);
     await waitForTiles(tab);
-    // The page kept working after the failed migration and wrote a fresh entry.
     await expect
       .poll(async () => (await readStore(tab))[FRESH_KEY])
       .toMatchObject({ v: CACHE_SCHEMA_VERSION });

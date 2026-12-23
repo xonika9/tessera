@@ -9,11 +9,9 @@ const DB_NAME = "tessera";
 const STORE = "kv";
 
 export interface ReplaceChange {
-  /** Delete every existing key that starts with one of these prefixes. */
-  prefixes?: readonly string[];
-  /** Delete these exact keys. */
-  keys?: readonly string[];
-  /** Write these `[key, value]` pairs after deleting. */
+  deletePrefixes?: readonly string[];
+  deleteKeys?: readonly string[];
+  /** Written after the deletions. */
   puts?: readonly [key: string, value: unknown][];
 }
 
@@ -45,6 +43,14 @@ function promisify<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
+function prefixRange(prefix: string): IDBKeyRange {
+  return IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+}
+
+function deletePrefix(map: Map<string, unknown>, prefix: string): void {
+  for (const key of [...map.keys()]) if (key.startsWith(prefix)) map.delete(key);
+}
+
 export function createMemoryStore(): KeyValueStore {
   const map = new Map<string, unknown>();
   return {
@@ -58,23 +64,21 @@ export function createMemoryStore(): KeyValueStore {
       map.delete(key);
     },
     async deleteByPrefix(prefix) {
-      for (const key of [...map.keys()]) if (key.startsWith(prefix)) map.delete(key);
+      deletePrefix(map, prefix);
     },
     async entries<T>(prefix: string) {
       return [...map.entries()].filter(([key]) => key.startsWith(prefix)) as [string, T][];
     },
     async ensurePrefixVersion(versionKey, prefix, version) {
       if (map.get(versionKey) === version) return false;
-      for (const key of [...map.keys()]) if (key.startsWith(prefix)) map.delete(key);
+      deletePrefix(map, prefix);
       map.set(versionKey, version);
       return true;
     },
-    async replace({ prefixes = [], keys = [], puts = [] }) {
+    async replace({ deletePrefixes = [], deleteKeys = [], puts = [] }) {
       // No awaits inside, so the whole change is applied atomically in JS.
-      for (const prefix of prefixes) {
-        for (const key of [...map.keys()]) if (key.startsWith(prefix)) map.delete(key);
-      }
-      for (const key of keys) map.delete(key);
+      for (const prefix of deletePrefixes) deletePrefix(map, prefix);
+      for (const key of deleteKeys) map.delete(key);
       for (const [key, value] of puts) map.set(key, value);
     },
   };
@@ -148,13 +152,13 @@ function createIdbStore(): KeyValueStore {
       });
     },
     async deleteByPrefix(prefix) {
-      const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+      const range = prefixRange(prefix);
       await write((s) => {
         s.delete(range);
       });
     },
     async entries<T>(prefix: string) {
-      const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+      const range = prefixRange(prefix);
       // One transaction, so keys and values come from the same snapshot.
       const s = (await open()).transaction(STORE, "readonly").objectStore(STORE);
       const [keys, values] = await Promise.all([
@@ -178,7 +182,7 @@ function createIdbStore(): KeyValueStore {
       check.onsuccess = () => {
         if (check.result === version) return;
         try {
-          store.delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+          store.delete(prefixRange(prefix));
           store.put(version, versionKey);
           upgraded = true;
         } catch (error) {
@@ -188,12 +192,10 @@ function createIdbStore(): KeyValueStore {
       };
       return completed;
     },
-    async replace({ prefixes = [], keys = [], puts = [] }) {
+    async replace({ deletePrefixes = [], deleteKeys = [], puts = [] }) {
       await write((s) => {
-        for (const prefix of prefixes) {
-          s.delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
-        }
-        for (const key of keys) s.delete(key);
+        for (const prefix of deletePrefixes) s.delete(prefixRange(prefix));
+        for (const key of deleteKeys) s.delete(key);
         for (const [key, value] of puts) s.put(value, key);
       });
     },
@@ -222,7 +224,6 @@ export const KV_KEYS = {
  */
 export const CACHE_SCHEMA_VERSION = 6;
 
-/** Clears the derived caches when they were written by another cache schema version. */
 export async function ensureCacheSchema(
   kv: KeyValueStore,
   version: number = CACHE_SCHEMA_VERSION,
@@ -256,12 +257,8 @@ export function createPrefixSnapshot<T>(prefix: string, options: { missingMeansA
       if (!changed.has(key)) {
         const atGeneration = generation;
         const current = snapshot ?? startLoad(kv);
-        let all: Map<string, T> | null = null;
-        try {
-          all = await current;
-        } catch {
-          // A failed batch read falls back to a direct read; the next call retries the batch.
-        }
+        // A failed batch read falls back to a direct read; the next call retries the batch.
+        const all = await current.catch(() => null);
         if (all && snapshot === current && generation === atGeneration && !changed.has(key)) {
           if (all.has(key)) return all.get(key);
           if (options.missingMeansAbsent) return undefined;

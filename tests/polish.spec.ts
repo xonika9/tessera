@@ -1,6 +1,8 @@
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
+import { contrastRatio } from "../src/shared/color";
 import {
-  launchExtension,
+  colorToSrgb,
+  launchMockNewTab,
   seedWallpaper,
   setMockConfig,
   tileByLabel,
@@ -11,11 +13,7 @@ let context: BrowserContext;
 let page: Page;
 
 test.beforeEach(async () => {
-  const launched = await launchExtension();
-  context = launched.context;
-  page = await context.newPage();
-  await page.goto(`chrome-extension://${launched.extensionId}/newtab.html?mock=1`);
-  await waitForTiles(page);
+  ({ context, page } = await launchMockNewTab());
 });
 
 test.afterEach(async () => {
@@ -28,9 +26,16 @@ const html = () => page.locator("html");
 const rootVar = (name: string) =>
   page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
 
+const FOCUS_RING_EXTENT = 4;
+const background = (locator: Locator) =>
+  locator.evaluate((el) => getComputedStyle(el).backgroundColor);
+const finishAnimations = (locator: Locator) =>
+  locator.evaluate(async (el) => {
+    await Promise.allSettled(el.getAnimations().map((animation) => animation.finished));
+  });
+
 test.describe("dark surfaces follow the text color", () => {
   test("a dark theme turns on .dark and color-scheme: dark; a light theme does not", async () => {
-    // Default Dark is the default theme.
     await expect(html()).toHaveClass(/dark/);
     await expect(html()).toHaveCSS("color-scheme", "dark");
 
@@ -43,26 +48,29 @@ test.describe("dark surfaces follow the text color", () => {
   });
 
   test("the context menu, search, and drag ghost use dark tokens on a dark theme", async () => {
+    const expectDarkSurface = async (surface: Locator) => {
+      await expect(surface).toBeVisible();
+      const { r, g, b, a } = await colorToSrgb(page, await background(surface));
+      expect(Math.max(r, g, b)).toBeLessThan(80);
+      expect(a).toBe(255);
+    };
+
     await tile("GitHub").click({ button: "right" });
-    const menu = page.getByTestId("context-menu");
-    await expect(menu).toBeVisible();
-    // shadcn `--popover` is oklch(0.205 0 0) in `.dark`: a dark surface, not white.
-    const lightness = await menu.evaluate((el) => {
-      const [r = 255] = getComputedStyle(el).backgroundColor.match(/\d+/g)?.map(Number) ?? [];
-      return r;
-    });
-    expect(lightness).toBeLessThan(80);
+    await expectDarkSurface(page.getByTestId("context-menu"));
     await page.keyboard.press("Escape");
+    await expect(page.getByTestId("context-menu")).toHaveCount(0);
+
+    await page.getByTestId("search-button").click();
+    await expectDarkSurface(page.getByTestId("search-overlay"));
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("search-overlay")).toHaveCount(0);
 
     const from = await tile("Wikipedia").locator(".tile-icon").boundingBox();
     if (!from) throw new Error("tile not visible");
     await page.mouse.move(from.x + 40, from.y + 40);
     await page.mouse.down();
     await page.mouse.move(from.x + 80, from.y + 80, { steps: 6 });
-    const ghost = page.getByTestId("drag-ghost");
-    await expect(ghost).toBeVisible();
-    const ghostBackground = await ghost.evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(ghostBackground).not.toBe("rgb(255, 255, 255)");
+    await expectDarkSurface(page.getByTestId("drag-ghost"));
     await page.keyboard.press("Escape");
     await page.mouse.up();
   });
@@ -91,7 +99,6 @@ test.describe("automatic text color", () => {
       theme: { id: "default-dark", backgroundSource: "color", backgroundColor: "#f5f5f5" },
     });
     await expect.poll(() => rootVar("--theme-text-color")).toBe("#202124");
-    // The same light color under a strong black filter reads as dark.
     await setMockConfig(page, {
       theme: {
         id: "default-dark",
@@ -104,33 +111,9 @@ test.describe("automatic text color", () => {
     });
     await expect.poll(() => rootVar("--theme-text-color")).toBe("#ffffff");
   });
-
-  test("an explicit Dark or Light choice is never overridden", async () => {
-    await setMockConfig(page, {
-      theme: {
-        id: "default-dark",
-        backgroundSource: "color",
-        backgroundColor: "#f5f5f5",
-        textColorMode: "light",
-      },
-    });
-    await expect.poll(() => rootVar("--theme-text-color")).toBe("#ffffff");
-  });
-
-  test("a config saved by an older version (`theme`) becomes Auto", async () => {
-    await setMockConfig(page, {
-      theme: {
-        id: "default-dark",
-        backgroundSource: "color",
-        backgroundColor: "#f5f5f5",
-        textColorMode: "theme",
-      },
-    });
-    await expect.poll(() => rootVar("--theme-text-color")).toBe("#202124");
-  });
 });
 
-test.describe("tile hover", () => {
+test.describe("tile hover and focus", () => {
   test("a hovered tile gets the theme's hover overlay; a selected one keeps its tint", async () => {
     const github = tile("GitHub");
     await expect(github).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -148,11 +131,21 @@ test.describe("tile hover", () => {
 
     await github.click({ modifiers: ["Shift"] });
     await page.mouse.move(2, 400);
-    // Let the 120ms background transition finish before reading the tint.
-    await page.waitForTimeout(300);
-    const selected = await github.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await finishAnimations(github);
+    const selected = await background(github);
+    expect(selected).not.toBe(expected);
     await github.hover();
+    await finishAnimations(github);
     await expect(github).toHaveCSS("background-color", selected);
+  });
+
+  test("the focus ring of a dock tile is drawn inside the tile", async () => {
+    await page.getByTestId("search-button").focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    const focused = page.getByTestId("dock").locator(".tile:focus-visible");
+    await expect(focused).toHaveCSS("outline-style", "solid");
+    await expect(focused).toHaveCSS("outline-offset", "-2px");
   });
 
   test("dock tiles are hoverable too", async () => {
@@ -194,9 +187,9 @@ test.describe("short viewport", () => {
       dockTile.locator(".tile-label").boundingBox(),
       dockTile.boundingBox(),
     ]);
-    expect(labelBox && tileBox).toBeTruthy();
-    expect(labelBox!.x).toBeGreaterThanOrEqual(tileBox!.x);
-    expect(labelBox!.x + labelBox!.width).toBeLessThanOrEqual(tileBox!.x + tileBox!.width);
+    if (!labelBox || !tileBox) throw new Error("dock tile not visible");
+    expect(labelBox.x).toBeGreaterThanOrEqual(tileBox.x);
+    expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(tileBox.x + tileBox.width);
   });
 
   test("dock and grid columns line up even when the grid has a scrollbar", async () => {
@@ -239,7 +232,6 @@ test.describe("search", () => {
     await expect(rows).toHaveCount(2);
     await expect(rows.first()).toContainText("Wikipedia");
     await expect(rows.nth(1)).toContainText("GitHub");
-    // Recents are stored, so another New Tab page sees them.
     await page.reload();
     await waitForTiles(page);
     await page.getByTestId("search-button").click();
@@ -247,9 +239,7 @@ test.describe("search", () => {
   });
 
   test("middle-click on a grid or dock bookmark records it in recents, but folders stay out", async () => {
-    const dockTile = page.getByTestId("dock").locator('[data-testid="bookmark-tile"]', {
-      has: page.locator(".tile-label", { hasText: /^Mail$/ }),
-    });
+    const dockTile = tileByLabel(page, "Mail", "dock");
     await tile("GitHub").click({ button: "middle" });
     await dockTile.click({ button: "middle" });
 
@@ -259,7 +249,6 @@ test.describe("search", () => {
       { url: "https://mail.example.com", target: "background" },
     ]);
 
-    // Middle-clicking a folder opens its page in a background tab, not in recents.
     await tile("Reading list").click({ button: "middle" });
     const withFolder = await page.evaluate(() => window.__tesseraOpenedTabs ?? []);
     expect(withFolder).toHaveLength(3);
@@ -273,7 +262,6 @@ test.describe("search", () => {
     await expect(rows.first()).toContainText("Mail");
     await expect(rows.nth(1)).toContainText("GitHub");
 
-    // Opening an already remembered bookmark moves it to the top without duplicating it.
     await page.keyboard.press("Escape");
     await expect(overlay).toHaveCount(0);
     await tile("GitHub").click({ button: "middle" });
@@ -292,7 +280,6 @@ test.describe("search", () => {
     await expect(overlay).not.toContainText("https://");
     await expect(overlay).not.toContainText("Bookmarks Bar");
 
-    // "Development" sits in Bookmarks Bar: no path. "CSS" lives deeper: path without the root.
     const development = rows.filter({ hasText: "Development" }).first();
     await expect(development.locator("mark").first()).toHaveText("Dev");
 
@@ -301,7 +288,6 @@ test.describe("search", () => {
     await expect(modern).toContainText("moderncss.dev");
     await expect(modern).toContainText("Development › Frontend › CSS");
     await expect(modern.locator("mark").first()).toHaveText("Modern");
-    // A matched URL part is marked too.
     await page.getByRole("combobox").fill("moderncss");
     await expect(overlay.getByRole("option").first().locator("mark")).toHaveText(["moderncss"]);
   });
@@ -322,29 +308,15 @@ test.describe("search", () => {
       const overlay = page.getByTestId("search-overlay");
       const row = overlay.getByRole("option").first();
       await expect(row).toHaveAttribute("data-selected", "true");
-      const ratio = await row.evaluate((el) => {
-        // Computed colors can be `oklch(...)`: a 1x1 canvas turns any of them into sRGB bytes.
-        const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-        const channels = (css: string) => {
-          if (!ctx) return [0, 0, 0];
-          ctx.clearRect(0, 0, 1, 1);
-          ctx.fillStyle = css;
-          ctx.fillRect(0, 0, 1, 1);
-          return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
-        };
-        const luminance = (css: string) => {
-          const [r = 0, g = 0, b = 0] = channels(css).map((v) => {
-            const c = v / 255;
-            return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-          });
-          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        };
+      const colors = await row.evaluate((el) => {
         const secondary = el.querySelector("span.text-xs");
-        if (!secondary) return 0;
-        const fg = luminance(getComputedStyle(secondary).color);
-        const bg = luminance(getComputedStyle(el).backgroundColor);
-        return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+        if (!secondary) throw new Error("row has no secondary text");
+        return [getComputedStyle(secondary).color, getComputedStyle(el).backgroundColor] as const;
       });
+      const ratio = contrastRatio(
+        await colorToSrgb(page, colors[0]),
+        await colorToSrgb(page, colors[1]),
+      );
       expect(ratio).toBeGreaterThanOrEqual(4.5);
     });
   }
@@ -353,7 +325,6 @@ test.describe("search", () => {
 test.describe("folders", () => {
   test("sparse previews use a 2x2 grid; full ones keep 3x3", async () => {
     const preview = (name: string) => tile(name).locator(".folder-preview");
-    // Reading list (3) and News (4) are sparse; Development has many children.
     await expect(preview("Reading list")).toHaveClass(/folder-preview--2x2/);
     await expect(preview("Reading list")).toHaveAttribute("data-count", "3");
     await expect(preview("News")).toHaveClass(/folder-preview--2x2/);
@@ -388,18 +359,20 @@ test.describe("folders", () => {
   });
 
   test("a bookmark can be dropped into an empty folder's page", async () => {
-    // Drag GitHub onto the "Empty folder" tile, then open it.
-    const from = await tile("GitHub").locator(".tile-icon").boundingBox();
-    const to = await tile("Empty folder").locator(".tile-icon").boundingBox();
-    if (!from || !to) throw new Error("tiles not visible");
+    const mail = tileByLabel(page, "Mail", "dock");
+    await tile("Empty folder").click();
+    const empty = page.getByTestId("empty-folder");
+    const from = await mail.locator(".tile-icon").boundingBox();
+    const to = await empty.boundingBox();
+    if (!from || !to) throw new Error("dock tile or empty folder not visible");
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
     await page.mouse.down();
     await page.mouse.move(from.x + 30, from.y + 10, { steps: 4 });
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
     await page.mouse.up();
-    await expect(tile("GitHub")).toHaveCount(0);
-    await tile("Empty folder").click();
-    await expect(tile("GitHub")).toBeVisible();
+    await expect(tile("Mail")).toBeVisible();
+    await expect(empty).toHaveCount(0);
+    await expect(mail).toHaveCount(0);
   });
 });
 
@@ -436,7 +409,6 @@ test.describe("narrow top bar", () => {
         expect(strip.x).toBeGreaterThanOrEqual(0);
         expect(strip.x + strip.width).toBeLessThanOrEqual(width);
 
-        // Paste, clear, and search never get pushed off-screen by the root tabs.
         const controls = [
           page.getByTestId("cut-paste"),
           page.getByTestId("cut-clear"),
@@ -450,29 +422,29 @@ test.describe("narrow top bar", () => {
           expect(box.y + box.height).toBeLessThanOrEqual(56);
           await control.click({ trial: true });
         }
-        // The roots strip shrinks to the remaining space instead of overlapping its neighbors.
         const pasteBox = await boxOf(page.getByTestId("cut-paste"));
         expect(strip.x + strip.width).toBeLessThanOrEqual(pasteBox.x);
 
         const checkFocusedRoot = async (root: Locator) => {
           await expect(root).toBeFocused();
-          // Focusing scrolls the tab into the strip, with room for its 2px outline + 2px offset.
           await expect
             .poll(async () => {
               const box = await root.boundingBox();
               return box
-                ? box.x - 4 >= strip.x - 0.5 && box.x + box.width + 4 <= strip.x + strip.width + 0.5
+                ? box.x - FOCUS_RING_EXTENT >= strip.x - 0.5 &&
+                    box.x + box.width + FOCUS_RING_EXTENT <= strip.x + strip.width + 0.5
                 : false;
             })
             .toBe(true);
           const box = await boxOf(root);
-          expect(box.y - 4).toBeGreaterThanOrEqual(strip.y - 0.5);
-          expect(box.y + box.height + 4).toBeLessThanOrEqual(strip.y + strip.height + 0.5);
+          expect(box.y - FOCUS_RING_EXTENT).toBeGreaterThanOrEqual(strip.y - 0.5);
+          expect(box.y + box.height + FOCUS_RING_EXTENT).toBeLessThanOrEqual(
+            strip.y + strip.height + 0.5,
+          );
           await expect(root).toHaveCSS("outline-style", "solid");
           await expect(root).toHaveCSS("outline-width", "2px");
           await root.click({ trial: true });
         };
-        // Reach the outer root tabs with Tab so the keyboard focus ring is active.
         const activeRoot = () =>
           page.evaluate(() => {
             const roots = [...document.querySelectorAll(".topbar-root")];
@@ -487,7 +459,6 @@ test.describe("narrow top bar", () => {
         await page.keyboard.press("Tab");
         await checkFocusedRoot(rootTabs().last());
 
-        // Both outermost root tabs can be clicked and switch the active folder.
         await rootTabs().last().click();
         await expect(rootTabs().last()).toHaveAttribute("aria-current", "page");
         await waitForTiles(page);
@@ -523,7 +494,6 @@ test.describe("narrow top bar", () => {
     if (!first || !second || !third || !clipboard || !search) {
       throw new Error("top bar controls not visible");
     }
-    // Root gap stays 20px, top bar group gap stays 24px, and the whole row stays centered.
     expect(second.x - (first.x + first.width)).toBeCloseTo(20, 1);
     expect(third.x - (second.x + second.width)).toBeCloseTo(20, 1);
     expect(clipboard.x - (third.x + third.width)).toBeCloseTo(24, 1);
@@ -532,7 +502,6 @@ test.describe("narrow top bar", () => {
     expect(first.x).toBeGreaterThanOrEqual(25);
     expect(search.x + search.width).toBeLessThanOrEqual(1440 - 25);
 
-    // On wide screens the roots strip neither scrolls nor clips anything.
     const overflow = await strip.evaluate((el) => ({
       scrollWidth: el.scrollWidth,
       clientWidth: el.clientWidth,
@@ -544,6 +513,19 @@ test.describe("narrow top bar", () => {
 });
 
 test.describe("root tabs", () => {
+  test("switching the active tab does not change any tab's width", async () => {
+    const tabs = page.locator(".topbar-root");
+    const widths = () =>
+      tabs.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+    await expect(tabs.nth(0)).toHaveCSS("font-weight", "600");
+    await expect(tabs.nth(1)).toHaveCSS("font-weight", "500");
+    const before = await widths();
+    await tabs.nth(1).click();
+    await expect(tabs.nth(1)).toHaveCSS("font-weight", "600");
+    await expect(tabs.nth(0)).toHaveCSS("font-weight", "500");
+    expect(await widths()).toEqual(before);
+  });
+
   test("an empty root folder disappears from the tabs once you leave it", async () => {
     const tab = (name: string) => page.getByTestId("topbar").getByRole("button", { name });
     await expect(tab("Mobile Bookmarks")).toBeVisible();
@@ -554,7 +536,6 @@ test.describe("root tabs", () => {
     await page.keyboard.press("Delete");
     await page.getByTestId("delete-dialog").getByRole("button", { name: "Delete" }).click();
     await expect(page.getByTestId("empty-folder")).toBeVisible();
-    // Still on it: the tab stays, so the user is not left without a place.
     await expect(tab("Mobile Bookmarks")).toBeVisible();
 
     await tab("Bookmarks Bar").click();

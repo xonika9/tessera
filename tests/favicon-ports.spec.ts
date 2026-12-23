@@ -1,6 +1,12 @@
 import { createServer } from "node:http";
 import { expect, type Page, test } from "@playwright/test";
-import { launchExtension, solidPng, tileByLabel, waitForTiles } from "./helpers";
+import {
+  createBarBookmarks,
+  launchExtension,
+  solidPng,
+  tileByLabel,
+  waitForTiles,
+} from "./helpers";
 
 interface LocalIconServer {
   origin: string;
@@ -9,7 +15,6 @@ interface LocalIconServer {
   close(): Promise<void>;
 }
 
-/** Minimal local web service with a solid-color PNG icon and a cache-busting icon URL. */
 async function startLocalIconServer(initial: [number, number, number]): Promise<LocalIconServer> {
   let color = initial;
   let version = 1;
@@ -49,6 +54,11 @@ async function startLocalIconServer(initial: [number, number, number]): Promise<
         server.close((error) => (error ? reject(error) : resolve()));
       }),
   };
+}
+
+async function visitToStoreFavicon(page: Page, origin: string, settleMs: number) {
+  await page.goto(`${origin}/`);
+  await page.waitForTimeout(settleMs);
 }
 
 async function tileIconColor(page: Page, name: string): Promise<[number, number, number]> {
@@ -114,19 +124,14 @@ test("real chrome.* adapter: local services on different ports keep separate cac
   };
 
   try {
-    // Visit both services so Chromium's favicon database stores each page URL's icon.
     for (const origin of localOrigins) {
-      await page.goto(`${origin}/`);
-      await page.waitForTimeout(500);
+      await visitToStoreFavicon(page, origin, 500);
     }
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
-    await page.evaluate(async (urls) => {
-      const [root] = await chrome.bookmarks.getTree();
-      const bar = root?.children?.[0];
-      if (!bar) throw new Error("no bookmarks bar");
-      await chrome.bookmarks.create({ parentId: bar.id, title: "Local A", url: `${urls[0]}/` });
-      await chrome.bookmarks.create({ parentId: bar.id, title: "Local B", url: `${urls[1]}/` });
-    }, localOrigins);
+    await createBarBookmarks(page, [
+      { title: "Local A", url: `${serverA.origin}/` },
+      { title: "Local B", url: `${serverB.origin}/` },
+    ]);
     const main = page.getByTestId("main");
     await expect(main.getByTestId("bookmark-tile")).toHaveCount(2);
     await waitForTiles(page);
@@ -147,18 +152,15 @@ test("real chrome.* adapter: local services on different ports keep separate cac
     expect(initialKeys).toEqual(expect.arrayContaining([keyA, keyB]));
     expect(initialKeys.every((key) => !key.includes("/"))).toBe(true);
 
-    // Both icons survive a reload from the per-port cache entries.
     await page.reload();
     await waitForTiles(page);
     await expectColor("Local A", isRed);
     await expectColor("Local B", isBlue);
     expect(await faviconCacheKeys(page)).toEqual(expect.arrayContaining([keyA, keyB]));
 
-    // Change only service A's icon and refresh Chromium's favicon for its page.
     serverA.setColor([40, 180, 60]);
     const warm = await context.newPage();
-    await warm.goto(`${serverA.origin}/`);
-    await warm.waitForTimeout(600);
+    await visitToStoreFavicon(warm, serverA.origin, 600);
     await warm.close();
 
     await tileByLabel(page, "Local A").click({ button: "right" });

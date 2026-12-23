@@ -10,13 +10,19 @@ export function folderIdFromHash(hash: string): string | null {
   return new URLSearchParams(hash.replace(/^#/, "")).get("folder");
 }
 
+/** True for `javascript:` links, which Tessera never opens. */
+export function isBookmarklet(url: string): boolean {
+  return /^\s*javascript:/i.test(url);
+}
+
+function hostKeyFromUrl(url: URL): string {
+  return url.hostname.replace(/^www\./, "") || url.protocol.replace(/:$/, "");
+}
+
 /** Hostname without `www.`; falls back to the scheme for host-less URLs (`file:`, `about:`). */
 export function getHostKey(rawUrl: string): string {
   try {
-    const url = new URL(rawUrl);
-    const host = url.hostname.replace(/^www\./, "");
-    if (host) return host;
-    return url.protocol.replace(/:$/, "");
+    return hostKeyFromUrl(new URL(rawUrl));
   } catch {
     return rawUrl;
   }
@@ -28,15 +34,16 @@ export function getHostKey(rawUrl: string): string {
  * Public hosts keep host-only keying (one online lookup per host); paths never enter it.
  */
 export function getFaviconHostKey(rawUrl: string): string {
-  const host = getHostKey(rawUrl);
+  let url: URL;
   try {
-    const url = new URL(rawUrl);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return host;
-    if (getPublicHost(rawUrl) !== null) return host;
-    return url.port ? `${host}:${url.port}` : host;
+    url = new URL(rawUrl);
   } catch {
-    return host;
+    return rawUrl;
   }
+  const host = hostKeyFromUrl(url);
+  if (url.protocol !== "http:" && url.protocol !== "https:") return host;
+  if (publicHostFromUrl(url) !== null) return host;
+  return url.port ? `${host}:${url.port}` : host;
 }
 
 /** Readable name for a text tile: `github.com` → `github`, `news.bbc.co.uk` → `bbc`. */
@@ -110,6 +117,17 @@ function hasPrivateSuffix(host: string): boolean {
   });
 }
 
+function publicHostFromUrl(url: URL): string | null {
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.username || url.password) return null;
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (!host.includes(".")) return null;
+  // Any IP literal (IPv4 or bracketed IPv6) stays local; public IPs rarely have favicons worth fetching.
+  if (host.startsWith("[") || /^[\d.]+$/.test(host)) return null;
+  if (hasPrivateSuffix(host)) return null;
+  return host;
+}
+
 /**
  * Hostname of an `http(s)` URL that may be sent to a third-party favicon service,
  * or `null` for anything local or private: `localhost`, single-label hosts,
@@ -119,20 +137,11 @@ function hasPrivateSuffix(host: string): boolean {
  * (`chrome://`, `file://`, `about:`).
  */
 export function getPublicHost(rawUrl: string): string | null {
-  let url: URL;
   try {
-    url = new URL(rawUrl);
+    return publicHostFromUrl(new URL(rawUrl));
   } catch {
     return null;
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-  if (url.username || url.password) return null;
-  const host = url.hostname.toLowerCase().replace(/\.$/, "");
-  if (!host.includes(".")) return null;
-  // Any IP literal (IPv4 or bracketed IPv6) stays local; public IPs rarely have favicons worth fetching.
-  if (host.startsWith("[") || /^[\d.]+$/.test(host)) return null;
-  if (hasPrivateSuffix(host)) return null;
-  return host;
 }
 
 /**

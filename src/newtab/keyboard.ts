@@ -23,12 +23,17 @@ function producesText(event: KeyLike): boolean {
   return !event.metaKey && event.ctrlKey === event.altKey;
 }
 
+/** The key belongs to an IME composition (229 is how older engines report it). */
+function isImeEvent(event: KeyLike): boolean {
+  return event.isComposing === true || event.keyCode === 229;
+}
+
 /**
  * A key press that types one visible character: any script (Latin, Cyrillic, …), no shortcut
  * modifiers, not part of an IME composition, not whitespace or a named key like `Enter`.
  */
 export function isPrintableKey(event: KeyLike): boolean {
-  if (event.isComposing || event.keyCode === 229 || event.key === "Process") return false;
+  if (isImeEvent(event) || event.key === "Process") return false;
   if (!producesText(event)) return false;
   // One code point (so `Enter`, `Dead`, `ArrowUp` are out) that is not blank or a control character.
   if ([...event.key].length !== 1) return false;
@@ -49,11 +54,15 @@ export function resolveGlobalKey(
   event: KeyLike,
   options: { searchEnabled: boolean },
 ): GlobalKeyAction | null {
-  if (event.isComposing || event.keyCode === 229) return null;
+  if (isImeEvent(event)) return null;
   if (event.key === "?" && producesText(event)) return { type: "shortcuts" };
   if (!options.searchEnabled) return null;
-  const modifier = event.ctrlKey !== event.metaKey; // exactly one of ⌘ / Ctrl
-  if (modifier && !event.altKey && (event.key.toLowerCase() === "k" || event.code === "KeyK")) {
+  const hasExactlyOneModifier = event.ctrlKey !== event.metaKey;
+  if (
+    hasExactlyOneModifier &&
+    !event.altKey &&
+    (event.key.toLowerCase() === "k" || event.code === "KeyK")
+  ) {
     return { type: "search", query: "", caret: "select" };
   }
   if (event.key === "/" && producesText(event)) return { type: "search", query: "", caret: "end" };
@@ -77,11 +86,6 @@ const EDIT_SHORTCUT_CODES: Record<string, EditShortcutAction> = {
   KeyV: "paste",
 };
 
-/**
- * `⌘`/`Ctrl` + A/X/C/V by the character typed or the physical key, so the shortcuts keep
- * working on non-Latin layouts (Russian `ф`, `ч`, `с`, `м`). Rejects extra modifiers
- * (`Alt`, `Shift`), both Ctrl and Meta together, and IME composition.
- */
 function lookupEditShortcut(event: KeyLike): EditShortcutAction | null {
   return (
     EDIT_SHORTCUT_KEYS[event.key.toLowerCase()] ??
@@ -90,22 +94,24 @@ function lookupEditShortcut(event: KeyLike): EditShortcutAction | null {
   );
 }
 
+/**
+ * `⌘`/`Ctrl` + A/X/C/V by the character typed or the physical key, so the shortcuts keep
+ * working on non-Latin layouts (Russian `ф`, `ч`, `с`, `м`). Rejects extra modifiers
+ * (`Alt`, `Shift`), both Ctrl and Meta together, and IME composition.
+ */
 export function resolveEditShortcut(event: KeyLike): EditShortcutAction | null {
-  if (event.isComposing || event.keyCode === 229) return null;
+  if (isImeEvent(event)) return null;
   if (event.ctrlKey === event.metaKey || event.altKey || event.shiftKey) return null;
   return lookupEditShortcut(event);
 }
 
-export type NavigationKey = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Home" | "End";
+const NAVIGATION_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"] as const;
 
-export const NAVIGATION_KEYS: readonly string[] = [
-  "ArrowLeft",
-  "ArrowRight",
-  "ArrowUp",
-  "ArrowDown",
-  "Home",
-  "End",
-];
+export type NavigationKey = (typeof NAVIGATION_KEYS)[number];
+
+export function isNavigationKey(key: string): key is NavigationKey {
+  return (NAVIGATION_KEYS as readonly string[]).includes(key);
+}
 
 /**
  * Number of columns in a laid-out grid: how many leading tiles share the first tile's row.

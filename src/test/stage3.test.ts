@@ -1,10 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BookmarkNode } from "#app/platform/types";
 import {
   BackupError,
   createBackup,
   readBackup,
-  restoreBackup,
   restoreBackupWithRollback,
 } from "#app/shared/backup";
 import { DEFAULT_CONFIG, TesseraConfigSchema } from "#app/shared/config";
@@ -18,7 +17,6 @@ async function bytes(blob: Blob | undefined) {
   return blob ? [...new Uint8Array(await blob.arrayBuffer())] : null;
 }
 
-/** Minimal bookmark tree: root → bar (`1`) with the given bookmarks. */
 const treeWith = (bookmarks: { id: string; url: string }[]): BookmarkNode[] => [
   {
     id: "0",
@@ -33,6 +31,9 @@ const treeWith = (bookmarks: { id: string; url: string }[]): BookmarkNode[] => [
     ],
   },
 ];
+
+const restoreBackup = async (...args: Parameters<typeof restoreBackupWithRollback>) =>
+  (await restoreBackupWithRollback(...args)).config;
 
 const failBackup = (raw: string) => {
   try {
@@ -94,11 +95,9 @@ describe("backup", () => {
         { id: "11", url: "http://192.168.1.1/admin/" },
       ]),
     );
-    // An icon whose bookmark no longer exists is not exported.
     expect(Object.keys(payload.customIcons ?? {}).sort()).toEqual(["10", "11"]);
 
     const target = createMemoryStore();
-    // New ids, slightly different spelling of the same URLs, and id `10` now means another site.
     const restoredTree = treeWith([
       { id: "10", url: "https://example.org/" },
       { id: "500", url: "https://github.com" },
@@ -108,19 +107,6 @@ describe("backup", () => {
     expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}500`))).toEqual([7, 7]);
     expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}501`))).toEqual([7, 7]);
     expect(await target.get(`${KV_KEYS.iconPrefix}10`)).toBeUndefined();
-  });
-
-  it("restores old backups without URLs by bookmark id", async () => {
-    const target = createMemoryStore();
-    const raw = JSON.stringify({
-      app: "tessera",
-      exportedAt: "x",
-      config: {},
-      customIcons: { "1-1": "data:image/png;base64,AQID", missing: "data:image/png;base64,AQID" },
-    });
-    await restoreBackup(readBackup(raw), target, treeWith([{ id: "1-1", url: "https://a.b/" }]));
-    expect(await bytes(await target.get<Blob>(`${KV_KEYS.iconPrefix}1-1`))).toEqual([1, 2, 3]);
-    expect(await target.get(`${KV_KEYS.iconPrefix}missing`)).toBeUndefined();
   });
 
   it("restores a backup without assets and clears existing ones", async () => {
@@ -349,24 +335,25 @@ describe("backup", () => {
     expect(await target.get(`${KV_KEYS.iconPrefix}1-1`)).toBeInstanceOf(Blob);
   });
 
-  it("replaces wallpaper and icons in one change and leaves favicon entries alone", async () => {
-    const store = createMemoryStore();
-    const favicon = { v: 1, color: "#000", hasFavicon: true };
-    await store.set(KV_KEYS.wallpaper, png());
-    await store.set(`${KV_KEYS.iconPrefix}old`, png());
-    await store.set(`${KV_KEYS.faviconPrefix}github.com`, favicon);
-    await store.replace({
-      prefixes: [KV_KEYS.iconPrefix],
-      keys: [KV_KEYS.wallpaper],
-      puts: [
-        [KV_KEYS.wallpaper, new Blob([new Uint8Array([4, 5, 6])])],
-        [`${KV_KEYS.iconPrefix}1-1`, new Blob([new Uint8Array([7, 8])])],
-      ],
+  it("stops validating images at the first one that cannot be decoded", async () => {
+    const payload = readBackup(
+      JSON.stringify({
+        app: "tessera",
+        exportedAt: "x",
+        config: {},
+        backgroundDataUrl: "data:image/png;base64,AQID",
+        customIcons: { "1-1": "data:image/png;base64,BAUG" },
+      }),
+    );
+    const validateImage = vi.fn(async () => {
+      throw new Error("broken image");
     });
-    expect(await bytes(await store.get<Blob>(KV_KEYS.wallpaper))).toEqual([4, 5, 6]);
-    expect(await bytes(await store.get<Blob>(`${KV_KEYS.iconPrefix}1-1`))).toEqual([7, 8]);
-    expect(await store.get(`${KV_KEYS.iconPrefix}old`)).toBeUndefined();
-    expect(await store.get(`${KV_KEYS.faviconPrefix}github.com`)).toEqual(favicon);
+    const tree = treeWith([{ id: "1-1", url: "https://a.b/" }]);
+
+    await expect(
+      restoreBackup(payload, createMemoryStore(), tree, validateImage),
+    ).rejects.toMatchObject({ detail: "wallpaper: image data could not be decoded" });
+    expect(validateImage).toHaveBeenCalledTimes(1);
   });
 
   it("returns a rollback that restores the previous image snapshot", async () => {

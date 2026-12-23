@@ -30,8 +30,8 @@ export function beginMarquee(event: ReactPointerEvent<HTMLElement>) {
   if (target.closest("[data-node-id]") || target.closest(INTERACTIVE_SELECTOR)) return;
   const container = event.currentTarget;
   const containerRect = container.getBoundingClientRect();
-  // Ignore presses on the scrollbar gutter.
-  if (event.clientX >= containerRect.left + container.clientWidth) return;
+  const onScrollbar = event.clientX >= containerRect.left + container.clientWidth;
+  if (onScrollbar) return;
 
   const ui = useUiStore.getState();
   const initialSelection = ui.selection.ids;
@@ -66,7 +66,7 @@ export function beginMarquee(event: ReactPointerEvent<HTMLElement>) {
   const startClient = { x: event.clientX, y: event.clientY };
   let pointer = startClient;
   let moved = false;
-  let hitKey: string | null = null;
+  let lastSelectedHitKey: string | null = null;
   let done = false;
 
   const update = () => {
@@ -90,8 +90,8 @@ export function beginMarquee(event: ReactPointerEvent<HTMLElement>) {
     const hits = tiles.filter((t) => intersects(t.rect, rect)).map((t) => t.id);
     // Re-select only when the covered tiles change, not on every pointer move.
     const key = hits.join(" ");
-    if (key === hitKey) return;
-    hitKey = key;
+    if (key === lastSelectedHitKey) return;
+    lastSelectedHitKey = key;
     ui.select([...new Set([...base, ...hits])]);
   };
 

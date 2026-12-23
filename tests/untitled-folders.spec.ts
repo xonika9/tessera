@@ -8,7 +8,6 @@ interface BookmarkEvents {
   removed: string[];
 }
 
-/** Reads id/title pairs so a test can assert the raw Chrome bookmarks were never rewritten. */
 async function readNodeTitle(page: Page, id: string): Promise<string | undefined> {
   return page.evaluate(async (nodeId) => {
     const [node] = await chrome.bookmarks.get(nodeId);
@@ -62,7 +61,6 @@ test("untitled folders use localized fallbacks across the New Tab page without c
     const whitespaceTile = main.locator(`[data-node-id="${ids.whitespace}"]`);
     const emptyTile = main.locator(`[data-node-id="${ids.empty}"]`);
 
-    // English: visible tile labels, accessible names with link counts, breadcrumb, raw edit input.
     await expect(whitespaceTile.locator(".tile-label")).toHaveText("Untitled folder");
     await expect(whitespaceTile).toHaveAccessibleName("Untitled folder, folder, 1 bookmark");
     await expect(emptyTile.locator(".tile-label")).toHaveText("Untitled folder");
@@ -83,7 +81,6 @@ test("untitled folders use localized fallbacks across the New Tab page without c
     await page.keyboard.press("Escape");
     await expect(folderDialog).toHaveCount(0);
 
-    // English search: untitled folders are findable by their fallback and show it in result paths.
     await page.getByTestId("search-button").click();
     const overlay = page.getByTestId("search-overlay");
     await page.getByRole("combobox").fill("untitled");
@@ -96,7 +93,6 @@ test("untitled folders use localized fallbacks across the New Tab page without c
     await page.keyboard.press("Escape");
     await expect(overlay).toHaveCount(0);
 
-    // English folder picker.
     await main.getByRole("link", { name: "Loose link" }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Move to…" }).click();
     const moveDialog = page.getByTestId("move-dialog");
@@ -106,7 +102,6 @@ test("untitled folders use localized fallbacks across the New Tab page without c
     await page.keyboard.press("Escape");
     await expect(moveDialog).toHaveCount(0);
 
-    // Russian: the same fallback updates live across all surfaces.
     await serviceWorker.evaluate(() => chrome.storage.local.set({ config: { language: "ru" } }));
     await expect(whitespaceTile.locator(".tile-label")).toHaveText("Папка без названия");
     await expect(whitespaceTile).toHaveAccessibleName("Папка без названия, папка, 1 закладка");
@@ -148,7 +143,6 @@ test("untitled folders use localized fallbacks across the New Tab page without c
     ).toHaveCount(2);
     await page.keyboard.press("Escape");
 
-    // The raw browser bookmark tree still holds the original whitespace/empty titles, with no writes.
     expect(await readNodeTitle(page, ids.whitespace)).toBe("   ");
     expect(await readNodeTitle(page, ids.empty)).toBe("");
     const events = await serviceWorker.evaluate(

@@ -1,5 +1,5 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { launchExtension, tileByLabel, waitForTiles } from "./helpers";
+import { createBarBookmarks, launchExtension, tileByLabel, waitForTiles } from "./helpers";
 
 let context: BrowserContext;
 let page: Page;
@@ -9,29 +9,17 @@ async function seedTwoBookmarks() {
   context = launched.context;
   page = await context.newPage();
   await page.goto(`chrome-extension://${launched.extensionId}/newtab.html`);
-  const ids = await page.evaluate(async () => {
-    const [root] = await chrome.bookmarks.getTree();
-    const bar = root?.children?.[0];
-    if (!bar) throw new Error("no bookmarks bar");
-    const target = await chrome.bookmarks.create({
-      parentId: bar.id,
-      title: "Vanishing target",
-      url: "https://example.com/vanishing",
-    });
-    const keep = await chrome.bookmarks.create({
-      parentId: bar.id,
-      title: "Keep target",
-      url: "https://example.com/keep",
-    });
-    return { target: target.id, keep: keep.id };
-  });
+  const [targetId] = await createBarBookmarks(page, [
+    { title: "Vanishing target", url: "https://example.com/vanishing" },
+    { title: "Keep target", url: "https://example.com/keep" },
+  ]);
   await expect(tileByLabel(page, "Vanishing target")).toBeVisible();
   await expect(tileByLabel(page, "Keep target")).toBeVisible();
   await waitForTiles(page);
   const other = await context.newPage();
   await other.goto(`chrome-extension://${launched.extensionId}/newtab.html`);
   await waitForTiles(other);
-  return { ids, other };
+  return { targetId, other };
 }
 
 async function openIconDialog(target: Page, title: string) {
@@ -49,10 +37,10 @@ test.afterEach(async () => {
 });
 
 test("deleting the bookmark behind IconDialog clears it, restores focus, and unblocks keys", async () => {
-  const { ids, other } = await seedTwoBookmarks();
+  const { targetId, other } = await seedTwoBookmarks();
   const dialog = await openIconDialog(page, "Vanishing target");
 
-  await other.evaluate((id) => chrome.bookmarks.remove(id), ids.target);
+  await other.evaluate((id) => chrome.bookmarks.remove(id), targetId);
   await expect(dialog).toHaveCount(0);
   await expect(tileByLabel(page, "Vanishing target")).toHaveCount(0);
   await expect(page.getByTestId("search-button")).toBeFocused();
@@ -72,10 +60,10 @@ test("deleting the bookmark behind IconDialog clears it, restores focus, and unb
 });
 
 test("switching rapidly to another dialog keeps the new dialog open", async () => {
-  const { ids, other } = await seedTwoBookmarks();
+  const { targetId, other } = await seedTwoBookmarks();
   const dialog = await openIconDialog(page, "Vanishing target");
 
-  const removal = other.evaluate((id) => chrome.bookmarks.remove(id), ids.target);
+  const removal = other.evaluate((id) => chrome.bookmarks.remove(id), targetId);
   await expect(dialog).toHaveCount(0);
 
   const nextDialog = await openIconDialog(page, "Keep target");

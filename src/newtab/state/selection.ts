@@ -1,4 +1,4 @@
-/** Pure selection reducer: `Shift+Click` toggles a tile; marquee replaces or extends. */
+/** Selected bookmarks and folders, in the order they were picked. */
 export interface Selection {
   ids: string[];
 }

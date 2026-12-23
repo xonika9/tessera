@@ -21,7 +21,6 @@ function pixels(...entries: [number, number, number, number, number][]): number[
   return out;
 }
 
-/** Square RGBA image painted by `paint(x, y)`; `null` = transparent pixel. */
 function image(size: number, paint: (x: number, y: number) => [number, number, number] | null) {
   const out: number[] = [];
   for (let y = 0; y < size; y++) {
@@ -38,13 +37,11 @@ const within = (x: number, y: number, cx: number, cy: number, r: number) =>
 
 describe("pickTileStyle", () => {
   it("paints a black icon with a small red dot as a graphite tile", () => {
-    // Black square with a white glyph stroke and a small red notification dot.
     const data = image(32, (x, y) => {
       if (within(x, y, 26, 6, 3)) return [235, 40, 40];
       if (Math.abs(x - y) <= 1 && x > 6 && x < 26) return [255, 255, 255];
       return [8, 8, 8];
     });
-    // Pure black field → the darkest graphite of the allowed #0e0e0e–#1a1a1a range.
     expect(pickTileStyle(data)).toEqual({ tone: "dark", color: "#0e0e0e" });
   });
 
@@ -107,8 +104,8 @@ describe("tile colors", () => {
   });
 
   it("maps a host to a stable fallback color", () => {
-    expect(fallbackColorForHost("example.org")).toBe(fallbackColorForHost("example.org"));
-    expect(FALLBACK_TILE_COLORS).toContain(fallbackColorForHost("wiki.internal"));
+    expect(fallbackColorForHost("example.org")).toBe("#00838f");
+    expect(fallbackColorForHost("wiki.internal")).toBe("#3b6fd4");
   });
 });
 

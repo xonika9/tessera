@@ -30,20 +30,18 @@ const TIMEOUT_MS = 6000;
 const MIN_BYTES = 64;
 const MAX_BYTES = 256 * 1024;
 
-/** Pixel width of a raster image: `Infinity` for SVG, `0` when `createImageBitmap` cannot decode it. */
-async function imageWidth(blob: Blob, type: string): Promise<number> {
+async function shortestSide(blob: Blob, type: string): Promise<number> {
   if (type.includes("svg")) return Number.POSITIVE_INFINITY;
   try {
     const bitmap = await createImageBitmap(blob);
-    const width = Math.min(bitmap.width, bitmap.height);
+    const side = Math.min(bitmap.width, bitmap.height);
     bitmap.close();
-    return width;
+    return side;
   } catch {
     return 0;
   }
 }
 
-/** Normalized `image/*` MIME type from the response headers, or `null` when unusable. */
 function responseImageType(response: Response): string | null {
   const header = response.headers.get("content-type");
   if (!header) return null;
@@ -51,7 +49,6 @@ function responseImageType(response: Response): string | null {
   return /^image\/[a-z0-9.+-]+$/.test(type) ? type : null;
 }
 
-/** Rejects malformed or out-of-range `Content-Length` before the body is read. */
 function contentLengthAllowed(response: Response): boolean {
   const header = response.headers.get("content-length");
   if (header === null) return true;
@@ -90,10 +87,10 @@ export async function fetchRemoteFavicon(
       const blob = await response.blob();
       if (signal?.aborted) return null;
       if (blob.size < MIN_BYTES || blob.size > MAX_BYTES) continue;
-      const width = await imageWidth(blob, type);
+      const side = await shortestSide(blob, type);
       if (signal?.aborted) return null;
-      if (!(width > 0)) continue;
-      if (minSize && width < minSize) continue;
+      if (!(side > 0)) continue;
+      if (minSize && side < minSize) continue;
       return await blobToDataUrl(blob.type === type ? blob : new Blob([blob], { type }));
     } catch {
       if (signal?.aborted) return null;

@@ -10,13 +10,13 @@ import {
 } from "#app/components/ui/command";
 import { Dialog, DialogContent, DialogTitle } from "#app/components/ui/dialog";
 import { openUrl } from "#app/newtab/actions";
-import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
-import { faviconLayout, useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
+import { useBookmarkArtwork } from "#app/newtab/favicon/use-bookmark-artwork";
+import { restoreFocus } from "#app/newtab/focus";
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { recordOpened, useRecentsStore } from "#app/newtab/state/recents";
-import { claimEscape, hasOverlay, useUiStore } from "#app/newtab/state/ui-store";
+import { onDismiss, useUiStore } from "#app/newtab/state/ui-store";
 import type { BookmarkNode } from "#app/platform/types";
 import { LIGHT_TILE_COLOR } from "#app/shared/color";
 import {
@@ -43,9 +43,8 @@ function ResultIcon({ node }: { node: BookmarkNode }) {
 }
 
 function BookmarkResultIcon({ id, url }: { id: string; url: string }) {
-  const custom = useCustomIcon(id);
-  const visual = useFaviconVisual(url, custom.status === "absent");
   const tileStyle = useConfigStore((s) => s.config.icons.tileStyle);
+  const { custom, visual, layout } = useBookmarkArtwork(id, url, tileStyle);
   if (custom.status === "present") {
     return (
       <span className={ICON_BOX}>
@@ -53,8 +52,6 @@ function BookmarkResultIcon({ id, url }: { id: string; url: string }) {
       </span>
     );
   }
-  // Same look as the grid tiles (`icons.tileStyle`).
-  const layout = visual?.faviconUrl ? faviconLayout(visual, tileStyle) : undefined;
   return (
     <span
       className={`${ICON_BOX} ${layout === "plain" ? "ring-1 ring-foreground/10 ring-inset" : ""}`}
@@ -112,8 +109,7 @@ function ResultRow({ result, query, mainFolderTitle, onPointerDown, onSelect }: 
   return (
     <CommandItem
       value={node.id}
-      // No trailing check mark: it would reserve empty space on the right.
-      className="gap-3 [&>svg:last-child]:hidden"
+      className="gap-3"
       onPointerDown={onPointerDown}
       onSelect={onSelect}
     >
@@ -143,7 +139,6 @@ export function SearchOverlay() {
   return <SearchPanel initialQuery={search.query} caret={search.caret} />;
 }
 
-/** Bookmark search: shadcn `Command` inside a `Dialog`; ranking comes from `searchBookmarks`. */
 function SearchPanel({ initialQuery, caret }: { initialQuery: string; caret: "select" | "end" }) {
   const index = useBookmarksStore((s) => s.index);
   const openFolder = useBookmarksStore((s) => s.openFolder);
@@ -151,7 +146,6 @@ function SearchPanel({ initialQuery, caret }: { initialQuery: string; caret: "se
   const openInNewTab = useConfigStore((s) => s.config.search.openInNewTab);
   const t = useT();
   const [query, setQuery] = useState(initialQuery);
-  const [selected, setSelected] = useState("");
   /** Cmd/Ctrl held on the Enter or click that picked the result → open it in the background. */
   const openInBackground = useRef(false);
   const tree = useBookmarksStore((s) => s.tree);
@@ -171,22 +165,7 @@ function SearchPanel({ initialQuery, caret }: { initialQuery: string; caret: "se
 
   // Focus before the dialog took it (`autoFocus` runs before Base UI looks, so it cannot know).
   const opener = useRef(document.activeElement);
-  // Closing hands focus back there; from a bare page or a vanished menu item, to the search
-  // button. A folder chosen in the results moves focus itself first, and is left alone.
-  useEffect(
-    () => () =>
-      queueMicrotask(() => {
-        const active = document.activeElement;
-        if (hasOverlay() || (active && active !== document.body)) return;
-        const before = opener.current;
-        const target =
-          before instanceof HTMLElement && before.isConnected && before !== document.body
-            ? before
-            : document.querySelector<HTMLElement>('[data-testid="search-button"]');
-        target?.focus();
-      }),
-    [],
-  );
+  useEffect(() => () => restoreFocus(opener.current, '[data-testid="search-button"]'), []);
 
   const choose = (result: SearchResult | undefined) => {
     if (!result) return;
@@ -220,17 +199,9 @@ function SearchPanel({ initialQuery, caret }: { initialQuery: string; caret: "se
   );
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open, details) => {
-        if (open) return;
-        claimEscape(details);
-        closeSearch();
-      }}
-    >
+    <Dialog open onOpenChange={onDismiss(closeSearch)}>
       <DialogContent
         showCloseButton={false}
-        // The grid behind stays sharp: only a light dim, no blur.
         overlayClassName="supports-backdrop-filter:backdrop-blur-none"
         data-testid="search-overlay"
         className="top-[72px] translate-y-0 overflow-hidden p-0 sm:max-w-xl"
@@ -239,8 +210,6 @@ function SearchPanel({ initialQuery, caret }: { initialQuery: string; caret: "se
         <Command
           shouldFilter={false}
           loop
-          value={selected}
-          onValueChange={setSelected}
           onKeyDown={(event) => {
             openInBackground.current = event.metaKey || event.ctrlKey;
           }}
@@ -254,7 +223,6 @@ function SearchPanel({ initialQuery, caret }: { initialQuery: string; caret: "se
             onValueChange={setQuery}
             onFocus={(event) => {
               const input = event.currentTarget;
-              // Typed text (`/`, a letter) keeps the caret after it; a prefilled host is selected.
               if (caret === "end") input.setSelectionRange(input.value.length, input.value.length);
               else input.select();
             }}

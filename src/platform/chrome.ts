@@ -1,8 +1,15 @@
 import { isMockDocumentUrl } from "#app/platform/mode";
 import { fetchRemoteFavicon } from "#app/platform/remote-favicon";
-import { type BookmarkNode, type PlatformAdapters, SETTINGS_WINDOW } from "#app/platform/types";
+import {
+  type BookmarkNode,
+  centerWithin,
+  type PlatformAdapters,
+  SETTINGS_WINDOW,
+  type WindowBounds,
+} from "#app/platform/types";
 import { broadcast } from "#app/shared/broadcast";
 import type { SettingsSection } from "#app/shared/settings-sections";
+import { isBookmarklet } from "#app/shared/url";
 
 function mapChromeNode(node: chrome.bookmarks.BookmarkTreeNode): BookmarkNode {
   return {
@@ -15,12 +22,6 @@ function mapChromeNode(node: chrome.bookmarks.BookmarkTreeNode): BookmarkNode {
   };
 }
 
-function isBookmarklet(url: string): boolean {
-  return /^\s*javascript:/i.test(url);
-}
-
-type WindowBounds = { left: number; top: number; width: number; height: number };
-
 function screenBounds(): WindowBounds | null {
   if (typeof window === "undefined" || !window.screen) return null;
   const screen = window.screen as Screen & { availLeft?: number; availTop?: number };
@@ -30,14 +31,6 @@ function screenBounds(): WindowBounds | null {
     top: screen.availTop ?? 0,
     width: screen.availWidth,
     height: screen.availHeight,
-  };
-}
-
-function centerWithin(host: WindowBounds, width: number, height: number) {
-  return {
-    left: Math.round(host.left + (host.width - width) / 2),
-    // Keep the title bar inside the host window when the host is shorter than Settings.
-    top: Math.max(host.top, Math.round(host.top + (host.height - height) / 2)),
   };
 }
 
@@ -279,8 +272,6 @@ export function createChromePlatform(): PlatformAdapters {
           }
           return failed;
         }
-        // Never pass a bookmarklet to the browser, and never retry an incognito failure
-        // as a normal window.
         if (urls.some(isBookmarklet)) return urls.length;
         try {
           await chrome.windows.create({ url: urls, incognito: target === "incognito" });

@@ -46,7 +46,7 @@ export interface MenuItem {
 
 export type MenuEntry = MenuItem | { type: "divider" };
 
-/** Shortcuts `App.tsx` handles, as shown in menu rows and the shortcuts sheet. */
+/** Shortcuts shown in menu rows and the shortcuts sheet. */
 export type ShortcutId =
   | "cut"
   | "copy"
@@ -69,7 +69,7 @@ export function shortcutLabel(id: ShortcutId, mac = isMac()): string {
   return mac ? `⌘${key}` : `Ctrl+${key}`;
 }
 
-const ICONS: Record<string, LucideIcon> = {
+const ICONS = {
   search: Search,
   "add-bookmark": BookmarkPlus,
   "add-folder": FolderPlus,
@@ -91,16 +91,20 @@ const ICONS: Record<string, LucideIcon> = {
   edit: Pencil,
   delete: Trash2,
   icon: ImageIcon,
-};
+} satisfies Record<string, LucideIcon>;
 
-const SHORTCUT_IDS = new Set<string>(["cut", "copy", "paste", "delete"]);
+type MenuItemId = keyof typeof ICONS;
 
-const item = (id: string, label: string, run: () => void, disabled = false): MenuEntry => ({
+/** Menu rows that show their shortcut. */
+const SHORTCUT_IDS: ReadonlySet<string> = new Set<ShortcutId>(["cut", "copy", "paste", "delete"]);
+const showsShortcut = (id: string): id is ShortcutId => SHORTCUT_IDS.has(id);
+
+const item = (id: MenuItemId, label: string, run: () => void, disabled = false): MenuEntry => ({
   type: "item",
   id,
   label,
-  icon: ICONS[id] ?? Settings,
-  shortcut: SHORTCUT_IDS.has(id) ? shortcutLabel(id as ShortcutId) : undefined,
+  icon: ICONS[id],
+  shortcut: showsShortcut(id) ? shortcutLabel(id) : undefined,
   destructive: id === "delete",
   run,
   disabled,
@@ -141,17 +145,13 @@ export function buildMenu(menu: MenuState, t: Translate): MenuEntry[] {
   const { ids, targetId } = menu;
   const target = index.get(targetId);
   const single = ids.length === 1;
+  const urls = collectUrls(ids);
+  const pasteHere = () =>
+    menu.kind === "folder" ? paste(targetId) : paste(target?.parentId ?? "", targetId);
   const clipboardOps: MenuEntry[] = [
     item("cut", t("menu.cut"), () => cutOrCopy("cut", ids)),
     item("copy", t("menu.copy"), () => cutOrCopy("copy", ids)),
-    menu.kind === "folder"
-      ? item("paste", t("menu.paste"), () => void paste(targetId), !hasClipboard)
-      : item(
-          "paste",
-          t("menu.paste"),
-          () => void paste(target?.parentId ?? "", targetId),
-          !hasClipboard,
-        ),
+    item("paste", t("menu.paste"), () => void pasteHere(), !hasClipboard),
   ];
   const editOps: MenuEntry[] = [
     item(
@@ -165,7 +165,6 @@ export function buildMenu(menu: MenuState, t: Translate): MenuEntry[] {
   const moveOp = item("move", t("menu.moveTo"), () => ui.openDialog({ kind: "move", ids }));
 
   if (menu.kind === "folder") {
-    const urls = collectUrls(ids);
     const none = urls.length === 0;
     const count = urls.length;
     return [
@@ -197,7 +196,6 @@ export function buildMenu(menu: MenuState, t: Translate): MenuEntry[] {
     ];
   }
 
-  const urls = collectUrls(ids);
   return [
     item("open-tab", t("menu.openNewTab"), () => openUrlsConfirmed(urls, "tab")),
     item("open-window", t("menu.openNewWindow"), () => openUrlsConfirmed(urls, "window")),
@@ -229,7 +227,6 @@ function openMenuAt(tile: Element | null, x: number, y: number, folderId: string
     return;
   }
   let ids = ui.selection.ids;
-  // A repeated request for the menu already open on this tile keeps what its first one decided.
   const current = ui.menu?.kind === "empty" ? null : ui.menu;
   const createdSelection =
     current?.targetId === id ? current.createdSelection === true : !ids.includes(id);

@@ -1,3 +1,4 @@
+import { createSubtree } from "#app/newtab/state/subtree";
 import type { BookmarkNode, BookmarksAdapter } from "#app/platform/types";
 import { indexTree, type NodeIndex, topLevelIds } from "#app/shared/tree";
 
@@ -8,20 +9,29 @@ export interface DeletedItem {
   index: number;
 }
 
+/** A node with its parent and raw position there (-1 when the parent does not list it). */
+function locate(
+  index: NodeIndex,
+  id: string,
+): { node: BookmarkNode; parent: BookmarkNode; at: number } | null {
+  const node = index.get(id);
+  const parent = node?.parentId === undefined ? undefined : index.get(node.parentId);
+  if (!node || !parent) return null;
+  return { node, parent, at: (parent.children ?? []).findIndex((c) => c.id === id) };
+}
+
 /** Captures what `removeTree` is about to destroy. Duplicates and nodes inside another listed node are skipped. */
 export function snapshotDeleted(index: NodeIndex, ids: string[]): DeletedItem[] {
   const items: DeletedItem[] = [];
   for (const id of topLevelIds(index, ids)) {
-    const node = index.get(id);
-    const parent = node?.parentId === undefined ? undefined : index.get(node.parentId);
-    if (!node || !parent) continue;
-    const at = (parent.children ?? []).findIndex((c) => c.id === id);
+    const found = locate(index, id);
+    if (!found) continue;
+    const { node, parent, at } = found;
     items.push({ node: structuredClone(node), parentId: parent.id, index: Math.max(at, 0) });
   }
   return items;
 }
 
-/** Ids of every node in the captured subtrees. */
 export function deletedNodeIds(items: DeletedItem[]): string[] {
   const out: string[] = [];
   const walk = (node: BookmarkNode) => {
@@ -48,26 +58,13 @@ export async function restoreDeleted(
   const lengths = new Map<string, number>();
   const lengthOf = (id: string) => lengths.get(id) ?? index.get(id)?.children?.length ?? 0;
 
-  const create = async (node: BookmarkNode, parentId: string, at?: number) => {
-    const created = await bookmarks.create({
-      parentId,
-      index: at,
-      title: node.title,
-      url: node.url,
-    });
-    onCreated?.(node.id, created.id);
-    if (node.url === undefined) {
-      for (const child of node.children ?? []) await create(child, created.id);
-    }
-  };
-
   // Ascending positions per parent: each insert lands where the node originally was.
   const ordered = [...items].sort((a, b) => a.index - b.index);
   for (const item of ordered) {
     const parentId = index.has(item.parentId) ? item.parentId : fallback;
     if (parentId === undefined) continue;
     const at = Math.min(item.index, lengthOf(parentId));
-    await create(item.node, parentId, at);
+    await createSubtree(bookmarks, item.node, parentId, at, onCreated);
     lengths.set(parentId, lengthOf(parentId) + 1);
   }
 }
@@ -83,16 +80,14 @@ export interface PositionItem {
 export function snapshotPositions(index: NodeIndex, ids: string[]): PositionItem[] {
   const items: PositionItem[] = [];
   for (const id of topLevelIds(index, ids)) {
-    const node = index.get(id);
-    const parent = node?.parentId === undefined ? undefined : index.get(node.parentId);
-    if (!node || !parent) continue;
-    const siblings = parent.children ?? [];
-    const at = siblings.findIndex((c) => c.id === id);
+    const found = locate(index, id);
+    if (!found) continue;
+    const { parent, at } = found;
     items.push({
       id,
       parentId: parent.id,
       index: Math.max(at, 0),
-      predecessorId: at > 0 ? (siblings[at - 1]?.id ?? null) : null,
+      predecessorId: at > 0 ? (parent.children?.[at - 1]?.id ?? null) : null,
     });
   }
   return items;
@@ -101,11 +96,8 @@ export function snapshotPositions(index: NodeIndex, ids: string[]): PositionItem
 /** The subset of `items` that is no longer where it was (parent or position changed). */
 export function changedPositions(after: NodeIndex, items: PositionItem[]): PositionItem[] {
   return items.filter((item) => {
-    const node = after.get(item.id);
-    const parent = node?.parentId === undefined ? undefined : after.get(node.parentId);
-    if (!node || !parent) return false;
-    const at = (parent.children ?? []).findIndex((c) => c.id === item.id);
-    return parent.id !== item.parentId || at !== item.index;
+    const found = locate(after, item.id);
+    return found !== null && (found.parent.id !== item.parentId || found.at !== item.index);
   });
 }
 

@@ -3,7 +3,7 @@ import { useConfigStore } from "#app/newtab/state/config-store";
 import { getPlatform } from "#app/platform/index";
 import { createTranslator, type Locale, resolveLocale, type Translate } from "#app/shared/i18n";
 
-export function useLocale(): Locale {
+function useLocale(): Locale {
   const preference = useConfigStore((s) => s.config.language);
   return resolveLocale(preference, getPlatform().i18n.getUILanguage());
 }
@@ -27,7 +27,6 @@ export function useDocumentLanguage() {
   }, [locale]);
 }
 
-/** Keeps the New Tab page title in sync with the active interface language. */
 export function useDocumentTitle() {
   const t = useT();
   useEffect(() => {

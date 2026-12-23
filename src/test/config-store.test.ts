@@ -1,22 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StorageAdapter } from "#app/platform/types";
 import { DEFAULT_CONFIG, type TesseraConfig, TesseraConfigSchema } from "#app/shared/config";
-
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (reason?: unknown) => void;
-}
-
-function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
+import { type Deferred, deferred } from "#app/test/helpers";
 
 const stops: (() => void)[] = [];
 
@@ -88,7 +73,6 @@ describe("config store persistence", () => {
 
     const write = store.getState().updateConfig(unsaved);
     const rejection = write.catch((error: unknown) => error);
-    // Optimistic live preview before storage settles.
     expect(store.getState().config.layout.maxColumns).toBe(7);
     gate(0).reject(new Error("storage quota exceeded"));
 
@@ -97,7 +81,6 @@ describe("config store persistence", () => {
     expect(store.getState().saveError).toBe(true);
     expect(persisted()).toEqual(saved);
 
-    // A later successful write clears the error and stays applied.
     const retry = store.getState().updateConfig(unsaved);
     gate(1).resolve();
     await retry;
@@ -117,13 +100,11 @@ describe("config store persistence", () => {
     const second = store.getState().updateConfig(newer);
     expect(store.getState().config.layout.maxColumns).toBe(7);
 
-    // The newer write settles first and confirms its value.
     gate(1).resolve();
     await second;
     expect(store.getState().config.layout.maxColumns).toBe(7);
     expect(store.getState().saveError).toBe(false);
 
-    // The older write fails afterwards; it must not roll the store back.
     gate(0).reject(new Error("late failure"));
     expect(await firstError).toBeInstanceOf(Error);
     expect(store.getState().config.layout.maxColumns).toBe(7);
@@ -159,7 +140,6 @@ describe("config store persistence", () => {
     gate(1).resolve();
     await second;
 
-    // Each drag step updates the store once; the storage echo is skipped.
     expect(seen).toEqual([20, 25]);
     expect(store.getState().config.layout.columnGap).toBe(25);
     expect(store.getState().saveError).toBe(false);

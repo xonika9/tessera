@@ -15,7 +15,7 @@ interface ToastState {
 }
 
 /** Default time a toast stays up; long enough to notice a deletion and reach for Undo. */
-export const TOAST_DURATION_MS = 8000;
+const TOAST_DURATION_MS = 8000;
 
 let nextId = 1;
 

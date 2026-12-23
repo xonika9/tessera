@@ -13,8 +13,8 @@ import { moveNodes } from "#app/newtab/actions";
 import { canMoveInto } from "#app/newtab/dnd/plan";
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
-import { claimEscape } from "#app/newtab/state/ui-store";
-import { displayFolderTitle, folderTrail, listFolders } from "#app/shared/tree";
+import { onDismiss } from "#app/newtab/state/ui-store";
+import { displayNodeTitle, folderTrail, listFolders } from "#app/shared/tree";
 
 /** "Move to…": a filterable list of every folder the selection can legally go into. */
 export function MoveDialog({ ids, onClose }: { ids: string[]; onClose: () => void }) {
@@ -27,45 +27,34 @@ export function MoveDialog({ ids, onClose }: { ids: string[]; onClose: () => voi
   const title = useMemo(() => {
     const first = index.get(ids[0] ?? "");
     return ids.length === 1 && first
-      ? t("move.titleOne", {
-          title:
-            first.url === undefined
-              ? displayFolderTitle(first.title, untitledTitle)
-              : first.title || first.url || "",
-        })
+      ? t("move.titleOne", { title: displayNodeTitle(first, untitledTitle) })
       : t("move.titleMany", { count: ids.length });
   }, [ids, index, t, untitledTitle]);
 
-  const options = useMemo(() => {
+  const candidates = useMemo(() => {
     const parents = new Set(ids.map((id) => index.get(id)?.parentId));
-    const needle = query.trim().toLowerCase();
-    return (
-      listFolders(tree, untitledTitle)
-        .filter((folder) => canMoveInto(index, ids, folder.id))
-        // Already there: moving would change nothing.
-        .filter((folder) => !(parents.size === 1 && parents.has(folder.id)))
-        .map((folder) => {
-          const node = index.get(folder.id);
-          return { ...folder, trail: node ? folderTrail(index, node, untitledTitle) : [] };
-        })
-        .filter(
-          (folder) =>
-            needle === "" ||
-            `${folder.title} ${folder.trail.join(" ")}`.toLowerCase().includes(needle),
-        )
-    );
-  }, [tree, index, ids, query, untitledTitle]);
-  const filtering = query.trim() !== "";
+    const isCurrentParent = (folderId: string) => parents.size === 1 && parents.has(folderId);
+    return listFolders(tree, untitledTitle)
+      .filter((folder) => canMoveInto(index, ids, folder.id) && !isCurrentParent(folder.id))
+      .map((folder) => {
+        const node = index.get(folder.id);
+        const trail = node ? folderTrail(index, node, untitledTitle) : [];
+        return {
+          ...folder,
+          trail,
+          searchText: `${folder.title} ${trail.join(" ")}`.toLowerCase(),
+        };
+      });
+  }, [tree, index, ids, untitledTitle]);
+  const needle = query.trim().toLowerCase();
+  const options = useMemo(
+    () => candidates.filter((folder) => folder.searchText.includes(needle)),
+    [candidates, needle],
+  );
+  const filtering = needle !== "";
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open, details) => {
-        if (open) return;
-        claimEscape(details);
-        onClose();
-      }}
-    >
+    <Dialog open onOpenChange={onDismiss(onClose)}>
       <DialogContent
         showCloseButton={false}
         data-testid="move-dialog"
@@ -88,7 +77,6 @@ export function MoveDialog({ ids, onClose }: { ids: string[]; onClose: () => voi
                 <CommandItem
                   key={folder.id}
                   value={folder.id}
-                  className="gap-2 [&>svg:last-child]:hidden"
                   style={filtering ? undefined : { paddingLeft: 8 + folder.depth * 16 }}
                   onSelect={() => {
                     onClose();

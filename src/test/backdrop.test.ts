@@ -3,7 +3,6 @@ import { effectiveTextTone, resolveColorScheme, resolveRootVars } from "#app/sha
 import { bandLuminance, pickTextTone, textBands } from "#app/shared/backdrop";
 import { TesseraConfigSchema } from "#app/shared/config";
 
-/** An RGBA image of `rows` rows of one gray level each. */
 function stripes(width: number, grays: number[]): { data: Uint8ClampedArray; height: number } {
   const data = new Uint8ClampedArray(width * grays.length * 4);
   grays.forEach((gray, y) => {
@@ -16,10 +15,10 @@ describe("text bands", () => {
   it("cover the top bar, the grid, and the dock without gaps", () => {
     const bands = textBands(800, 56, 128);
     expect(bands).toHaveLength(3);
-    expect(bands[0]).toEqual({ top: 0, bottom: 56 / 800 });
-    expect(bands[1]?.top).toBe(56 / 800);
-    expect(bands[1]?.bottom).toBe(bands[2]?.top);
-    expect(bands[2]?.bottom).toBe(1);
+    expect(bands[0]).toEqual({ topFraction: 0, bottomFraction: 56 / 800 });
+    expect(bands[1]?.topFraction).toBe(56 / 800);
+    expect(bands[1]?.bottomFraction).toBe(bands[2]?.topFraction);
+    expect(bands[2]?.bottomFraction).toBe(1);
   });
 
   it("skips the dock band when there is no dock", () => {
@@ -30,14 +29,20 @@ describe("text bands", () => {
 describe("bandLuminance", () => {
   it("averages only the rows inside the band", () => {
     const { data, height } = stripes(4, [0, 0, 255, 255]);
-    expect(bandLuminance(data, 4, height, { top: 0, bottom: 0.5 })).toBe(0);
-    expect(bandLuminance(data, 4, height, { top: 0.5, bottom: 1 })).toBeCloseTo(1, 5);
-    expect(bandLuminance(data, 4, height, { top: 0, bottom: 1 })).toBeCloseTo(0.5, 5);
+    expect(bandLuminance(data, 4, height, { topFraction: 0, bottomFraction: 0.5 })).toBe(0);
+    expect(bandLuminance(data, 4, height, { topFraction: 0.5, bottomFraction: 1 })).toBeCloseTo(
+      1,
+      5,
+    );
+    expect(bandLuminance(data, 4, height, { topFraction: 0, bottomFraction: 1 })).toBeCloseTo(
+      0.5,
+      5,
+    );
   });
 
   it("always reads at least one row", () => {
     const { data, height } = stripes(2, [255, 0]);
-    expect(bandLuminance(data, 2, height, { top: 0.99, bottom: 1 })).toBe(0);
+    expect(bandLuminance(data, 2, height, { topFraction: 0.99, bottomFraction: 1 })).toBe(0);
   });
 });
 
@@ -53,8 +58,6 @@ describe("pickTextTone", () => {
   });
 
   it("judges by the worst band, so one dark region keeps light text readable there", () => {
-    // Dark top bar, light grid: white text fails on the grid (1.2:1) and dark text on the bar.
-    // Light wins only when its worst case beats dark's worst case.
     expect(pickTextTone([0.01, 0.9])).toBe("light");
     expect(pickTextTone([0.4, 0.9])).toBe("dark");
   });
@@ -75,7 +78,6 @@ describe("auto text color", () => {
       expect(effectiveTextTone(auto, null)).toBeNull();
       const vars = resolveRootVars(auto, "dark");
       expect(vars["--theme-text-color"]).toBe("#202124");
-      // Dark text over a wallpaper gets the soft white halo.
       expect(vars["--theme-text-shadow"]).toContain("255, 255, 255");
     }
   });

@@ -10,6 +10,12 @@ export interface Hsl {
   l: number;
 }
 
+/** The two text colors used over arbitrary backgrounds. */
+export const LIGHT_TEXT_HEX = "#ffffff" as const;
+export const DARK_TEXT_HEX = "#202124" as const;
+export const LIGHT_TEXT_RGB: Rgb = { r: 255, g: 255, b: 255 };
+export const DARK_TEXT_RGB: Rgb = { r: 32, g: 33, b: 36 };
+
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /** Expands `#abc` / `#AABBCC` (with or without `#`) to lowercase `#rrggbb`; `null` if invalid. */
@@ -87,29 +93,34 @@ export function relativeLuminance({ r, g, b }: Rgb): number {
   return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 }
 
-export function contrastRatio(a: Rgb, b: Rgb): number {
-  const la = relativeLuminance(a);
-  const lb = relativeLuminance(b);
-  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+/** WCAG contrast ratio of two relative luminances. */
+export function luminanceContrast(a: number, b: number): number {
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-/** Text color (dark or white) that reads best on the given background. */
-export function readableTextColor(backgroundHex: string): "#ffffff" | "#202124" {
+export function contrastRatio(a: Rgb, b: Rgb): number {
+  return luminanceContrast(relativeLuminance(a), relativeLuminance(b));
+}
+
+export function readableTextColor(
+  backgroundHex: string,
+): typeof LIGHT_TEXT_HEX | typeof DARK_TEXT_HEX {
   const bg = hexToRgb(backgroundHex);
-  if (!bg) return "#ffffff";
-  const white = contrastRatio(bg, { r: 255, g: 255, b: 255 });
-  const dark = contrastRatio(bg, { r: 32, g: 33, b: 36 });
-  return white >= dark ? "#ffffff" : "#202124";
+  if (!bg) return LIGHT_TEXT_HEX;
+  const light = contrastRatio(bg, LIGHT_TEXT_RGB);
+  const dark = contrastRatio(bg, DARK_TEXT_RGB);
+  return light >= dark ? LIGHT_TEXT_HEX : DARK_TEXT_HEX;
 }
 
 type PixelClass = "dark" | "light" | "grey" | "vivid";
 
 function classifyPixel(r: number, g: number, b: number): { kind: PixelClass; hsl: Hsl } {
   const hsl = rgbToHsl({ r, g, b });
-  // Perceived lightness so saturated darks (navy) still count as colored.
-  const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-  if (luma < 0.12 || (hsl.s < 0.2 && luma < 0.2)) return { kind: "dark", hsl };
-  if (luma > 0.88) return { kind: "light", hsl };
+  // Not HSL lightness, so saturated darks (navy) still count as colored.
+  const perceivedLightness = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  if (perceivedLightness < 0.12 || (hsl.s < 0.2 && perceivedLightness < 0.2))
+    return { kind: "dark", hsl };
+  if (perceivedLightness > 0.88) return { kind: "light", hsl };
   if (hsl.s < 0.16 || hsl.l > 0.95) return { kind: "grey", hsl };
   return { kind: "vivid", hsl };
 }
@@ -131,15 +142,12 @@ function pickDominantColor(data: ArrayLike<number>): string | null {
     const g = data[i + 1] ?? 0;
     const b = data[i + 2] ?? 0;
     const { kind, hsl } = classifyPixel(r, g, b);
-    const bucket =
-      kind === "vivid"
-        ? (() => {
-            const key = Math.floor(hsl.h / 15) * 3 + Math.min(2, Math.floor(hsl.l * 3));
-            const found = vivid.get(key) ?? { count: 0, r: 0, g: 0, b: 0 };
-            vivid.set(key, found);
-            return found;
-          })()
-        : neutral;
+    let bucket = neutral;
+    if (kind === "vivid") {
+      const key = Math.floor(hsl.h / 15) * 3 + Math.min(2, Math.floor(hsl.l * 3));
+      bucket = vivid.get(key) ?? { count: 0, r: 0, g: 0, b: 0 };
+      vivid.set(key, bucket);
+    }
     bucket.count += 1;
     bucket.r += r;
     bucket.g += g;
@@ -211,7 +219,8 @@ export function pickTileStyle(data: ArrayLike<number>): TileStyle | null {
   const darkShare = counts.dark / opaque;
   // A dark field that fills most of the icon square (dark app icons) → graphite tile;
   // a dark glyph on a transparent/white backdrop reads best on white.
-  if (darkShare >= 0.5 && coverage >= 0.7) {
+  const isDarkPlate = darkShare >= 0.5 && coverage >= 0.7;
+  if (isDarkPlate) {
     const level = Math.round(clamp(darkSum / counts.dark, DARK_TILE_RANGE[0], DARK_TILE_RANGE[1]));
     return { tone: "dark", color: rgbToHex({ r: level, g: level, b: level }) };
   }
@@ -223,7 +232,7 @@ export function pickTileStyle(data: ArrayLike<number>): TileStyle | null {
 }
 
 /** Points just inside each straight edge (fractions of the side), outside a full circle. */
-const EDGE_PROBES: [number, number][] = [
+const PLATE_EDGE_PROBES: [number, number][] = [
   [0.3, 0.06],
   [0.7, 0.06],
   [0.94, 0.3],
@@ -243,15 +252,15 @@ export function opaquePlateColor(data: ArrayLike<number>, size: number): string 
   let r = 0;
   let g = 0;
   let b = 0;
-  for (const [fx, fy] of EDGE_PROBES) {
+  for (const [fx, fy] of PLATE_EDGE_PROBES) {
     const i = (Math.round(fy * (size - 1)) * size + Math.round(fx * (size - 1))) * 4;
     if ((data[i + 3] ?? 0) < 230) return null;
     r += data[i] ?? 0;
     g += data[i + 1] ?? 0;
     b += data[i + 2] ?? 0;
   }
-  const n = EDGE_PROBES.length;
-  return rgbToHex({ r: Math.round(r / n), g: Math.round(g / n), b: Math.round(b / n) });
+  const n = PLATE_EDGE_PROBES.length;
+  return rgbToHex({ r: r / n, g: g / n, b: b / n });
 }
 
 /**

@@ -13,9 +13,9 @@ import { useEffect, useState } from "react";
 import { Button } from "#app/components/ui/button";
 import { LoadError } from "#app/newtab/components/LoadError";
 import { useDocumentLanguage, useT } from "#app/newtab/i18n";
+import { BackupSection } from "#app/newtab/settings/BackupSection";
 import {
   BackgroundSection,
-  BackupSection,
   DockSection,
   IconsSection,
   LanguageSection,

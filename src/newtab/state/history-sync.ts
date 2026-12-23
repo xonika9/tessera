@@ -30,7 +30,7 @@ export function startHistorySync(): () => void {
   let stack: string[][] = [];
   let position = 0;
   /** Set while a path change comes from Back/Forward (or a step back we triggered). */
-  let restoring = false;
+  let applyingHistoryStep = false;
 
   const record = (path: string[], mode: "push" | "replace") => {
     if (mode === "push") {
@@ -58,8 +58,8 @@ export function startHistorySync(): () => void {
       return;
     }
     if (sameRoute(prev.path, state.path)) return;
-    if (restoring) {
-      restoring = false;
+    if (applyingHistoryStep) {
+      applyingHistoryStep = false;
       return;
     }
     // A bookmarks reload (new index) only repairs the path: no new history step.
@@ -69,7 +69,7 @@ export function startHistorySync(): () => void {
     }
     if (position > 0 && sameRoute(stack[position - 1], state.path)) {
       // Undo the store change and let Back apply it, so history stays a clean stack.
-      restoring = true;
+      applyingHistoryStep = true;
       useBookmarksStore.setState({ path: prev.path });
       history.back();
       return;
@@ -88,7 +88,7 @@ export function startHistorySync(): () => void {
     // Keep this history entry and its URL in sync with the resolved trail without
     // adding a step (deepest surviving ancestor, or the moved folder's new path).
     record(path, "replace");
-    restoring = !sameRoute(state.path, path);
+    applyingHistoryStep = !sameRoute(state.path, path);
     useBookmarksStore.setState({ path });
   };
   window.addEventListener("popstate", onPopState);

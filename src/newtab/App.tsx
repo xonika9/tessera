@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { cutOrCopy, paste, undoLast } from "#app/newtab/actions";
-import { Background, reloadWallpaper } from "#app/newtab/components/Background";
+import { Background } from "#app/newtab/components/Background";
 import { BookmarkGrid } from "#app/newtab/components/BookmarkGrid";
 import { ContextMenu } from "#app/newtab/components/ContextMenu";
 import { Dock } from "#app/newtab/components/Dock";
@@ -31,6 +31,7 @@ import { retryConfigSync, startConfigSync, useConfigStore } from "#app/newtab/st
 import { startHistorySync } from "#app/newtab/state/history-sync";
 import { startRecentsSync } from "#app/newtab/state/recents";
 import { hasOverlay, useUiStore } from "#app/newtab/state/ui-store";
+import { reloadWallpaper } from "#app/newtab/state/wallpaper-revision";
 import { useApplyTheme } from "#app/newtab/theme/useApplyTheme";
 import { onBroadcast } from "#app/shared/broadcast";
 

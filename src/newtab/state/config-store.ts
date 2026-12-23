@@ -22,15 +22,13 @@ interface ConfigState {
 }
 
 /**
- * Own writes still in flight (by sequence), and a counter of all own writes. While
+ * Own writes still in flight (by sequence), and the sequence of the latest one. While
  * either says this page wrote meanwhile, a storage read is older than the store and
  * must not replace it (a live slider drag would otherwise jump back to an earlier
  * value for a moment). `confirmedConfig` is the last value storage accepted.
  */
 const pendingWrites = new Set<number>();
-let writeCount = 0;
 let writeSeq = 0;
-let latestWriteSeq = 0;
 let confirmedSeq = 0;
 let confirmedConfig: TesseraConfig = DEFAULT_CONFIG;
 /** Active syncs whose storage read was skipped; each is retried once our writes finish. */
@@ -44,9 +42,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
   async updateConfig(next) {
     const config = TesseraConfigSchema.parse(next);
     const seq = ++writeSeq;
-    latestWriteSeq = seq;
     pendingWrites.add(seq);
-    writeCount += 1;
     set({ config });
     let failed = false;
     try {
@@ -66,7 +62,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
         const target = confirmedConfig;
         if (get().config !== target) set({ config: target });
       }
-      if (seq === latestWriteSeq && get().saveError !== failed) set({ saveError: failed });
+      if (seq === writeSeq && get().saveError !== failed) set({ saveError: failed });
       if (pendingWrites.size === 0 && deferredReloads.size > 0) {
         const pendingReloads = [...deferredReloads];
         deferredReloads.clear();
@@ -93,7 +89,7 @@ export function startConfigSync(): () => void {
   let requestId = 0;
   const load = async () => {
     const id = ++requestId;
-    const writesBefore = writeCount;
+    const writesBefore = writeSeq;
     let raw: unknown;
     try {
       raw = await storage.get<unknown>(CONFIG_STORAGE_KEY);
@@ -106,7 +102,7 @@ export function startConfigSync(): () => void {
     const current = useConfigStore.getState();
     // This page wrote meanwhile, so `raw` may be older than the store: read again once
     // the writes are done instead of briefly applying the older value.
-    if (current.loaded && (pendingWrites.size > 0 || writeCount !== writesBefore)) {
+    if (current.loaded && (pendingWrites.size > 0 || writeSeq !== writesBefore)) {
       if (pendingWrites.size > 0) deferredReloads.add(load);
       else void load();
       return;

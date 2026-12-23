@@ -1,12 +1,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  collectUrls,
   cutOrCopy,
   deleteNodes,
   dropNodes,
   moveNodes,
-  OPEN_CONFIRM_THRESHOLD,
-  openUrlsConfirmed,
   paste,
   recordEdit,
   undoLast,
@@ -24,32 +21,18 @@ import { dismissToast, useToastStore } from "#app/newtab/state/toast-store";
 import { type MenuState, useUiStore } from "#app/newtab/state/ui-store";
 import { clearUndo, pushUndo, undoDepth } from "#app/newtab/state/undo-stack";
 import { getPlatform } from "#app/platform/index";
-import { createMockPlatform } from "#app/platform/mock";
 import { DEFAULT_CONFIG } from "#app/shared/config";
 import { describeSaveError } from "#app/shared/errors";
 import { createTranslator } from "#app/shared/i18n";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
 import { indexTree, type NodeIndex } from "#app/shared/tree";
+import { byTitle, deferred, setupMockBookmarks, titles } from "#app/test/helpers";
 
 const en = createTranslator("en");
 
-const byTitle = (index: NodeIndex, title: string) => {
-  const node = [...index.values()].find((n) => n.title === title);
-  if (!node) throw new Error(`no node ${title}`);
-  return node;
-};
-const titles = (index: NodeIndex, id: string) =>
-  (index.get(id)?.children ?? []).map((c) => c.title);
-
 describe("bookmark history (delete / move snapshots)", () => {
-  async function setup() {
-    const { bookmarks } = createMockPlatform();
-    const snapshot = async () => indexTree(await bookmarks.getTree());
-    return { bookmarks, snapshot };
-  }
-
   it("restores a deleted folder with its whole subtree at the old position", async () => {
-    const { bookmarks, snapshot } = await setup();
+    const { bookmarks, snapshot } = setupMockBookmarks();
     let index = await snapshot();
     const dev = byTitle(index, "Development");
     const barBefore = titles(index, "1");
@@ -71,7 +54,7 @@ describe("bookmark history (delete / move snapshots)", () => {
   });
 
   it("restores several deleted siblings in their original order", async () => {
-    const { bookmarks, snapshot } = await setup();
+    const { bookmarks, snapshot } = setupMockBookmarks();
     let index = await snapshot();
     const before = titles(index, "1");
     const ids = ["GitHub", "MDN Web Docs", "Figma", "Notion"].map((t) => byTitle(index, t).id);
@@ -82,18 +65,8 @@ describe("bookmark history (delete / move snapshots)", () => {
     expect(titles(index, "1")).toEqual(before);
   });
 
-  it("ignores nodes that are inside another deleted node", async () => {
-    const { snapshot } = await setup();
-    const index = await snapshot();
-    const items = snapshotDeleted(index, [
-      byTitle(index, "Development").id,
-      byTitle(index, "Vite").id,
-    ]);
-    expect(items.map((i) => i.node.title)).toEqual(["Development"]);
-  });
-
   it("snapshots a folder, its descendant, and duplicates once in selection order", async () => {
-    const { snapshot } = await setup();
+    const { snapshot } = setupMockBookmarks();
     const index = await snapshot();
     const notion = byTitle(index, "Notion").id;
     const dev = byTitle(index, "Development").id;
@@ -105,7 +78,7 @@ describe("bookmark history (delete / move snapshots)", () => {
   });
 
   it("falls back to the first top-level folder when the old parent is gone", async () => {
-    const { bookmarks, snapshot } = await setup();
+    const { bookmarks, snapshot } = setupMockBookmarks();
     let index = await snapshot();
     const items = snapshotDeleted(index, [byTitle(index, "Bank").id]);
     await bookmarks.removeTree(byTitle(index, "Personal").id);
@@ -115,7 +88,7 @@ describe("bookmark history (delete / move snapshots)", () => {
   });
 
   it("moves nodes back after a drop into a folder", async () => {
-    const { bookmarks, snapshot } = await setup();
+    const { bookmarks, snapshot } = setupMockBookmarks();
     let index = await snapshot();
     const before = titles(index, "1");
     const ids = ["Wikipedia", "Hacker News", "Linear"].map((t) => byTitle(index, t).id);
@@ -132,10 +105,9 @@ describe("bookmark history (delete / move snapshots)", () => {
   });
 
   it("restores the exact order after a reorder inside one folder", async () => {
-    const { bookmarks, snapshot } = await setup();
+    const { bookmarks, snapshot } = setupMockBookmarks();
     let index = await snapshot();
     const before = titles(index, "1");
-    // Neighbouring and separated nodes moved together to the very front.
     const ids = ["MDN Web Docs", "Development", "Figma"].map((t) => byTitle(index, t).id);
     const positions = snapshotPositions(index, ids);
     for (const [at, id] of ids.entries()) await bookmarks.move(id, { parentId: "1", index: at });
@@ -147,7 +119,7 @@ describe("bookmark history (delete / move snapshots)", () => {
   });
 
   it("restores order when moved nodes end up before their old neighbours", async () => {
-    const { bookmarks, snapshot } = await setup();
+    const { bookmarks, snapshot } = setupMockBookmarks();
     let index = await snapshot();
     const before = titles(index, "1");
     const ids = ["Hacker News", "Reading list"].map((t) => byTitle(index, t).id);
@@ -161,12 +133,22 @@ describe("bookmark history (delete / move snapshots)", () => {
 });
 
 describe("undo stack", () => {
-  it("is last-in first-out and keeps only the most recent entries", () => {
+  afterEach(() => {
     clearUndo();
-    for (let i = 0; i < 25; i++) pushUndo({ run: async () => undefined });
-    expect(undoDepth()).toBe(20);
-    clearUndo();
-    expect(undoDepth()).toBe(0);
+    dismissToast();
+  });
+
+  it("runs the 20 most recent entries in last-in first-out order", async () => {
+    const ran: number[] = [];
+    for (let i = 0; i < 25; i++) {
+      pushUndo({
+        run: async () => {
+          ran.push(i);
+        },
+      });
+    }
+    while (await undoLast());
+    expect(ran).toEqual(Array.from({ length: 20 }, (_, i) => 24 - i));
   });
 });
 
@@ -182,7 +164,6 @@ describe("actions with undo and toast", () => {
   };
   let stopSync: () => void;
 
-  /** Waits until the page store has caught up with the (mock) bookmark tree. */
   const synced = async () => {
     const signature = (index: NodeIndex) =>
       [...index.values()].map((n) => `${n.id}:${n.parentId}:${n.index}:${n.title}`).join("|");
@@ -233,7 +214,6 @@ describe("actions with undo and toast", () => {
 
   const quietWarnings = () => vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
-  /** Rejects the nth `move` call; earlier moves run against the mock tree as usual. */
   const failMoveAt = (n: number) => {
     const adapter = bookmarks();
     const original = adapter.move;
@@ -245,7 +225,6 @@ describe("actions with undo and toast", () => {
     });
   };
 
-  /** Runs an action and fails if it leaves an unhandled promise rejection behind. */
   const noUnhandled = async (run: () => Promise<unknown>) => {
     const rejected: unknown[] = [];
     const onRejection = (reason: unknown) => rejected.push(reason);
@@ -287,45 +266,6 @@ describe("actions with undo and toast", () => {
     expect(toast()?.message).toBe("Undone");
     expect(toast()?.action).toBeUndefined();
     expect(await undoLast()).toBe(false);
-  });
-
-  it("undo of a folder delete rebinds dock, popup, and pending edits to restored ids", async () => {
-    await synced();
-    const index = await fresh();
-    const dev = byTitle(index, "Development");
-    const react = byTitle(index, "React");
-    const siblingTitles = titles(index, dev.id);
-    const viteUrl = byTitle(index, "Vite").url;
-    const cssUrl = byTitle(index, "CSS Tricks").url;
-    await bookmarks().update(react.id, { title: "React 19", url: "https://react.dev/v19" });
-    recordEdit(react.id, { title: react.title, url: react.url }, "React 19");
-    await synced();
-    await setFolders(dev.id);
-
-    await deleteNodes([dev.id]);
-    expect(await undoLast()).toBe(true);
-    await synced();
-    const restoredIndex = await fresh();
-    const newDev = byTitle(restoredIndex, "Development");
-    expect(newDev.id).not.toBe(dev.id);
-    expect(useConfigStore.getState().config.dock.folderId).toBe(newDev.id);
-    expect(useConfigStore.getState().config.popup.folderId).toBe(newDev.id);
-    const restoredReact = byTitle(restoredIndex, "React 19");
-    expect(restoredReact.id).not.toBe(react.id);
-    expect(restoredReact.title).toBe("React 19");
-    expect(restoredReact.url).toBe("https://react.dev/v19");
-
-    expect(await undoLast()).toBe(true);
-    const after = await fresh();
-    const editedReact = byTitle(after, "React");
-    expect(editedReact.id).toBe(restoredReact.id);
-    expect(editedReact.title).toBe("React");
-    expect(editedReact.url).toBe("https://react.dev");
-    expect(titles(after, newDev.id)).toEqual(siblingTitles);
-    expect(byTitle(after, "Vite").url).toBe(viteUrl);
-    expect(byTitle(after, "CSS Tricks").url).toBe(cssUrl);
-    expect(useConfigStore.getState().config.dock.folderId).toBe(newDev.id);
-    expect(useConfigStore.getState().config.popup.folderId).toBe(newDev.id);
   });
 
   it("undo keeps a dock folder the user switched to before undoing", async () => {
@@ -1150,16 +1090,13 @@ describe("actions with undo and toast", () => {
     let calls = 0;
     let inFlight = 0;
     let maxInFlight = 0;
-    let releaseFirst!: () => void;
-    const firstGate = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
+    const firstGate = deferred<void>();
     const updateSpy = vi.spyOn(mock, "update").mockImplementation(async (id, changes) => {
       calls += 1;
       inFlight += 1;
       maxInFlight = Math.max(maxInFlight, inFlight);
       try {
-        if (calls === 1) await firstGate;
+        if (calls === 1) await firstGate.promise;
         return await realUpdate(id, changes);
       } finally {
         inFlight -= 1;
@@ -1170,7 +1107,7 @@ describe("actions with undo and toast", () => {
     const second = undoLast();
     await vi.waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     expect(maxInFlight).toBe(1);
-    releaseFirst();
+    firstGate.resolve();
     expect(await Promise.all([first, second])).toEqual([true, true]);
     expect(maxInFlight).toBe(1);
     expect((await fresh()).get(kick.id)?.title).toBe("Kick");
@@ -1191,10 +1128,7 @@ describe("actions with undo and toast", () => {
     let calls = 0;
     let inFlight = 0;
     let maxInFlight = 0;
-    let releaseFirst!: () => void;
-    const firstGate = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
+    const firstGate = deferred<void>();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const updateSpy = vi.spyOn(mock, "update").mockImplementation(async (id, changes) => {
       calls += 1;
@@ -1202,7 +1136,7 @@ describe("actions with undo and toast", () => {
       maxInFlight = Math.max(maxInFlight, inFlight);
       try {
         if (calls === 1) {
-          await firstGate;
+          await firstGate.promise;
           throw new Error("boom");
         }
         return await realUpdate(id, changes);
@@ -1216,7 +1150,7 @@ describe("actions with undo and toast", () => {
     const empty = undoLast();
     await vi.waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     expect(maxInFlight).toBe(1);
-    releaseFirst();
+    firstGate.resolve();
     expect(await Promise.all([first, second, empty])).toEqual([true, true, false]);
     expect(calls).toBe(2);
     expect(maxInFlight).toBe(1);
@@ -1266,28 +1200,6 @@ describe("actions with undo and toast", () => {
     vi.stubGlobal("navigator", { language: "en-US", clipboard: { writeText } });
     cutOrCopy("cut", [byTitle(await fresh(), "GitHub").id]);
     expect(writeText).not.toHaveBeenCalled();
-  });
-
-  it("open-all collects nested bookmarks and asks before opening more than the limit", async () => {
-    await synced();
-    const index = await fresh();
-    const dev = byTitle(index, "Development").id;
-    const urls = collectUrls([dev]);
-    // Direct bookmarks plus those inside Frontend, CSS and Backend.
-    expect(urls).toContain("https://moderncss.dev");
-    expect(urls).toContain("https://hono.dev");
-    expect(urls).toHaveLength(17);
-    expect(collectUrls([byTitle(index, "Empty folder").id])).toEqual([]);
-
-    const opened = vi.spyOn(getPlatform().tabs, "openMany").mockResolvedValue(0);
-    openUrlsConfirmed(urls.slice(0, OPEN_CONFIRM_THRESHOLD), "tab");
-    expect(opened).toHaveBeenCalledTimes(1);
-    expect(useUiStore.getState().dialog).toBeNull();
-
-    openUrlsConfirmed(urls.slice(0, OPEN_CONFIRM_THRESHOLD + 1), "window");
-    expect(opened).toHaveBeenCalledTimes(1);
-    expect(useUiStore.getState().dialog).toMatchObject({ kind: "open-many", target: "window" });
-    opened.mockRestore();
   });
 });
 

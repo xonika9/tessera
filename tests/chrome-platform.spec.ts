@@ -1,11 +1,14 @@
 import { expect, type Page, test } from "@playwright/test";
-import { launchExtension, solidPng, tileByLabel, waitForTiles } from "./helpers";
+import {
+  createBarBookmarks,
+  FAVICON_SERVICE_RE,
+  launchExtension,
+  solidPng,
+  tileByLabel,
+  waitForTiles,
+} from "./helpers";
 
-/** Original test icon: a black square with a small red dot. */
 const REMOTE_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" fill="#000000"/><circle cx="50" cy="14" r="6" fill="#e0245e"/></svg>`;
-
-const FAVICON_SERVICE_RE =
-  /^https:\/\/(www\.google\.com\/s2\/favicons|[\w-]+\.gstatic\.com\/faviconV2|icons\.duckduckgo\.com\/ip3\/)/;
 
 function faviconRequestHost(url: string): string | null {
   if (url.includes("/_favicon/")) {
@@ -20,7 +23,6 @@ function faviconRequestHost(url: string): string | null {
   return duckDuckGo?.[1] ? decodeURIComponent(duckDuckGo[1]) : null;
 }
 
-/** Records every host whose favicon the browser or online fallback was asked about. */
 function recordFaviconHosts(page: Page, extensionId: string): Set<string> {
   const hosts = new Set<string>();
   page.on("request", (request) => {
@@ -68,22 +70,18 @@ async function seedCustomIcons(page: Page, ids: string[]) {
 test("real chrome.* adapter: placeholder favicons use the online fallback, private hosts stay local", async () => {
   const { context, extensionId } = await launchExtension();
   const requested: string[] = [];
-  // Serve the favicon services locally: example.com has an icon, nothing else does.
-  await context.route(
-    /^https:\/\/(www\.google\.com\/s2\/favicons|[\w-]+\.gstatic\.com\/faviconV2|icons\.duckduckgo\.com\/ip3\/)/,
-    async (route) => {
-      const url = route.request().url();
-      requested.push(url);
-      if (
-        url.includes("google.com/s2/favicons") &&
-        url.includes(`domain_url=${encodeURIComponent("https://example.com/")}`)
-      ) {
-        await route.fulfill({ status: 200, contentType: "image/svg+xml", body: REMOTE_ICON });
-      } else {
-        await route.fulfill({ status: 404, contentType: "image/png", body: "" });
-      }
-    },
-  );
+  await context.route(FAVICON_SERVICE_RE, async (route) => {
+    const url = route.request().url();
+    requested.push(url);
+    if (
+      url.includes("google.com/s2/favicons") &&
+      url.includes(`domain_url=${encodeURIComponent("https://example.com/")}`)
+    ) {
+      await route.fulfill({ status: 200, contentType: "image/svg+xml", body: REMOTE_ICON });
+    } else {
+      await route.fulfill({ status: 404, contentType: "image/png", body: "" });
+    }
+  });
   try {
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
@@ -111,12 +109,9 @@ test("real chrome.* adapter: placeholder favicons use the online fallback, priva
     await waitForTiles(page);
     const main = page.getByTestId("main");
     await expect(main.getByTestId("bookmark-tile")).toHaveCount(3);
-    // A fresh profile has no favicon for example.com → Chrome's placeholder is detected and
-    // the online fallback supplies a black icon → graphite tile with the downloaded image.
     const example = main.getByRole("link", { name: "Example" }).locator(".tile-icon");
     await expect(example).toHaveAttribute("data-tone", "dark");
     await expect(example.locator("img")).toHaveAttribute("src", /^data:image\/svg\+xml/);
-    // No icon anywhere → domain text; localhost is never sent to the services.
     await expect(main.locator(".tile-stem", { hasText: "localhost" })).toBeVisible();
     await expect(main.locator(".mini-letter")).toHaveText("e");
     expect(requested.some((url) => url.includes("example.org"))).toBe(true);
@@ -128,57 +123,28 @@ test("real chrome.* adapter: placeholder favicons use the online fallback, priva
 
 test("real chrome.* adapter: small favicons become sharp online ones or keep their real pixels", async () => {
   const { context, extensionId } = await launchExtension();
-  // sharp.example.com has a large online icon; small.example.com only a small one, so its 16 px favicon stays.
-  await context.route(/^https:\/\/(sharp|small)\.example\.com\//, async (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === "/favicon.png") {
-      await route.fulfill({ contentType: "image/png", body: solidPng(16, [200, 30, 30]) });
-    } else {
-      await route.fulfill({
-        contentType: "text/html",
-        body: '<!doctype html><title>t</title><link rel="icon" href="/favicon.png">',
-      });
-    }
-  });
+  for (const host of ["sharp.example.com", "small.example.com"]) {
+    await seedLocalFavicon(context, host, solidPng(16, [200, 30, 30]), ["/"]);
+  }
   const requested: string[] = [];
-  await context.route(
-    /^https:\/\/(www\.google\.com\/s2\/favicons|[\w-]+\.gstatic\.com\/faviconV2|icons\.duckduckgo\.com\/ip3\/)/,
-    async (route) => {
-      const url = route.request().url();
-      requested.push(url);
-      const size = url.includes("sharp.example.com") ? 128 : 16;
-      await route.fulfill({ contentType: "image/png", body: solidPng(size, [30, 30, 200]) });
-    },
-  );
+  await context.route(FAVICON_SERVICE_RE, async (route) => {
+    const url = route.request().url();
+    requested.push(url);
+    const size = url.includes("sharp.example.com") ? 128 : 16;
+    await route.fulfill({ contentType: "image/png", body: solidPng(size, [30, 30, 200]) });
+  });
   try {
     const page = await context.newPage();
-    // Visiting the sites stores their 16 px favicons in the browser's favicon database.
-    for (const host of ["sharp.example.com", "small.example.com"]) {
-      await page.goto(`https://${host}/`);
-      await page.waitForTimeout(500);
-    }
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
-    await page.evaluate(async () => {
-      const [root] = await chrome.bookmarks.getTree();
-      const bar = root?.children?.[0];
-      if (!bar) throw new Error("no bookmarks bar");
-      await chrome.bookmarks.create({
-        parentId: bar.id,
-        title: "Sharp",
-        url: "https://sharp.example.com/",
-      });
-      await chrome.bookmarks.create({
-        parentId: bar.id,
-        title: "Small",
-        url: "https://small.example.com/",
-      });
-    });
+    await createBarBookmarks(page, [
+      { title: "Sharp", url: "https://sharp.example.com/" },
+      { title: "Small", url: "https://small.example.com/" },
+    ]);
     await waitForTiles(page);
     const main = page.getByTestId("main");
     const sharp = main.getByRole("link", { name: "Sharp" }).locator(".tile-icon img");
     const small = main.getByRole("link", { name: "Small" }).locator(".tile-icon img");
     await expect(sharp).toHaveAttribute("src", /^data:image\/png/);
-    // The 128 px online icon is what is shown, not the browser's 16 px favicon.
     await expect
       .poll(() => sharp.evaluate((img) => (img as HTMLImageElement).naturalWidth))
       .toBe(128);
@@ -210,28 +176,16 @@ test("real chrome.* adapter: reserved .test hosts make zero external favicon req
     }
   });
   const requested: string[] = [];
-  await context.route(
-    /^https:\/\/(www\.google\.com\/s2\/favicons|[\w-]+\.gstatic\.com\/faviconV2|icons\.duckduckgo\.com\/ip3\/)/,
-    async (route) => {
-      requested.push(route.request().url());
-      await route.fulfill({ status: 404, contentType: "image/png", body: "" });
-    },
-  );
+  await context.route(FAVICON_SERVICE_RE, async (route) => {
+    requested.push(route.request().url());
+    await route.fulfill({ status: 404, contentType: "image/png", body: "" });
+  });
   try {
     const page = await context.newPage();
     await page.goto("https://private.test/");
     await page.waitForTimeout(500);
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
-    await page.evaluate(async () => {
-      const [root] = await chrome.bookmarks.getTree();
-      const bar = root?.children?.[0];
-      if (!bar) throw new Error("no bookmarks bar");
-      await chrome.bookmarks.create({
-        parentId: bar.id,
-        title: "Private",
-        url: "https://private.test/",
-      });
-    });
+    await createBarBookmarks(page, [{ title: "Private", url: "https://private.test/" }]);
     await waitForTiles(page);
     const privateTile = page
       .getByTestId("main")
@@ -270,55 +224,41 @@ test("real chrome.* adapter: refreshing a favicon discards a stale in-flight ana
   const firstFulfilled = new Promise<void>((resolve) => {
     markFirstFulfilled = resolve;
   });
-  await context.route(
-    /^https:\/\/(www\.google\.com\/s2\/favicons|[\w-]+\.gstatic\.com\/faviconV2|icons\.duckduckgo\.com\/ip3\/)/,
-    async (route) => {
-      const url = route.request().url();
-      if (url.includes("stale.example.com")) {
-        staleRequestCount += 1;
-        if (staleRequestCount === 1) {
-          markFirstStarted();
-          await firstGate;
-          await route.fulfill({
-            status: 200,
-            contentType: "image/svg+xml",
-            body: STALE_OLD_ICON,
-          });
-          markFirstFulfilled();
-        } else {
-          await route.fulfill({
-            status: 200,
-            contentType: "image/svg+xml",
-            body: STALE_NEW_ICON,
-          });
-        }
-        return;
+  await context.route(FAVICON_SERVICE_RE, async (route) => {
+    const url = route.request().url();
+    if (url.includes("stale.example.com")) {
+      staleRequestCount += 1;
+      if (staleRequestCount === 1) {
+        markFirstStarted();
+        await firstGate;
+        await route.fulfill({
+          status: 200,
+          contentType: "image/svg+xml",
+          body: STALE_OLD_ICON,
+        });
+        markFirstFulfilled();
+      } else {
+        await route.fulfill({
+          status: 200,
+          contentType: "image/svg+xml",
+          body: STALE_NEW_ICON,
+        });
       }
-      if (url.includes("other.example.com")) {
-        await route.fulfill({ status: 200, contentType: "image/svg+xml", body: OTHER_HOST_ICON });
-        return;
-      }
-      await route.fulfill({ status: 404, contentType: "image/png", body: "" });
-    },
-  );
+      return;
+    }
+    if (url.includes("other.example.com")) {
+      await route.fulfill({ status: 200, contentType: "image/svg+xml", body: OTHER_HOST_ICON });
+      return;
+    }
+    await route.fulfill({ status: 404, contentType: "image/png", body: "" });
+  });
   try {
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
-    await page.evaluate(async () => {
-      const [root] = await chrome.bookmarks.getTree();
-      const bar = root?.children?.[0];
-      if (!bar) throw new Error("no bookmarks bar");
-      await chrome.bookmarks.create({
-        parentId: bar.id,
-        title: "Stale",
-        url: "https://stale.example.com",
-      });
-      await chrome.bookmarks.create({
-        parentId: bar.id,
-        title: "Other",
-        url: "https://other.example.com",
-      });
-    });
+    await createBarBookmarks(page, [
+      { title: "Stale", url: "https://stale.example.com" },
+      { title: "Other", url: "https://other.example.com" },
+    ]);
     const main = page.getByTestId("main");
     await expect(main.getByTestId("bookmark-tile")).toHaveCount(2);
     const staleImg = main.getByRole("link", { name: "Stale" }).locator(".tile-icon img");
@@ -326,37 +266,15 @@ test("real chrome.* adapter: refreshing a favicon discards a stale in-flight ana
     await expect(otherImg).toHaveAttribute("src", otherDataUrl);
     await firstStarted;
 
-    const readFavicon = (host: string) =>
-      page.evaluate(
-        (key) =>
-          new Promise<unknown>((resolve, reject) => {
-            const request = indexedDB.open("tessera", 1);
-            request.onerror = () => reject(request.error);
-            request.onsuccess = () => {
-              const db = request.result;
-              const op = db.transaction("kv", "readonly").objectStore("kv").get(key);
-              op.onsuccess = () => {
-                db.close();
-                resolve(op.result ?? null);
-              };
-              op.onerror = () => {
-                db.close();
-                reject(op.error);
-              };
-            };
-          }),
-        `favicon:${host}`,
-      );
     await expect
       .poll(async () => {
-        const cached = (await readFavicon("other.example.com")) as { hasFavicon?: boolean } | null;
+        const cached = await cachedFavicon(page, "other.example.com");
         return cached?.hasFavicon;
       })
       .toBe(true);
-    const otherBefore = await readFavicon("other.example.com");
-    expect(await readFavicon("stale.example.com")).toBeNull();
+    const otherBefore = await cachedFavicon(page, "other.example.com");
+    expect(await cachedFavicon(page, "stale.example.com")).toBeNull();
 
-    // Keep the refresh's IndexedDB delete transaction open until the test releases it.
     await page.evaluate((targetKey) => {
       const state = window as unknown as {
         __faviconDeleteHeld?: boolean;
@@ -399,7 +317,6 @@ test("real chrome.* adapter: refreshing a favicon discards a stale in-flight ana
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("icon-dialog")).toHaveCount(0);
 
-    // Let the stale first analysis finish while the delete is still in flight.
     releaseFirstResponse();
     await firstFulfilled;
     await page.waitForTimeout(200);
@@ -412,15 +329,13 @@ test("real chrome.* adapter: refreshing a favicon discards a stale in-flight ana
     await expect(staleImg).toHaveAttribute("src", newDataUrl);
     await expect
       .poll(async () => {
-        const cached = (await readFavicon("stale.example.com")) as {
-          remoteFavicon?: string;
-        } | null;
+        const cached = await cachedFavicon(page, "stale.example.com");
         return cached?.remoteFavicon;
       })
       .toBe(newDataUrl);
     expect(staleRequestCount).toBeGreaterThanOrEqual(2);
     const requestsAfterRefresh = staleRequestCount;
-    expect(await readFavicon("other.example.com")).toEqual(otherBefore);
+    expect(await cachedFavicon(page, "other.example.com")).toEqual(otherBefore);
     await expect(otherImg).toHaveAttribute("src", otherDataUrl);
 
     await page.reload();
@@ -431,12 +346,10 @@ test("real chrome.* adapter: refreshing a favicon discards a stale in-flight ana
     await expect(
       main.getByRole("link", { name: "Other" }).locator(".tile-icon img"),
     ).toHaveAttribute("src", otherDataUrl);
-    const staleAfterReload = (await readFavicon("stale.example.com")) as {
-      remoteFavicon?: string;
-    } | null;
+    const staleAfterReload = await cachedFavicon(page, "stale.example.com");
     expect(staleAfterReload?.remoteFavicon).toBe(newDataUrl);
     expect(staleAfterReload?.remoteFavicon).not.toBe(oldDataUrl);
-    expect(await readFavicon("other.example.com")).toEqual(otherBefore);
+    expect(await cachedFavicon(page, "other.example.com")).toEqual(otherBefore);
     expect(staleRequestCount).toBe(requestsAfterRefresh);
   } finally {
     await context.close();
@@ -452,36 +365,33 @@ test("real chrome.* adapter: disabling online favicons stops in-flight requests 
     release = resolve;
   });
   let delayed = 0;
-  await context.route(
-    /^https:\/\/(www\.google\.com\/s2\/favicons|[\w-]+\.gstatic\.com\/faviconV2|icons\.duckduckgo\.com\/ip3\/)/,
-    async (route) => {
-      const url = route.request().url();
-      requests.push(url);
-      if (delayed < 4) {
-        const index = delayed;
-        delayed += 1;
-        await gate;
-        // Two delayed answers are icons, two are 404s: after disabling, a 404 must not
-        // fall through to the second provider.
-        const ok = index % 2 === 0;
-        try {
-          await route.fulfill({
-            status: ok ? 200 : 404,
-            contentType: ok ? "image/svg+xml" : "image/png",
-            body: ok ? REMOTE_ICON : "",
-          });
-        } catch {
-          // The aborted request is already gone.
-        }
-        return;
-      }
+  await context.route(FAVICON_SERVICE_RE, async (route) => {
+    const url = route.request().url();
+    requests.push(url);
+    if (delayed < 4) {
+      const index = delayed;
+      delayed += 1;
+      await gate;
+      // Two delayed answers are icons, two are 404s: after disabling, a 404 must not
+      // fall through to the second provider.
+      const ok = index % 2 === 0;
       try {
-        await route.fulfill({ status: 200, contentType: "image/svg+xml", body: REMOTE_ICON });
+        await route.fulfill({
+          status: ok ? 200 : 404,
+          contentType: ok ? "image/svg+xml" : "image/png",
+          body: ok ? REMOTE_ICON : "",
+        });
       } catch {
-        // The request was aborted before its response was released.
+        // The aborted request is already gone.
       }
-    },
-  );
+      return;
+    }
+    try {
+      await route.fulfill({ status: 200, contentType: "image/svg+xml", body: REMOTE_ICON });
+    } catch {
+      // The request was aborted before its response was released.
+    }
+  });
   const readFaviconCache = (page: import("@playwright/test").Page) =>
     page.evaluate(
       () =>
@@ -511,20 +421,9 @@ test("real chrome.* adapter: disabling online favicons stops in-flight requests 
   try {
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
-    await page.evaluate(
-      async (urls) => {
-        const [root] = await chrome.bookmarks.getTree();
-        const bar = root?.children?.[0];
-        if (!bar) throw new Error("no bookmarks bar");
-        for (const url of urls) {
-          await chrome.bookmarks.create({
-            parentId: bar.id,
-            title: new URL(url).hostname,
-            url,
-          });
-        }
-      },
-      hosts.map((host) => `https://${host}/`),
+    await createBarBookmarks(
+      page,
+      hosts.map((host) => ({ title: host, url: `https://${host}/` })),
     );
     const main = page.getByTestId("main");
     await expect(main.getByTestId("bookmark-tile")).toHaveCount(8);
@@ -532,7 +431,6 @@ test("real chrome.* adapter: disabling online favicons stops in-flight requests 
     await page.waitForTimeout(150);
     expect(requests).toHaveLength(4);
 
-    // Turn the online fallback off while four downloads are held and four more are queued.
     await page.evaluate(async () => {
       const stored = await chrome.storage.local.get("config");
       const current = (stored.config ?? {}) as Record<string, unknown>;
@@ -558,7 +456,6 @@ test("real chrome.* adapter: disabling online favicons stops in-flight requests 
     expect(requests).toHaveLength(4);
     expect(await readFaviconCache(page)).toEqual(cacheBeforeRelease);
 
-    // Re-enabling fetches icons again and caches them normally.
     await page.evaluate(async () => {
       const stored = await chrome.storage.local.get("config");
       const current = (stored.config ?? {}) as Record<string, unknown>;
@@ -588,12 +485,12 @@ test("real chrome.* adapter: disabling online favicons stops in-flight requests 
 });
 
 interface CachedFavicon {
+  hasFavicon?: boolean;
   onlineTried?: boolean;
   remoteFavicon?: string;
   localFavicon?: string;
 }
 
-/** Reads the favicon cache entry for `host` from the extension's IndexedDB. */
 function cachedFavicon(page: Page, host: string): Promise<CachedFavicon | null> {
   return page.evaluate(
     (key) =>
@@ -613,7 +510,6 @@ function cachedFavicon(page: Page, host: string): Promise<CachedFavicon | null> 
   );
 }
 
-/** Turns online favicon fetching on through the same storage change a settings toggle makes. */
 async function enableOnlineFavicons(page: Page) {
   await page.evaluate(async () => {
     const stored = await chrome.storage.local.get("config");
@@ -638,13 +534,10 @@ test("real chrome.* adapter: cached small favicons upgrade once when online look
     }
   });
   const requested: string[] = [];
-  await context.route(
-    /^https:\/\/(www\.google\.com\/s2\/favicons|[\w-]+\.gstatic\.com\/faviconV2|icons\.duckduckgo\.com\/ip3\/)/,
-    async (route) => {
-      requested.push(route.request().url());
-      await route.fulfill({ contentType: "image/png", body: solidPng(64, [30, 30, 200]) });
-    },
-  );
+  await context.route(FAVICON_SERVICE_RE, async (route) => {
+    requested.push(route.request().url());
+    await route.fulfill({ contentType: "image/png", body: solidPng(64, [30, 30, 200]) });
+  });
   try {
     await serviceWorker.evaluate(() =>
       chrome.storage.local.set({ config: { icons: { fetchMissingOnline: false } } }),
@@ -653,16 +546,7 @@ test("real chrome.* adapter: cached small favicons upgrade once when online look
     await page.goto("https://upgrade.example.com/");
     await page.waitForTimeout(500);
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
-    await page.evaluate(async () => {
-      const [root] = await chrome.bookmarks.getTree();
-      const bar = root?.children?.[0];
-      if (!bar) throw new Error("no bookmarks bar");
-      await chrome.bookmarks.create({
-        parentId: bar.id,
-        title: "Upgrade",
-        url: "https://upgrade.example.com/",
-      });
-    });
+    await createBarBookmarks(page, [{ title: "Upgrade", url: "https://upgrade.example.com/" }]);
     await waitForTiles(page);
     const fetches = () => requested.filter((url) => url.includes("upgrade.example.com")).length;
     const icon = page
@@ -676,7 +560,6 @@ test("real chrome.* adapter: cached small favicons upgrade once when online look
     expect(fetches()).toBe(0);
     expect((await cachedFavicon(page, "upgrade.example.com"))?.onlineTried).toBe(false);
 
-    // Enabling the setting re-resolves mounted tiles; no cache clearing needed.
     await enableOnlineFavicons(page);
     await expect
       .poll(async () => (await cachedFavicon(page, "upgrade.example.com"))?.onlineTried)
@@ -688,7 +571,6 @@ test("real chrome.* adapter: cached small favicons upgrade once when online look
     await expect(icon).toHaveAttribute("data-layout", "full");
     expect(fetches()).toBe(1);
 
-    // A reload uses the stored upgraded icon and does not ask the service again.
     await page.reload();
     await waitForTiles(page);
     const reloadedImg = page
@@ -723,19 +605,15 @@ test("real chrome.* adapter: cached small favicons stay when an online upgrade i
     }
   });
   const requested: string[] = [];
-  await context.route(
-    /^https:\/\/(www\.google\.com\/s2\/favicons|[\w-]+\.gstatic\.com\/faviconV2|icons\.duckduckgo\.com\/ip3\/)/,
-    async (route) => {
-      const url = route.request().url();
-      requested.push(url);
-      if (url.includes("tiny-remote.example.com")) {
-        // Smaller than the 1.5× threshold for the cached 16 px icon.
-        await route.fulfill({ contentType: "image/png", body: solidPng(16, [30, 30, 200]) });
-      } else {
-        await route.fulfill({ status: 404, contentType: "image/png", body: "" });
-      }
-    },
-  );
+  await context.route(FAVICON_SERVICE_RE, async (route) => {
+    const url = route.request().url();
+    requested.push(url);
+    if (url.includes("tiny-remote.example.com")) {
+      await route.fulfill({ contentType: "image/png", body: solidPng(16, [30, 30, 200]) });
+    } else {
+      await route.fulfill({ status: 404, contentType: "image/png", body: "" });
+    }
+  });
   try {
     await serviceWorker.evaluate(() =>
       chrome.storage.local.set({ config: { icons: { fetchMissingOnline: false } } }),
@@ -746,21 +624,10 @@ test("real chrome.* adapter: cached small favicons stay when an online upgrade i
       await page.waitForTimeout(500);
     }
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
-    await page.evaluate(async () => {
-      const [root] = await chrome.bookmarks.getTree();
-      const bar = root?.children?.[0];
-      if (!bar) throw new Error("no bookmarks bar");
-      await chrome.bookmarks.create({
-        parentId: bar.id,
-        title: "Tiny",
-        url: "https://tiny-remote.example.com/",
-      });
-      await chrome.bookmarks.create({
-        parentId: bar.id,
-        title: "Failing",
-        url: "https://failing-remote.example.com/",
-      });
-    });
+    await createBarBookmarks(page, [
+      { title: "Tiny", url: "https://tiny-remote.example.com/" },
+      { title: "Failing", url: "https://failing-remote.example.com/" },
+    ]);
     await waitForTiles(page);
     const main = page.getByTestId("main");
     const tiny = main.getByRole("link", { name: "Tiny" }).locator(".tile-icon img");
@@ -858,7 +725,6 @@ test("real chrome.* adapter: custom icons skip favicon requests across grid, pre
     await expect(normalIcon).toHaveAttribute("data-tone", "dark");
     expect(requested.has("normal-site.example.com")).toBe(true);
 
-    // Search results use the same custom-icon state, including bookmarks in nested folders.
     await page.getByTestId("search-button").click();
     await page.getByRole("combobox").fill("zebra");
     const result = page.getByTestId("search-overlay").getByRole("option", { name: /Zebra Custom/ });
@@ -867,8 +733,6 @@ test("real chrome.* adapter: custom icons skip favicon requests across grid, pre
     await page.waitForTimeout(300);
     expect([...requested].filter((host) => host.startsWith("custom-"))).toEqual([]);
 
-    // Resetting the grid tile to its favicon loads the normal favicon and leaves the other
-    // custom-icon bookmarks untouched.
     await page.keyboard.press("Escape");
     await customGrid.click({ button: "right" });
     await page.getByRole("menuitem", { name: "Icon…" }).click();
@@ -896,19 +760,10 @@ test("real chrome.* adapter: custom-icon read failure falls back to the normal f
   try {
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extensionId}/popup.html`);
-    const id = await page.evaluate(async () => {
-      const [root] = await chrome.bookmarks.getTree();
-      const bar = root?.children?.[0];
-      if (!bar) throw new Error("no bookmarks bar");
-      const created = await chrome.bookmarks.create({
-        parentId: bar.id,
-        title: "Broken Icon",
-        url: "https://broken-icon.example.com/",
-      });
-      return created.id;
-    });
+    const [id] = await createBarBookmarks(page, [
+      { title: "Broken Icon", url: "https://broken-icon.example.com/" },
+    ]);
     await seedCustomIcons(page, [id]);
-    // Make IndexedDB reads under `icon:` fail, simulating an unreadable custom icon.
     await page.addInitScript(() => {
       const failingRequest = () => {
         let onError: ((event: Event) => void) | null = null;
@@ -962,7 +817,6 @@ test("real chrome.* adapter: custom-icon read failure falls back to the normal f
   }
 });
 
-/** Time (ms since navigation start) until `count` tile icons show their 16 px local favicon. */
 async function waitForLocalIcons(page: Page, count: number, timeoutMs = 1500): Promise<number> {
   return page.evaluate(
     ({ count, timeoutMs }) =>
@@ -994,7 +848,6 @@ async function waitForLocalIcons(page: Page, count: number, timeoutMs = 1500): P
   );
 }
 
-/** Serves `host`'s page with a 16 px favicon and stores it in Chrome's favicon database. */
 async function seedLocalFavicon(
   context: import("@playwright/test").BrowserContext,
   host: string,
@@ -1030,32 +883,18 @@ test("real chrome.* adapter: local favicon appears immediately, then upgrades on
   });
   let remoteRequests = 0;
   await seedLocalFavicon(context, "slow.example.com", localIcon, ["/", "/other"]);
-  await context.route(
-    /^https:\/\/(www\.google\.com\/s2\/favicons|[\w-]+\.gstatic\.com\/faviconV2|icons\.duckduckgo\.com\/ip3\/)/,
-    async (route) => {
-      remoteRequests += 1;
-      await gate;
-      await route.fulfill({ contentType: "image/png", body: remoteIcon });
-    },
-  );
+  await context.route(FAVICON_SERVICE_RE, async (route) => {
+    remoteRequests += 1;
+    await gate;
+    await route.fulfill({ contentType: "image/png", body: remoteIcon });
+  });
   try {
     const setup = await context.newPage();
     await setup.goto(`chrome-extension://${extensionId}/popup.html`);
-    await setup.evaluate(async () => {
-      const [root] = await chrome.bookmarks.getTree();
-      const bar = root?.children?.[0];
-      if (!bar) throw new Error("no bookmarks bar");
-      await chrome.bookmarks.create({
-        parentId: bar.id,
-        title: "Slow A",
-        url: "https://slow.example.com/",
-      });
-      await chrome.bookmarks.create({
-        parentId: bar.id,
-        title: "Slow B",
-        url: "https://slow.example.com/other",
-      });
-    });
+    await createBarBookmarks(setup, [
+      { title: "Slow A", url: "https://slow.example.com/" },
+      { title: "Slow B", url: "https://slow.example.com/other" },
+    ]);
     await setup.close();
 
     const page = await context.newPage();
@@ -1095,27 +934,15 @@ test("real chrome.* adapter: local favicon stays when the online request fails",
   });
   let remoteRequests = 0;
   await seedLocalFavicon(context, "offline.example.com", localIcon, ["/"]);
-  await context.route(
-    /^https:\/\/(www\.google\.com\/s2\/favicons|[\w-]+\.gstatic\.com\/faviconV2|icons\.duckduckgo\.com\/ip3\/)/,
-    async (route) => {
-      remoteRequests += 1;
-      await gate;
-      await route.abort("failed");
-    },
-  );
+  await context.route(FAVICON_SERVICE_RE, async (route) => {
+    remoteRequests += 1;
+    await gate;
+    await route.abort("failed");
+  });
   try {
     const setup = await context.newPage();
     await setup.goto(`chrome-extension://${extensionId}/popup.html`);
-    await setup.evaluate(async () => {
-      const [root] = await chrome.bookmarks.getTree();
-      const bar = root?.children?.[0];
-      if (!bar) throw new Error("no bookmarks bar");
-      await chrome.bookmarks.create({
-        parentId: bar.id,
-        title: "Offline",
-        url: "https://offline.example.com/",
-      });
-    });
+    await createBarBookmarks(setup, [{ title: "Offline", url: "https://offline.example.com/" }]);
     await setup.close();
 
     const page = await context.newPage();
@@ -1143,27 +970,16 @@ test("real chrome.* adapter: local favicon stays when the online request fails",
 test("real chrome.* adapter: multi-select reorder and Undo preserve native bookmark order and IDs", async () => {
   const { context, extensionId, serviceWorker } = await launchExtension();
   try {
-    // Keep the run offline and deterministic: no public favicon lookups.
     await serviceWorker.evaluate(async () => {
       await chrome.storage.local.set({ config: { icons: { fetchMissingOnline: false } } });
     });
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
-    const created = await page.evaluate(async () => {
-      const [root] = await chrome.bookmarks.getTree();
-      const bar = root?.children?.[0];
-      if (!bar) throw new Error("no bookmarks bar");
-      const ids: Record<string, string> = {};
-      for (const letter of ["A", "B", "C", "D", "E"]) {
-        const node = await chrome.bookmarks.create({
-          parentId: bar.id,
-          title: letter,
-          url: `https://${letter.toLowerCase()}.test/`,
-        });
-        ids[letter] = node.id;
-      }
-      return ids;
-    });
+    const original = ["A", "B", "C", "D", "E"];
+    const originalIds: string[] = await createBarBookmarks(
+      page,
+      original.map((title) => ({ title, url: `https://${title.toLowerCase()}.test/` })),
+    );
     await waitForTiles(page);
 
     const main = page.getByTestId("main");
@@ -1177,15 +993,8 @@ test("real chrome.* adapter: multi-select reorder and Undo preserve native bookm
         return (bar?.children ?? []).map((node) => ({ id: node.id, title: node.title }));
       });
 
-    const expected = {
-      A: created.A ?? "",
-      B: created.B ?? "",
-      C: created.C ?? "",
-      D: created.D ?? "",
-      E: created.E ?? "",
-    };
-    expect((await nativeOrder(page)).map((node) => node.title)).toEqual(["A", "B", "C", "D", "E"]);
-    expect(await uiOrder(page)).toEqual(["A", "B", "C", "D", "E"]);
+    expect((await nativeOrder(page)).map((node) => node.title)).toEqual(original);
+    expect(await uiOrder(page)).toEqual(original);
 
     await tile("B").click({ modifiers: ["Shift"] });
     await tile("D").click({ modifiers: ["Shift"] });
@@ -1207,7 +1016,7 @@ test("real chrome.* adapter: multi-select reorder and Undo preserve native bookm
     await page.mouse.up();
 
     const moved = ["A", "C", "E", "B", "D"];
-    const movedIds = [expected.A, expected.C, expected.E, expected.B, expected.D];
+    const movedIds = [0, 2, 4, 1, 3].map((i) => originalIds[i]);
     await expect
       .poll(async () => (await nativeOrder(page)).map((node) => node.title))
       .toEqual(moved);
@@ -1222,8 +1031,6 @@ test("real chrome.* adapter: multi-select reorder and Undo preserve native bookm
     expect((await nativeOrder(second)).map((node) => node.title)).toEqual(moved);
 
     await page.getByTestId("toast").getByRole("button", { name: "Undo" }).click();
-    const original = ["A", "B", "C", "D", "E"];
-    const originalIds = [expected.A, expected.B, expected.C, expected.D, expected.E];
     await expect
       .poll(async () => (await nativeOrder(page)).map((node) => node.title))
       .toEqual(original);

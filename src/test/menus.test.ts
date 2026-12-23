@@ -109,6 +109,13 @@ describe("opening a mixed selection from folder and bookmark menus", () => {
     const folderDialog = useUiStore.getState().dialog;
     expect(folderDialog).toMatchObject({ kind: "open-many", target: "tab", urls: expected });
 
+    menuItem(folderMenu, "open-all-window").run();
+    expect(useUiStore.getState().dialog).toMatchObject({
+      kind: "open-many",
+      target: "window",
+      urls: expected,
+    });
+
     useUiStore.setState({ dialog: null });
     const bookmarkMenu = buildMenu(
       { kind: "bookmark", x: 0, y: 0, ids, targetId: "individual" },

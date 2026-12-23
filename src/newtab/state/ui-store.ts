@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { ClipboardState } from "#app/newtab/state/clipboard";
 import { EMPTY_SELECTION, type Selection, toggleSelection } from "#app/newtab/state/selection";
 import { getPlatform } from "#app/platform/index";
+import type { OpenManyTarget } from "#app/platform/types";
 import type { SettingsSection } from "#app/shared/settings-sections";
 
 export type MenuState =
@@ -25,7 +26,7 @@ export type DialogState =
   | { kind: "icon"; id: string }
   | { kind: "move"; ids: string[] }
   | { kind: "shortcuts" }
-  | { kind: "open-many"; urls: string[]; target: "tab" | "window" | "incognito" };
+  | { kind: "open-many"; urls: string[]; target: OpenManyTarget };
 
 export interface SearchState {
   open: boolean;
@@ -64,7 +65,10 @@ interface UiState {
    * Drops selection ids no longer visible in the current view and clipboard ids
    * that no longer exist anywhere in the bookmark tree.
    */
-  reconcileBookmarks(visibleIds: ReadonlySet<string>, existingIds: ReadonlySet<string>): void;
+  reconcileBookmarks(
+    visibleIds: ReadonlySet<string>,
+    existingIds: Pick<ReadonlySet<string>, "has">,
+  ): void;
 }
 
 export const useUiStore = create<UiState>((set) => ({
@@ -136,4 +140,13 @@ export function hasOverlay(): boolean {
  */
 export function claimEscape(details: { reason: string; event: Event }) {
   if (details.reason === "escape-key") details.event.preventDefault();
+}
+
+/** `onOpenChange` handler for an overlay that is open while mounted: claims Escape, then closes. */
+export function onDismiss(close: () => void) {
+  return (open: boolean, details: Parameters<typeof claimEscape>[0]) => {
+    if (open) return;
+    claimEscape(details);
+    close();
+  };
 }

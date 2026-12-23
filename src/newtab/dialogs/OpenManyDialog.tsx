@@ -1,6 +1,7 @@
 import { openUrls } from "#app/newtab/actions";
 import { Dialog } from "#app/newtab/dialogs/Dialog";
 import { useT } from "#app/newtab/i18n";
+import type { OpenManyTarget } from "#app/platform/types";
 
 /** Confirms opening many pages at once (menu "Open all …" on a big folder). */
 export function OpenManyDialog({
@@ -9,7 +10,7 @@ export function OpenManyDialog({
   onClose,
 }: {
   urls: string[];
-  target: "tab" | "window" | "incognito";
+  target: OpenManyTarget;
   onClose: () => void;
 }) {
   const t = useT();

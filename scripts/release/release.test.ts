@@ -78,7 +78,6 @@ describe("calver", () => {
   });
 
   it("dates releases in Europe/Moscow", () => {
-    // 21:30 UTC on Dec 11 is already Dec 12 in Moscow (UTC+3).
     expect(releaseDay(new Date("2026-12-11T21:30:00Z"))).toEqual({
       year: 2026,
       month: 12,
@@ -159,7 +158,6 @@ describe("changelog", () => {
       validateDevelopmentChangelog(CHANGELOG, ["docs/SPEC.md", "tests/a.spec.ts"]),
     ).not.toThrow();
     expect(() => validateDevelopmentChangelog(WITH_ENTRY, ["public/manifest.json"])).not.toThrow();
-    // Every root-level page is a Vite entry point that ships to users.
     expect(() => validateDevelopmentChangelog(CHANGELOG, ["settings.html"])).toThrow(
       /settings\.html/,
     );

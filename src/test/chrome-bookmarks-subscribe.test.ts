@@ -69,7 +69,6 @@ describe("chrome platform bookmark subscribe", () => {
     expect(listener).toHaveBeenCalledTimes(1);
 
     events.onImportBegan.fire();
-    // 100 events across all change types while the import is running.
     for (const name of CHANGE_EVENTS) {
       for (let i = 0; i < 20; i += 1) events[name].fire();
     }

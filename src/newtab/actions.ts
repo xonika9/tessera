@@ -1,5 +1,5 @@
 import { anchorFor, canMoveInto, planMoves } from "#app/newtab/dnd/plan";
-import { deleteCustomIcon, setCustomIcon } from "#app/newtab/favicon/custom-icons";
+import { deleteCustomIcon, readCustomIcons, setCustomIcon } from "#app/newtab/favicon/custom-icons";
 import { getT } from "#app/newtab/i18n";
 import {
   changedPositions,
@@ -18,22 +18,23 @@ import { dismissToast, showToast } from "#app/newtab/state/toast-store";
 import { useUiStore } from "#app/newtab/state/ui-store";
 import { popUndo, pushUndo, rebindUndoIds } from "#app/newtab/state/undo-stack";
 import { getPlatform } from "#app/platform/index";
-import type { BookmarkNode, BookmarksAdapter, OpenPlacement } from "#app/platform/types";
+import type {
+  BookmarkNode,
+  BookmarksAdapter,
+  OpenManyTarget,
+  OpenPlacement,
+} from "#app/platform/types";
 import type { Translate } from "#app/shared/i18n";
-import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
-import { displayFolderTitle, indexTree, type NodeIndex, topLevelIds } from "#app/shared/tree";
+import { displayNodeTitle, indexTree, type NodeIndex, topLevelIds } from "#app/shared/tree";
 import { folderHash } from "#app/shared/url";
 
 const node = (id: string) => useBookmarksStore.getState().index.get(id);
 
-function displayNodeTitle(node: BookmarkNode | undefined, t: Translate): string {
-  if (!node) return "";
-  if (node.url === undefined) return displayFolderTitle(node.title, t("folder.untitled"));
-  return node.title || node.url;
-}
+const titleOf = (node: BookmarkNode | undefined, t: Translate) =>
+  node ? displayNodeTitle(node, t("folder.untitled")) : "";
 
 /** Opening more pages than this at once asks for confirmation first. */
-export const OPEN_CONFIRM_THRESHOLD = 15;
+const OPEN_CONFIRM_THRESHOLD = 15;
 
 /**
  * URLs of the given bookmarks plus every bookmark inside the given folders (nested too).
@@ -68,31 +69,26 @@ export async function openUrl(url: string, placement: OpenPlacement = "current")
   }
 }
 
-export async function openUrls(
-  urls: string[],
-  target: "tab" | "window" | "incognito",
-): Promise<void> {
+export async function openUrls(urls: string[], target: OpenManyTarget): Promise<void> {
   if (urls.length === 0) return;
   const t = getT();
+  let failed: number;
   try {
-    const failed = await getPlatform().tabs.openMany(urls, target);
-    if (failed > 0) {
-      showToast({
-        message: t("toast.openManyFailed", { count: failed }),
-        durationMs: OPEN_FAILURE_TOAST_MS,
-      });
-    }
+    failed = await getPlatform().tabs.openMany(urls, target);
   } catch (failure) {
     console.warn("[tessera] couldn't open links:", failure);
+    failed = urls.length;
+  }
+  if (failed > 0) {
     showToast({
-      message: t("toast.openManyFailed", { count: urls.length }),
+      message: t("toast.openManyFailed", { count: failed }),
       durationMs: OPEN_FAILURE_TOAST_MS,
     });
   }
 }
 
 /** Like `openUrls`, but asks first when a lot of pages would open at once. */
-export function openUrlsConfirmed(urls: string[], target: "tab" | "window" | "incognito") {
+export function openUrlsConfirmed(urls: string[], target: OpenManyTarget) {
   if (urls.length > OPEN_CONFIRM_THRESHOLD) {
     useUiStore.getState().openDialog({ kind: "open-many", urls, target });
     return;
@@ -101,7 +97,7 @@ export function openUrlsConfirmed(urls: string[], target: "tab" | "window" | "in
 }
 
 /** Records an undoable bookmark edit and offers Undo in a toast. */
-export function recordUndo(
+function recordUndo(
   message: string,
   run: () => Promise<void>,
   rebind?: (ids: ReadonlyMap<string, string>) => void,
@@ -175,7 +171,7 @@ async function recordMove(before: PositionItem[]) {
   const first = (after ?? useBookmarksStore.getState().index).get(moved[0]?.id ?? "");
   recordUndo(
     moved.length === 1
-      ? t("toast.movedOne", { title: displayNodeTitle(first, t) })
+      ? t("toast.movedOne", { title: titleOf(first, t) })
       : t("toast.movedMany", { count: moved.length }),
     () => restorePositions(bookmarks, moved),
   );
@@ -197,6 +193,17 @@ async function applyMoves(
     }
   }
   return moved;
+}
+
+/** Applies `moves` and offers Undo for the nodes in `ids` that really changed place. */
+async function moveWithUndo(
+  index: NodeIndex,
+  ids: string[],
+  moves: Parameters<typeof applyMoves>[0],
+) {
+  const before = snapshotPositions(index, ids);
+  const moved = await applyMoves(moves);
+  await recordMove(before.filter((item) => moved.has(item.id)));
 }
 
 /** This New Tab page showing `folderId` (used by "Open in new tab/window" on folders). */
@@ -243,7 +250,7 @@ async function removePastedCopies(
     if (!present.has(id)) continue;
     try {
       await bookmarks.removeTree(id);
-      for (const newId of copiedIds.values()) await deleteCustomIcon(newId);
+      await Promise.all([...copiedIds.values()].map(deleteCustomIcon));
     } catch (failure) {
       console.warn("[tessera] undo remove failed:", failure);
     }
@@ -279,14 +286,11 @@ export async function paste(parentId: string, afterId?: string) {
   }
   if (clipboard.mode === "cut") {
     const moved = new Set(movedIds);
-    const undoable = before.filter((item) => moved.has(item.id));
-    if (ok) {
-      setClipboard(null);
-      await recordMove(undoable);
-    } else if (movedIds.length > 0) {
-      const remaining = ids.filter((id) => !moved.has(id));
+    // `ok` with nothing moved is a paste into the same position: it still ends the Cut.
+    if (ok || moved.size > 0) {
+      const remaining = ok ? [] : ids.filter((id) => !moved.has(id));
       setClipboard(remaining.length > 0 ? { ...clipboard, ids: remaining } : null);
-      await recordMove(undoable);
+      await recordMove(before.filter((item) => moved.has(item.id)));
     }
     return;
   }
@@ -295,36 +299,23 @@ export async function paste(parentId: string, afterId?: string) {
     const source = index.get(ids[0] ?? "");
     recordUndo(
       copies.size === 1
-        ? t("toast.pastedOne", { title: displayNodeTitle(source, t) })
+        ? t("toast.pastedOne", { title: titleOf(source, t) })
         : t("toast.pastedMany", { count: copies.size }),
       () => removePastedCopies(bookmarks, copies),
     );
     const sourceIds = [...new Set([...copies.values()].flatMap((map) => [...map.keys()]))];
     const icons = await readCustomIcons(sourceIds);
-    for (const copiedIds of copies.values()) {
-      for (const [oldId, newId] of copiedIds) {
+    const copiedPairs = [...copies.values()].flatMap((map) => [...map]);
+    await Promise.all(
+      copiedPairs.map(async ([oldId, newId]) => {
         const blob = icons.get(oldId);
-        if (blob) {
-          await setCustomIcon(newId, blob, { prepared: true }).catch((failure) => {
-            console.warn("[tessera] copy icon failed:", failure);
-          });
-        }
-      }
-    }
+        if (!blob) return;
+        await setCustomIcon(newId, blob, { prepared: true }).catch((failure) => {
+          console.warn("[tessera] copy icon failed:", failure);
+        });
+      }),
+    );
   }
-}
-
-/** Custom icons (stored by bookmark id) of the given nodes, for restoring them on Undo. */
-async function readCustomIcons(ids: string[]): Promise<Map<string, Blob>> {
-  const store = getKeyValueStore();
-  const found = new Map<string, Blob>();
-  await Promise.all(
-    ids.map(async (id) => {
-      const blob = await store.get<Blob>(`${KV_KEYS.iconPrefix}${id}`).catch(() => undefined);
-      if (blob) found.set(id, blob);
-    }),
-  );
-  return found;
 }
 
 export async function deleteNodes(ids: string[]) {
@@ -357,7 +348,7 @@ export async function deleteNodes(ids: string[]) {
       failed
         ? t("toast.deletedPartial", { count: deleted.length })
         : deleted.length === 1
-          ? t("toast.deletedOne", { title: displayNodeTitle(first, t) })
+          ? t("toast.deletedOne", { title: titleOf(first, t) })
           : t("toast.deletedMany", { count: deleted.length }),
       async () => {
         const created = new Map<string, string>();
@@ -420,14 +411,13 @@ export async function dropNodes(ids: string[], target: DropTarget) {
   const selected = topLevelIds(index, ids);
   if (target.kind === "into") {
     const moving = selected.filter((id) => node(id)?.parentId !== target.folderId);
-    const before = snapshotPositions(index, moving);
-    const moved = await applyMoves(
+    await moveWithUndo(
+      index,
+      moving,
       moving.map((id) => ({ id, destination: { parentId: target.folderId } })),
     );
-    await recordMove(before.filter((item) => moved.has(item.id)));
     return;
   }
-  const before = snapshotPositions(index, selected);
   const parent = node(target.parentId);
   const children = (parent?.children ?? []).map((c: BookmarkNode) => c.id);
   const anchor =
@@ -436,8 +426,7 @@ export async function dropNodes(ids: string[], target: DropTarget) {
     id: move.id,
     destination: { parentId: target.parentId, index: move.index },
   }));
-  const moved = await applyMoves(moves);
-  await recordMove(before.filter((item) => moved.has(item.id)));
+  await moveWithUndo(index, selected, moves);
 }
 
 /** "Move to…": appends the nodes to a folder and drops the selection (they leave this view). */

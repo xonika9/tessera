@@ -123,10 +123,7 @@ export function startBookmarksSync(): () => void {
     useBookmarksStore.setState({ tree, index, path, loaded: true, error: false });
     useUiStore
       .getState()
-      .reconcileBookmarks(
-        visibleBookmarkIds(index, path, useConfigStore.getState().config),
-        new Set(index.keys()),
-      );
+      .reconcileBookmarks(visibleBookmarkIds(index, path, useConfigStore.getState().config), index);
   };
   // One reload at a time; changes arriving meanwhile collapse into a single follow-up
   // reload. This keeps a burst of events (moving a selection) from piling up `getTree`

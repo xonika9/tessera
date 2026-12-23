@@ -49,7 +49,6 @@ export function resultPath(trail: readonly string[], mainFolderTitle: string | u
   return first !== undefined && first === mainFolderTitle ? rest : [...trail];
 }
 
-/** Results for known node ids (recently opened bookmarks), skipping ones that no longer exist. */
 export function resultsForIds(
   index: NodeIndex,
   ids: readonly string[],
@@ -133,11 +132,11 @@ function insertTop(top: Match[], match: Match, limit: number) {
   top.splice(lo, 0, match);
 }
 
-/**
- * Instant search over every bookmark and folder: each whitespace-separated
- * token must occur in the title or URL (case-insensitive). Exact title-prefix
- * hits rank first, title hits containing all tokens next, URL-only hits last.
- */
+/** The invisible root and the folders directly under it (Bookmarks Bar, …). */
+function isRootOrTopLevel(index: NodeIndex, node: BookmarkNode): boolean {
+  return node.parentId === undefined || !index.get(node.parentId)?.parentId;
+}
+
 export function searchBookmarks(
   index: NodeIndex,
   rawQuery: string,
@@ -153,8 +152,7 @@ export function searchBookmarks(
   const top: Match[] = [];
   const matches: Match[] = [];
   for (const node of index.values()) {
-    // Skip the invisible root and the top-level folders (Bookmarks Bar, …).
-    if (node.parentId === undefined || !index.get(node.parentId)?.parentId) continue;
+    if (isRootOrTopLevel(index, node)) continue;
     const title =
       untitledTitle !== undefined && node.url === undefined
         ? displayFolderTitle(node.title, untitledTitle)

@@ -65,10 +65,7 @@ export function consumeSuppressedClick(): boolean {
 function suppressClickUntilAfterUp() {
   clearSuppressTimer();
   suppressClick = true;
-  suppressClickTimer = window.setTimeout(() => {
-    suppressClickTimer = undefined;
-    suppressClick = false;
-  }, 0);
+  suppressClickTimer = window.setTimeout(clearClickSuppression, 0);
 }
 
 /**
@@ -119,32 +116,55 @@ interface TileRow {
   tiles: TileBox[];
 }
 
-/** True when the tile has a non-empty intersection with every clipping ancestor and the viewport. */
-function isVisibleTile(el: HTMLElement): boolean {
-  const rect = el.getBoundingClientRect();
-  let left = Math.max(rect.left, 0);
-  let top = Math.max(rect.top, 0);
-  let right = Math.min(rect.right, window.innerWidth);
-  let bottom = Math.min(rect.bottom, window.innerHeight);
-  if (right <= left || bottom <= top) return false;
+interface ClipBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
 
-  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
-    const style = getComputedStyle(parent);
+/** The part of the viewport left visible by `parent` and its ancestors that clip overflow. */
+function clipBoxOf(parent: HTMLElement | null): ClipBox {
+  const clip = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+  for (let el = parent; el; el = el.parentElement) {
+    const style = getComputedStyle(el);
     const clipsX = style.overflowX !== "visible";
     const clipsY = style.overflowY !== "visible";
     if (!clipsX && !clipsY) continue;
-    const box = parent.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
     if (clipsX) {
-      left = Math.max(left, box.left);
-      right = Math.min(right, box.right);
+      clip.left = Math.max(clip.left, box.left);
+      clip.right = Math.min(clip.right, box.right);
     }
     if (clipsY) {
-      top = Math.max(top, box.top);
-      bottom = Math.min(bottom, box.bottom);
+      clip.top = Math.max(clip.top, box.top);
+      clip.bottom = Math.min(clip.bottom, box.bottom);
     }
-    if (right <= left || bottom <= top) return false;
   }
-  return true;
+  return clip;
+}
+
+/** Tiles of `container` that are at least partly visible. */
+function visibleTiles(container: HTMLElement): TileBox[] {
+  // Tiles share their parent, so its clipping is measured once. Only for this call: scrolling
+  // moves these boxes between frames.
+  const clips = new Map<HTMLElement | null, ClipBox>();
+  const tiles: TileBox[] = [];
+  for (const el of container.querySelectorAll<HTMLElement>("[data-node-id]")) {
+    if (el.closest("[data-drop-container]") !== container) continue;
+    const parent = el.parentElement;
+    let clip = clips.get(parent);
+    if (!clip) {
+      clip = clipBoxOf(parent);
+      clips.set(parent, clip);
+    }
+    const rect = el.getBoundingClientRect();
+    const visible =
+      Math.min(rect.right, clip.right) > Math.max(rect.left, clip.left) &&
+      Math.min(rect.bottom, clip.bottom) > Math.max(rect.top, clip.top);
+    if (visible) tiles.push({ el, rect });
+  }
+  return tiles;
 }
 
 function rowsOf(tiles: TileBox[]): TileRow[] {
@@ -165,10 +185,7 @@ function rowsOf(tiles: TileBox[]): TileRow[] {
 function reorderTarget(container: HTMLElement, x: number, y: number): DropTarget {
   const parentId = container.dataset.dropContainer as string;
   const append: DropTarget = { kind: "reorder", parentId, overId: null, side: "after" };
-  const tiles = [...container.querySelectorAll<HTMLElement>("[data-node-id]")]
-    .filter((el) => el.closest("[data-drop-container]") === container && isVisibleTile(el))
-    .map((el) => ({ el, rect: el.getBoundingClientRect() }));
-  const rows = rowsOf(tiles);
+  const rows = rowsOf(visibleTiles(container));
   const lastRow = rows[rows.length - 1];
   if (!lastRow || y > lastRow.bottom) return append;
 
@@ -282,7 +299,6 @@ export function beginTilePointer(event: ReactPointerEvent, nodeId: string) {
   let lastY = startY;
   let autoScrollFrame: number | null = null;
   let frame: number | null = null;
-  let pending: { x: number; y: number } | null = null;
 
   const stopAutoScroll = () => {
     if (autoScrollFrame !== null) {
@@ -296,7 +312,6 @@ export function beginTilePointer(event: ReactPointerEvent, nodeId: string) {
       cancelAnimationFrame(frame);
       frame = null;
     }
-    pending = null;
   };
 
   const updateTarget = () => {
@@ -355,16 +370,11 @@ export function beginTilePointer(event: ReactPointerEvent, nodeId: string) {
     lastX = ev.clientX;
     lastY = ev.clientY;
     useDragStore.setState({ x: lastX, y: lastY });
-    pending = { x: lastX, y: lastY };
     updateAutoScroll();
     if (frame !== null) return;
     frame = requestAnimationFrame(() => {
       frame = null;
-      const point = pending;
-      pending = null;
-      if (!point || !dragging) return;
-      const { ids } = useDragStore.getState();
-      useDragStore.setState({ target: hitTest(point.x, point.y, ids) });
+      if (dragging) updateTarget();
     });
   };
 
@@ -400,7 +410,6 @@ export function beginTilePointer(event: ReactPointerEvent, nodeId: string) {
     ev.preventDefault();
     ev.stopPropagation();
     onCancel();
-    // The button is still down: swallow the click its release may fire, then forget it.
     suppressClickOnNextRelease();
   };
 

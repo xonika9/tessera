@@ -6,6 +6,8 @@ const distPath = resolve(import.meta.dirname, "../dist");
 
 export const REAL_DB_NAME = "tessera";
 export const MOCK_DB_NAME = "tessera:mock";
+export const FAVICON_SERVICE_RE =
+  /^https:\/\/(www\.google\.com\/s2\/favicons|[\w-]+\.gstatic\.com\/faviconV2|icons\.duckduckgo\.com\/ip3\/)/;
 
 export async function launchExtension(
   viewport = { width: 1440, height: 900 },
@@ -30,7 +32,14 @@ export async function launchExtension(
   return { context, extensionId: new URL(serviceWorker.url()).host, serviceWorker };
 }
 
-/** Waits until the grid rendered and every favicon color has been resolved. */
+export async function launchMockNewTab() {
+  const launched = await launchExtension();
+  const page = await launched.context.newPage();
+  await page.goto(`chrome-extension://${launched.extensionId}/newtab.html?mock=1`);
+  await waitForTiles(page);
+  return { ...launched, page };
+}
+
 export async function waitForTiles(page: Page) {
   await page.waitForSelector('[data-testid="bookmark-tile"], [data-testid="empty-folder"]');
   await page.waitForFunction(() => !document.querySelector('[data-state="loading"]'));
@@ -95,7 +104,6 @@ export async function waitForTiles(page: Page) {
       const scan = () => {
         if (settled) return;
         const images = new Set(document.images);
-        // A removed (or replaced) element is no longer on screen, so stop waiting for it.
         for (const [img, cleanup] of [...pending]) {
           if (!img.isConnected || !images.has(img)) {
             cleanup();
@@ -123,7 +131,6 @@ export async function waitForTiles(page: Page) {
   });
 }
 
-/** Persists a partial config for the mock platform (localStorage) and reloads the page. */
 export async function setMockConfig(page: Page, config: unknown) {
   await page.evaluate((value) => {
     localStorage.setItem("tessera:config", JSON.stringify(value));
@@ -132,14 +139,46 @@ export async function setMockConfig(page: Page, config: unknown) {
   await waitForTiles(page);
 }
 
-/** The tile labelled exactly `label` in the main grid. */
-export function tileByLabel(page: Page, label: string) {
-  return page.getByTestId("main").locator('[data-testid="bookmark-tile"]', {
+export function tileByLabel(page: Page, label: string, containerTestId = "main") {
+  return page.getByTestId(containerTestId).locator('[data-testid="bookmark-tile"]', {
     has: page.locator(".tile-label", { hasText: new RegExp(`^${label}$`) }),
   });
 }
 
-/** Solid-color PNG of `size`×`size` px, built by hand so tests need no image fixtures. */
+export function createBarBookmarks<const T extends readonly { title: string; url: string }[]>(
+  page: Page,
+  items: T,
+) {
+  return page.evaluate(
+    async (bookmarks) => {
+      const [root] = await chrome.bookmarks.getTree();
+      const bar = root?.children?.[0];
+      if (!bar) throw new Error("no bookmarks bar");
+      const ids: string[] = [];
+      for (const { title, url } of bookmarks) {
+        ids.push((await chrome.bookmarks.create({ parentId: bar.id, title, url })).id);
+      }
+      return ids;
+    },
+    items as readonly { title: string; url: string }[],
+  ) as Promise<{ [K in keyof T]: string }>;
+}
+
+export function colorToSrgb(page: Page, color: string) {
+  return page.evaluate((css) => {
+    // Computed colors can be `oklch(...)`: a 1x1 canvas turns any of them into sRGB bytes.
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("no 2d context");
+    ctx.fillStyle = css;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r = 0, g = 0, b = 0, a = 0] = ctx.getImageData(0, 0, 1, 1).data;
+    return { r, g, b, a };
+  }, color);
+}
+
 export function solidPng(size: number, [r, g, b]: [number, number, number]): Buffer {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
     let c = n;
@@ -176,7 +215,6 @@ export function solidPng(size: number, [r, g, b]: [number, number, number]): Buf
   ]);
 }
 
-/** Generates a gradient wallpaper in-page and stores it where the app reads uploaded files. */
 export async function seedWallpaper(page: Page, stops = ["#f2b36b", "#e0607e", "#4b3f8f"]) {
   const dbName = new URL(page.url()).searchParams.get("mock") === "1" ? MOCK_DB_NAME : REAL_DB_NAME;
   await page.evaluate(

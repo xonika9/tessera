@@ -15,7 +15,6 @@ import { Slider as UiSlider } from "#app/components/ui/slider";
 import { Switch } from "#app/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "#app/components/ui/tabs";
 
-/** Building blocks of the settings pane, composed from shadcn/ui (docs/DESIGN_TOKENS.md). */
 export function SectionTitle({ children }: { children: ReactNode }) {
   return <h2 className="font-heading font-semibold text-xl tracking-tight">{children}</h2>;
 }
@@ -36,7 +35,6 @@ export function Group({ title, children }: { title?: string; children: ReactNode
   );
 }
 
-/** Label on the left, control on the right. */
 export function Row({
   label,
   children,
@@ -144,7 +142,6 @@ export function Segmented<T extends string>({
   disabled,
   testId,
 }: {
-  /** Accessible name of the tab list. */
   label: string;
   value: T;
   options: { value: T; label: string }[];

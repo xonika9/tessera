@@ -1,4 +1,5 @@
 import { anchorFor, canMoveInto, planMoves } from "#app/newtab/dnd/plan";
+import { createSubtree } from "#app/newtab/state/subtree";
 import type { BookmarkNode, BookmarksAdapter } from "#app/platform/types";
 import { isFolder, type NodeIndex, topLevelIds } from "#app/shared/tree";
 
@@ -11,24 +12,6 @@ export interface PasteTarget {
   parentId: string;
   /** Paste right after this child; omitted → append to the end. */
   afterId?: string;
-}
-
-async function copyNode(
-  bookmarks: BookmarksAdapter,
-  node: BookmarkNode,
-  parentId: string,
-  index: number | undefined,
-  copiedIds: Map<string, string>,
-  onRootCreated?: (id: string, copiedIds: ReadonlyMap<string, string>) => void,
-): Promise<void> {
-  const created = await bookmarks.create({ parentId, index, title: node.title, url: node.url });
-  copiedIds.set(node.id, created.id);
-  onRootCreated?.(created.id, copiedIds);
-  if (node.url === undefined) {
-    for (const child of node.children ?? []) {
-      await copyNode(bookmarks, child, created.id, undefined, copiedIds);
-    }
-  }
 }
 
 /**
@@ -69,7 +52,11 @@ export async function pasteClipboard(
   if (insertAt <= 0) insertAt = children.length;
   for (const node of nodes) {
     const copiedIds = new Map<string, string>();
-    await copyNode(bookmarks, node, parent.id, insertAt, copiedIds, onCopied);
+    await createSubtree(bookmarks, node, parent.id, insertAt, (oldId, newId) => {
+      copiedIds.set(oldId, newId);
+      // Reported before its children exist, so a copy that fails half-way can still be undone.
+      if (oldId === node.id) onCopied?.(newId, copiedIds);
+    });
     insertAt += 1;
   }
   return true;

@@ -71,18 +71,6 @@ export function currentPathTo(index: NodeIndex, path: readonly string[]): string
   return null;
 }
 
-/** Drops path entries that no longer exist or are no longer nested under their predecessor. */
-export function sanitizePath(index: NodeIndex, path: string[]): string[] {
-  const valid: string[] = [];
-  for (const id of path) {
-    const node = index.get(id);
-    const parent = valid[valid.length - 1];
-    if (!node || !isFolder(node) || (parent !== undefined && node.parentId !== parent)) break;
-    valid.push(id);
-  }
-  return valid;
-}
-
 /** True when `candidateId` is `ancestorId` itself or lies anywhere beneath it. */
 export function isSelfOrDescendant(index: NodeIndex, ancestorId: string, candidateId: string) {
   let node = index.get(candidateId);
@@ -99,21 +87,27 @@ export function isSelfOrDescendant(index: NodeIndex, ancestorId: string, candida
  * handles its selected descendants exactly once.
  */
 export function topLevelIds(index: NodeIndex, ids: readonly string[]): string[] {
-  const unique: string[] = [];
-  const seen = new Set<string>();
-  for (const id of ids) {
-    if (seen.has(id) || !index.has(id)) continue;
-    seen.add(id);
-    unique.push(id);
-  }
-  return unique.filter(
-    (id) => !unique.some((other) => other !== id && isSelfOrDescendant(index, other, id)),
-  );
+  const unique = [...new Set(ids)].filter((id) => index.has(id));
+  const seen = new Set(unique);
+  return unique.filter((id) => {
+    let parentId = index.get(id)?.parentId;
+    while (parentId !== undefined) {
+      if (seen.has(parentId)) return false;
+      parentId = index.get(parentId)?.parentId;
+    }
+    return true;
+  });
 }
 
-/** Display name for a folder: empty or whitespace-only titles get the localized fallback. */
 export function displayFolderTitle(title: string, untitledTitle: string): string {
   return title.trim() ? title : untitledTitle;
+}
+
+/** Display name for any node: a bookmark without a title shows its URL. */
+export function displayNodeTitle(node: BookmarkNode, untitledTitle: string): string {
+  return isFolder(node)
+    ? displayFolderTitle(node.title, untitledTitle)
+    : node.title || node.url || "";
 }
 
 /** Folder titles from the top-level folder down to the node's parent. */

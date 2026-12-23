@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { useWallpaperRevision } from "#app/newtab/components/Background";
+import { decode, drawScaled } from "#app/newtab/favicon/custom-icons";
 import { useConfigStore } from "#app/newtab/state/config-store";
+import { useWallpaperRevision } from "#app/newtab/state/wallpaper-revision";
 import { scopedName } from "#app/platform/mode";
 import { bandLuminance, pickTextTone, type TextTone, textBands } from "#app/shared/backdrop";
 import type { TesseraConfig } from "#app/shared/config";
@@ -14,7 +15,7 @@ const THUMB_SIDE = 192;
 const SAMPLE_WIDTH = 96;
 const TOPBAR_PX = 56;
 /** Dock band: its height varies with icon size and viewport; the exact edge is not critical. */
-const DOCK_PX = 128;
+const APPROX_DOCK_HEIGHT_PX = 128;
 
 /** Canvas blend modes spelled like the CSS `mix-blend-mode` of `.background-filter`. */
 const BLEND: Record<TesseraConfig["theme"]["filterBlendMode"], GlobalCompositeOperation> = {
@@ -30,24 +31,30 @@ type Theme = TesseraConfig["theme"];
 
 /** A small copy of the wallpaper (decoding the original once, then dropping it). */
 async function loadThumbnail(blob: Blob): Promise<HTMLCanvasElement | null> {
-  const url = URL.createObjectURL(blob);
   try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    const width = image.naturalWidth || THUMB_SIDE;
-    const height = image.naturalHeight || THUMB_SIDE;
-    const scale = Math.min(1, THUMB_SIDE / Math.max(width, height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
-    canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas;
+    return drawScaled(await decode(blob), THUMB_SIDE);
   } catch {
     return null;
-  } finally {
-    URL.revokeObjectURL(url);
   }
+}
+
+/** Draws the thumbnail like `background-size: cover; background-position: center`. */
+function drawCoverCentered(
+  ctx: CanvasRenderingContext2D,
+  thumbnail: HTMLCanvasElement,
+  width: number,
+  height: number,
+) {
+  const scale = Math.max(width / thumbnail.width, height / thumbnail.height);
+  const drawWidth = thumbnail.width * scale;
+  const drawHeight = thumbnail.height * scale;
+  ctx.drawImage(
+    thumbnail,
+    (width - drawWidth) / 2,
+    (height - drawHeight) / 2,
+    drawWidth,
+    drawHeight,
+  );
 }
 
 /**
@@ -55,7 +62,7 @@ async function loadThumbnail(blob: Blob): Promise<HTMLCanvasElement | null> {
  * color, over the theme's base color) with the filter on top, averaged under the top bar,
  * the grid, and the dock. Cheap: one tiny canvas.
  */
-export function measureBackdropTone(options: {
+function measureBackdropTone(options: {
   theme: Theme;
   thumbnail: HTMLCanvasElement | null;
   viewport: { width: number; height: number };
@@ -80,17 +87,7 @@ export function measureBackdropTone(options: {
     if (!thumbnail) return null;
     ctx.fillStyle = getTheme(theme.id).vars["--theme-background-color"];
     ctx.fillRect(0, 0, width, height);
-    // `background-size: cover; background-position: center`.
-    const scale = Math.max(width / thumbnail.width, height / thumbnail.height);
-    const drawWidth = thumbnail.width * scale;
-    const drawHeight = thumbnail.height * scale;
-    ctx.drawImage(
-      thumbnail,
-      (width - drawWidth) / 2,
-      (height - drawHeight) / 2,
-      drawWidth,
-      drawHeight,
-    );
+    drawCoverCentered(ctx, thumbnail, width, height);
   }
   if (theme.filterActive) {
     ctx.globalAlpha = theme.filterOpacity;
@@ -110,6 +107,7 @@ const CACHE_KEY = "tessera:backdrop-tone";
 const storageKey = () => scopedName(CACHE_KEY);
 const CacheSchema = z.object({ key: z.string(), tone: z.enum(["light", "dark"]) });
 
+/** Covers every theme field `measureBackdropTone` reads, so an equal key means an equal tone. */
 function cacheKey(theme: Theme): string {
   return JSON.stringify([
     theme.id,
@@ -119,7 +117,7 @@ function cacheKey(theme: Theme): string {
   ]);
 }
 
-function readCachedTone(key: string): TextTone | null {
+function readStartupToneSync(key: string): TextTone | null {
   try {
     const parsed = CacheSchema.safeParse(JSON.parse(localStorage.getItem(storageKey()) ?? "null"));
     return parsed.success && parsed.data.key === key ? parsed.data.tone : null;
@@ -203,13 +201,14 @@ export function useBackdropTone(): TextTone | null {
       theme,
       thumbnail: thumbnailReady ? (thumbnail?.canvas ?? null) : null,
       viewport,
-      dockPx: dockEnabled ? DOCK_PX : 0,
+      dockPx: dockEnabled ? APPROX_DOCK_HEIGHT_PX : 0,
     });
-    setMeasured({ key, tone });
+    setMeasured((prev) => (prev?.key === key && prev.tone === tone ? prev : { key, tone }));
     if (tone) writeCachedTone(key, tone);
-  }, [active, theme, thumbnail, thumbnailReady, viewport, dockEnabled, key]);
+    // `key` stands in for `theme`, so unrelated theme changes do not measure again.
+  }, [active, thumbnail, thumbnailReady, viewport, dockEnabled, key]);
 
   if (!active) return null;
   if (measured?.key === key && measured.tone) return measured.tone;
-  return readCachedTone(key);
+  return readStartupToneSync(key);
 }

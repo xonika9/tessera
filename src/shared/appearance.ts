@@ -1,10 +1,9 @@
 import type { TextTone } from "#app/shared/backdrop";
+import { DARK_TEXT_HEX, LIGHT_TEXT_HEX } from "#app/shared/color";
 import type { TesseraConfig } from "#app/shared/config";
 import { ICON_SIZES } from "#app/shared/layout";
 import { getTheme, type ThemeVar, WHITE_TEXT_SHADOW } from "#app/shared/themes";
 
-const LIGHT_TEXT = "#ffffff";
-const DARK_TEXT = "#202124";
 /** Soft light halo that lifts dark text off busy wallpapers without a visible outline. */
 const LIGHT_TEXT_SHADOW = "0 0 6px rgba(255, 255, 255, 0.7), 0 0 2px rgba(255, 255, 255, 0.5)";
 
@@ -49,10 +48,10 @@ export function resolveRootVars(
   const vars: Record<string, string> = { ...theme.vars };
   const tone = effectiveTextTone(config, backdropTone);
   if (tone === "light") {
-    vars["--theme-text-color" satisfies ThemeVar] = LIGHT_TEXT;
+    vars["--theme-text-color" satisfies ThemeVar] = LIGHT_TEXT_HEX;
     vars["--theme-text-shadow" satisfies ThemeVar] = WHITE_TEXT_SHADOW;
   } else if (tone === "dark") {
-    vars["--theme-text-color" satisfies ThemeVar] = DARK_TEXT;
+    vars["--theme-text-color" satisfies ThemeVar] = DARK_TEXT_HEX;
     vars["--theme-text-shadow" satisfies ThemeVar] =
       config.theme.backgroundSource === "theme" ? "none" : LIGHT_TEXT_SHADOW;
   }
