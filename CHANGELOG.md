@@ -7,6 +7,16 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Highlights
 
+### Install / update
+
+### Compatibility
+
+### Breaking changes
+
+## 26.12.23.1 - 2026-12-23
+
+### Highlights
+
 - Undo keeps working through chains of edits: after a deleted bookmark or folder is restored, earlier moves, deletes, and pastes that involved it can still be undone, and an undo that changes nothing is reported as failed instead of "Undone".
 - Undoing a paste no longer deletes bookmarks you added to the pasted folder afterwards: the folder is kept and a message says so.
 - If undoing a delete fails partway, Undo stays available and continues where it stopped, without duplicates; a custom icon that cannot be restored no longer interrupts the rest.
@@ -27,9 +37,15 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Install / update
 
+- Download `tessera-v26.12.23.1-mv3.zip` from the GitHub release, unzip it over the folder of the previous version, and press "Reload" on the extension card in `chrome://extensions`; settings, wallpaper, and custom icons stay in the browser profile.
+
 ### Compatibility
 
+- Same as 26.12.16.1; permissions are unchanged.
+
 ### Breaking changes
+
+- None.
 
 ## 26.12.16.1 - 2026-12-16
 
