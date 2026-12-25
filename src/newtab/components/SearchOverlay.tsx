@@ -77,15 +77,21 @@ function BookmarkResultIcon({ id, url }: { id: string; url: string }) {
 
 /** `text` with the parts matching the query in `<mark>` (bold on a soft tint, not color alone). */
 function Highlight({ text, query }: { text: string; query: string }) {
-  return highlightParts(text, query).map((part, i) =>
-    part.match ? (
-      <mark key={i} className="rounded-[3px] bg-foreground/12 font-semibold text-foreground">
+  let offset = 0;
+  return highlightParts(text, query).map((part) => {
+    const start = offset;
+    offset += part.text.length;
+    return part.match ? (
+      <mark
+        key={`${start}:${part.text}`}
+        className="rounded-[3px] bg-foreground/12 font-semibold text-foreground"
+      >
         {part.text}
       </mark>
     ) : (
       part.text
-    ),
-  );
+    );
+  });
 }
 
 interface ResultRowProps {

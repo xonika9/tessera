@@ -242,3 +242,75 @@ test("online favicon fallback fills missing icons for public hosts only", async 
   await expect(grid().locator(".tile-stem", { hasText: "kick" })).toBeVisible();
   expect(await page.evaluate(() => window.__tesseraRemoteFaviconHosts ?? [])).toEqual([]);
 });
+
+test("extension pages load with zero MV3 CSP violations", async () => {
+  type CspViolation = { directive: string; blockedURI: string };
+  const checkPage = async (path: string, ready: (p: Page) => Promise<void>) => {
+    const p = await context.newPage();
+    await p.addInitScript(() => {
+      const log: { directive: string; blockedURI: string }[] = [];
+      (window as unknown as { __cspViolations?: typeof log }).__cspViolations = log;
+      document.addEventListener(
+        "securitypolicyviolation",
+        (event) => {
+          log.push({
+            directive: event.violatedDirective || event.effectiveDirective,
+            blockedURI: event.blockedURI,
+          });
+        },
+        true,
+      );
+    });
+    await p.goto(`chrome-extension://${extensionId}/${path}`);
+    await ready(p);
+    const violations = await p.evaluate(
+      () => (window as unknown as { __cspViolations?: CspViolation[] }).__cspViolations ?? [],
+    );
+    await p.close();
+    expect(violations, `${path} fired CSP violations`).toEqual([]);
+  };
+
+  await checkPage("newtab.html", (p) => waitForTiles(p));
+  await checkPage("popup.html", (p) => expect(p.locator(".popup-item").first()).toBeVisible());
+  await checkPage("settings.html", (p) => expect(p.getByTestId("settings")).toBeVisible());
+});
+
+test("existing javascript: bookmarklets have no href, activate on Enter, and can be renamed", async () => {
+  await page.goto(`chrome-extension://${extensionId}/newtab.html`);
+  await waitForTiles(page);
+  await page.evaluate(async () => {
+    const [root] = await chrome.bookmarks.getTree();
+    const bar = root?.children?.[0];
+    if (!bar) throw new Error("missing bookmarks bar");
+    await chrome.bookmarks.create({
+      parentId: bar.id,
+      title: "Saved Bookmarklet",
+      url: "javascript:void(0)",
+    });
+  });
+
+  const bookmarkletTile = grid().locator('[data-testid="bookmark-tile"]', {
+    has: page.locator(".tile-label", { hasText: /^Saved Bookmarklet$/ }),
+  });
+  await expect(bookmarkletTile).toBeVisible();
+  expect(await bookmarkletTile.getAttribute("href")).toBeNull();
+  await bookmarkletTile.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status")).toContainText("Couldn't open the link");
+
+  await bookmarkletTile.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Edit…" }).click();
+  const dialog = page.getByTestId("bookmark-dialog");
+  await dialog.getByLabel("URL").fill("javascript:void(1)");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog.getByText("Bookmarklets (javascript:) aren't supported")).toBeVisible();
+  await dialog.getByLabel("URL").fill("javascript:void(0)");
+  await dialog.getByLabel("Name").fill("Renamed Bookmarklet");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(grid().locator(".tile-label", { hasText: /^Renamed Bookmarklet$/ })).toBeVisible();
+  const saved = await page.evaluate(async () =>
+    (await chrome.bookmarks.search({ title: "Renamed Bookmarklet" })).map((node) => node.url),
+  );
+  expect(saved).toEqual(["javascript:void(0)"]);
+});

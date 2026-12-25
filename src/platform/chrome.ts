@@ -299,10 +299,12 @@ export function createChromePlatform(): PlatformAdapters {
           }
           return failed;
         }
-        if (urls.some(isBookmarklet)) return urls.length;
+        const openable = urls.filter((url) => !isBookmarklet(url));
+        const skipped = urls.length - openable.length;
+        if (openable.length === 0) return skipped;
         try {
-          await chrome.windows.create({ url: urls, incognito: target === "incognito" });
-          return 0;
+          await chrome.windows.create({ url: openable, incognito: target === "incognito" });
+          return skipped;
         } catch (failure) {
           console.warn(`[tessera] couldn't open ${target} window:`, failure);
           return urls.length;
@@ -328,13 +330,11 @@ export function createChromePlatform(): PlatformAdapters {
       async getActive() {
         const isOwnPopup = (tab: chrome.tabs.Tab) =>
           tab.url?.startsWith(chrome.runtime.getURL("popup.html")) ?? false;
-        let [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        if (!tab || isOwnPopup(tab)) {
-          // Popup opened as its own window/tab (e.g. in tests): use the active normal tab.
-          const candidates = await chrome.tabs.query({ active: true, windowType: "normal" });
-          tab = candidates.find((t) => !isOwnPopup(t));
+        let [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (!tab?.url || isOwnPopup(tab)) {
+          [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
         }
-        if (!tab?.url) return null;
+        if (!tab?.url || isOwnPopup(tab)) return null;
         return { title: tab.title ?? tab.url, url: tab.url };
       },
     },

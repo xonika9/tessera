@@ -537,7 +537,6 @@ export function resolveFaviconVisual(pageUrl: string): Promise<FaviconVisual> {
  */
 export function useFaviconVisual(pageUrl: string, enabled = true): FaviconVisual | null {
   const host = getFaviconHostKey(pageUrl);
-  const revision = faviconRevision((s) => `${s.all}:${s.byHost[host] ?? 0}`);
   const [visual, setVisual] = useState<FaviconVisual | null>(
     () => memory.get(host) ?? provisional.get(host) ?? null,
   );
@@ -545,21 +544,35 @@ export function useFaviconVisual(pageUrl: string, enabled = true): FaviconVisual
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
-    const known = memory.get(host);
-    if (known) {
-      setVisual(known);
-      return;
-    }
-    setVisual(provisional.get(host) ?? null);
-    const startedAt = generationOf(host);
-    void resolveFaviconVisual(pageUrl).then((next) => {
-      if (alive && generationOf(host) === startedAt) setVisual(next);
+    let lookup = 0;
+    const sync = () => {
+      const current = ++lookup;
+      const known = memory.get(host);
+      if (known) {
+        setVisual(known);
+        return;
+      }
+      setVisual(provisional.get(host) ?? null);
+      const startedAt = generationOf(host);
+      void resolveFaviconVisual(pageUrl).then((next) => {
+        if (alive && current === lookup && generationOf(host) === startedAt) setVisual(next);
+      });
+    };
+    let lastAll = faviconRevision.getState().all;
+    let lastHost = faviconRevision.getState().byHost[host] ?? 0;
+    const unsubscribe = faviconRevision.subscribe((state) => {
+      const nextHost = state.byHost[host] ?? 0;
+      if (state.all === lastAll && nextHost === lastHost) return;
+      lastAll = state.all;
+      lastHost = nextHost;
+      sync();
     });
+    sync();
     return () => {
       alive = false;
+      unsubscribe();
     };
-    // `revision` re-runs the lookup when results were forgotten or a provisional icon landed.
-  }, [host, pageUrl, revision, enabled]);
+  }, [host, pageUrl, enabled]);
 
   return enabled ? visual : (memory.get(host) ?? null);
 }

@@ -2,6 +2,9 @@ import { z } from "zod";
 import { normalizeHexColor } from "#app/shared/color";
 import { DEFAULT_THEME_ID } from "#app/shared/themes";
 
+// MV3 CSP forbids `new Function`, so disable Zod's JIT probe before any schema is constructed.
+z.config({ jitless: true });
+
 const IconSizeSchema = z.enum(["small", "medium", "large"]);
 
 const HexColorSchema = z.string().transform((value, ctx) => {

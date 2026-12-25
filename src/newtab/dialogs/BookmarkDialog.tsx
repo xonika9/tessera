@@ -7,7 +7,7 @@ import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { type DialogState, useUiStore } from "#app/newtab/state/ui-store";
 import { getPlatform } from "#app/platform/index";
 import { describeSaveError } from "#app/shared/errors";
-import { getDomainStem, normalizeUrl } from "#app/shared/url";
+import { getDomainStem, isBookmarklet, normalizeUrl } from "#app/shared/url";
 
 type Props = { dialog: Extract<DialogState, { kind: "bookmark" }>; onClose: () => void };
 
@@ -21,9 +21,15 @@ export function BookmarkDialog({ dialog, onClose }: Props) {
   const t = useT();
 
   const submit = async () => {
-    const normalized = normalizeUrl(url);
+    // An untouched bookmarklet is kept verbatim so it can be renamed; new or edited ones are rejected.
+    const keptBookmarklet = url === existing?.url && isBookmarklet(url);
+    const normalized = keptBookmarklet ? url : normalizeUrl(url);
     if (!normalized) {
       setError(t("bookmark.invalidUrl"));
+      return;
+    }
+    if (!keptBookmarklet && isBookmarklet(normalized)) {
+      setError(t("bookmark.bookmarkletUnsupported"));
       return;
     }
     const finalTitle = title.trim() || getDomainStem(normalized);

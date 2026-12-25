@@ -6,7 +6,7 @@ import { useConfigStore } from "#app/newtab/state/config-store";
 import { recordOpened } from "#app/newtab/state/recents";
 import type { BookmarkNode } from "#app/platform/types";
 import { LIGHT_TILE_COLOR } from "#app/shared/color";
-import { getDomainStem } from "#app/shared/url";
+import { getDomainStem, isBookmarklet } from "#app/shared/url";
 
 interface BookmarkTileProps {
   node: BookmarkNode & { url: string };
@@ -75,11 +75,12 @@ export function BookmarkTile({ node, iconSize, variant = "grid", tabIndex }: Boo
     () => recordOpened(node.id),
   );
   const label = node.title.trim() || getDomainStem(node.url);
+  const href = isBookmarklet(node.url) ? undefined : node.url;
 
   return (
     <a
       className={`tile tile--${variant} ${interaction.className}`}
-      href={node.url}
+      href={href}
       draggable={false}
       tabIndex={tabIndex}
       title={node.title ? `${node.title}\n${node.url}` : node.url}

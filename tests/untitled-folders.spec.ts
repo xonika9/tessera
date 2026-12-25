@@ -185,6 +185,12 @@ test("toolbar popup folder picker shows the fallback for an untitled folder in b
       );
       const popup = await opened;
       await popup.waitForURL(/popup\.html/);
+      // Simulate the `activeTab` grant Chrome provides for a real toolbar action click.
+      await popup.evaluate(() => {
+        chrome.tabs.query = (async () => [
+          { active: true, title: "Tessera test", url: "https://tessera.test/article" },
+        ]) as unknown as typeof chrome.tabs.query;
+      });
       return popup;
     };
 

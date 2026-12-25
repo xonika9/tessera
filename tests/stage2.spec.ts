@@ -306,6 +306,9 @@ test.describe("dialogs", () => {
     await dialog.getByLabel("URL").fill("not a url ::");
     await dialog.getByRole("button", { name: "Add" }).click();
     await expect(dialog.getByText("Enter a valid URL")).toBeVisible();
+    await dialog.getByLabel("URL").fill("javascript:alert(1)");
+    await dialog.getByRole("button", { name: "Add" }).click();
+    await expect(dialog.getByText("Bookmarklets (javascript:) aren't supported")).toBeVisible();
     await dialog.getByLabel("URL").fill("tessera.example.dev/docs");
     await dialog.getByLabel("URL").press("Enter");
     await expect(dialog).toHaveCount(0);

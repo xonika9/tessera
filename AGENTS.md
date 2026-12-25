@@ -17,6 +17,7 @@ Visual bookmarks New Tab extension for Chromium browsers (Manifest V3).
 
 ## Commands and release checks
 
+- Fresh worktrees: run `bun install --frozen-lockfile` when `node_modules` is absent.
 - Targeted checks: `bunx vitest run <path>` for a single unit test, `bunx playwright test <path>` for a single E2E spec (after `bun run build` refreshes `dist/`), and `bun run format` to auto-fix Biome formatting and lint issues.
 - Release metadata gate: CI (`.github/workflows/validate.yml`) runs `bun run release:check` alongside `bun run verify` and `bunx playwright test`. Keep `package.json`, `public/manifest.json`, and the top `CHANGELOG.md` release heading on matching CalVer (`YY.M.D.N`); when modifying release-relevant files (`src/`, `public/`, root `*.html`, `README*.md`, `package.json`, `bun.lock`, `vite.config.ts`, release scripts, or workflows) after the current version is tagged, add an entry under `CHANGELOG.md` `## Unreleased` or `release:check` fails.
 - Pushing a commit to `main` that passes `Validate` triggers `.github/workflows/release.yml` to tag and publish a GitHub release if that version tag does not yet exist.

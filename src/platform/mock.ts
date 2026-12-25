@@ -422,9 +422,12 @@ export function createMockPlatform(): PlatformAdapters {
           }
           return failed;
         }
-        if (urls.some(isRejected)) return urls.length;
-        for (const url of urls) logOpened(url, target);
-        return 0;
+        const openable = urls.filter((url) => !isBookmarklet(url));
+        const skipped = urls.length - openable.length;
+        if (openable.length === 0) return skipped;
+        if (openable.some(isRejected)) return urls.length;
+        for (const url of openable) logOpened(url, target);
+        return skipped;
       },
       async openExtensionPage(path) {
         logOpened(path, "extension");

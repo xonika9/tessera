@@ -95,7 +95,8 @@ function useRefocusAfterRemoval({ ids, activeId, lastIndex, focusTile }: RovingS
  * Roving tabindex for a group of tiles: the group is a single Tab stop (the tile that last had
  * focus, the first one at the start), arrow keys move focus by the grid's real columns, and the
  * keys a mouse user gets from clicking work on the focused tile: `Space` selects, `Shift+F10` /
- * the Menu key opens its context menu. `Enter` and `⌘Enter` are the tile's own click.
+ * the Menu key opens its context menu. `Enter` and `⌘Enter` are the tile's own click, which is
+ * sent here for a link without `href` (a bookmarklet): the browser gives it none.
  * `singleRow` is for the dock, where tiles that wrap out of view are not reachable: the Tab stop
  * follows the visible first row and reconciles when the row shrinks past the focused tile.
  */
@@ -159,7 +160,11 @@ export function useRovingFocus(ids: readonly string[], { singleRow = false } = {
       if (folderId) openTileMenu(tile, folderId);
     } else if (
       key === "Enter" &&
-      (event.repeat || event.ctrlKey || event.metaKey || event.shiftKey)
+      (event.repeat ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        tile.matches("a:not([href])"))
     ) {
       event.preventDefault();
       if (event.repeat) return;

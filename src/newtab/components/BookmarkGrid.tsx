@@ -1,5 +1,5 @@
 import { BookmarkPlus } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Button } from "#app/components/ui/button";
 import { Tile } from "#app/newtab/components/Tile";
 import { useRovingFocus } from "#app/newtab/components/use-roving-focus";
@@ -20,7 +20,6 @@ function useFocusAfterNavigation(
   const focusFirstTileFor = useBookmarksStore((s) => s.focusFirstTileFor);
   const clearFocusFirstTileRequest = useBookmarksStore((s) => s.clearFocusFirstTileRequest);
   const previousPath = useRef<string[] | null>(null);
-  const pathKey = path.join("/");
   useEffect(() => {
     const previous = previousPath.current;
     previousPath.current = path;
@@ -29,7 +28,7 @@ function useFocusAfterNavigation(
     if (focusFirstTileFor !== null) clearFocusFirstTileRequest();
     const target = focusTargetAfterNavigation(previous, path, ids, explicit);
     if (target) focusTile(target);
-  }, [pathKey, focusFirstTileFor, clearFocusFirstTileRequest, focusTile]);
+  }, [path, ids, focusFirstTileFor, clearFocusFirstTileRequest, focusTile]);
 }
 
 export function BookmarkGrid({ items }: { items: BookmarkNode[] }) {
@@ -39,7 +38,7 @@ export function BookmarkGrid({ items }: { items: BookmarkNode[] }) {
   const tile = tileMetrics(size);
   const t = useT();
   const openDialog = useUiStore((s) => s.openDialog);
-  const ids = items.map((node) => node.id);
+  const ids = useMemo(() => items.map((node) => node.id), [items]);
   const roving = useRovingFocus(ids);
   useFocusAfterNavigation(path, ids, roving.focusTile);
 

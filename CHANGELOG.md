@@ -7,6 +7,12 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Highlights
 
+- Pinned dependency version ranges in `package.json` to match `bun.lock` (resolved package versions are unchanged) and resolved the newly enabled Biome React lint checks.
+- Replaced the broad `tabs` permission with `activeTab`, limiting tab metadata access to the active tab when the toolbar popup is opened.
+- Disabled Zod JIT compilation so extension pages load with zero Manifest V3 Content Security Policy violations.
+- Rejected new or changed `javascript:` bookmarklets in the bookmark dialog (existing ones can still be renamed), omitted `href` on existing bookmarklet tiles (`Enter` still acts as a click on them), and skipped bookmarklets instead of aborting when opening a folder in a new or incognito window.
+- Excluded macOS metadata files from MV3 release archives, pinned Bun 1.5.0, and added timeouts to CI workflows.
+
 ### Install / update
 
 ### Compatibility

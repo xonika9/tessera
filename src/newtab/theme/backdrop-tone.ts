@@ -63,12 +63,29 @@ function drawCoverCentered(
  * the grid, and the dock. Cheap: one tiny canvas.
  */
 function measureBackdropTone(options: {
-  theme: Theme;
+  themeId: string;
+  backgroundSource: Theme["backgroundSource"];
+  backgroundColor: string;
+  filterActive: boolean;
+  filterColor: string;
+  filterOpacity: number;
+  filterBlendMode: Theme["filterBlendMode"];
   thumbnail: HTMLCanvasElement | null;
   viewport: { width: number; height: number };
   dockPx: number;
 }): TextTone | null {
-  const { theme, thumbnail, viewport, dockPx } = options;
+  const {
+    themeId,
+    backgroundSource,
+    backgroundColor,
+    filterActive,
+    filterColor,
+    filterOpacity,
+    filterBlendMode,
+    thumbnail,
+    viewport,
+    dockPx,
+  } = options;
   const width = SAMPLE_WIDTH;
   const height = Math.max(
     8,
@@ -80,19 +97,19 @@ function measureBackdropTone(options: {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
 
-  if (theme.backgroundSource === "color") {
-    ctx.fillStyle = theme.backgroundColor;
+  if (backgroundSource === "color") {
+    ctx.fillStyle = backgroundColor;
     ctx.fillRect(0, 0, width, height);
   } else {
     if (!thumbnail) return null;
-    ctx.fillStyle = getTheme(theme.id).vars["--theme-background-color"];
+    ctx.fillStyle = getTheme(themeId).vars["--theme-background-color"];
     ctx.fillRect(0, 0, width, height);
     drawCoverCentered(ctx, thumbnail, width, height);
   }
-  if (theme.filterActive) {
-    ctx.globalAlpha = theme.filterOpacity;
-    ctx.globalCompositeOperation = BLEND[theme.filterBlendMode];
-    ctx.fillStyle = theme.filterColor;
+  if (filterActive) {
+    ctx.globalAlpha = filterOpacity;
+    ctx.globalCompositeOperation = BLEND[filterBlendMode];
+    ctx.fillStyle = filterColor;
     ctx.fillRect(0, 0, width, height);
   }
 
@@ -194,19 +211,45 @@ export function useBackdropTone(): TextTone | null {
   }, [wantsFile, fileId]);
 
   const thumbnailReady = thumbnail?.id === fileId;
+  const themeId = theme.id;
+  const backgroundSource = theme.backgroundSource;
+  const backgroundColor = backgroundSource === "color" ? theme.backgroundColor : "";
+  const filterActive = theme.filterActive;
+  const filterColor = filterActive ? theme.filterColor : "";
+  const filterOpacity = filterActive ? theme.filterOpacity : 0;
+  const filterBlendMode = filterActive ? theme.filterBlendMode : "normal";
   useEffect(() => {
     if (!active) return;
-    if (theme.backgroundSource === "file" && !thumbnailReady) return;
+    if (backgroundSource === "file" && !thumbnailReady) return;
     const tone = measureBackdropTone({
-      theme,
+      themeId,
+      backgroundSource,
+      backgroundColor,
+      filterActive,
+      filterColor,
+      filterOpacity,
+      filterBlendMode,
       thumbnail: thumbnailReady ? (thumbnail?.canvas ?? null) : null,
       viewport,
       dockPx: dockEnabled ? APPROX_DOCK_HEIGHT_PX : 0,
     });
     setMeasured((prev) => (prev?.key === key && prev.tone === tone ? prev : { key, tone }));
     if (tone) writeCachedTone(key, tone);
-    // `key` stands in for `theme`, so unrelated theme changes do not measure again.
-  }, [active, thumbnail, thumbnailReady, viewport, dockEnabled, key]);
+  }, [
+    active,
+    themeId,
+    backgroundSource,
+    backgroundColor,
+    filterActive,
+    filterColor,
+    filterOpacity,
+    filterBlendMode,
+    thumbnail,
+    thumbnailReady,
+    viewport,
+    dockEnabled,
+    key,
+  ]);
 
   if (!active) return null;
   if (measured?.key === key && measured.tone) return measured.tone;

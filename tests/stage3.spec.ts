@@ -1145,16 +1145,11 @@ test("Restore keeps old images when config save fails, reports rollback failure,
   await expect.poll(async () => (await gridStyle()).columns).toBe(4);
 });
 
-test("toolbar popup bookmarks the active tab into the chosen folder and opens settings", async () => {
-  await context.route("https://tessera.test/**", (route) =>
-    route.fulfill({
-      contentType: "text/html",
-      body: "<title>Tessera test article</title><h1>Article</h1>",
-    }),
-  );
-  for (const p of context.pages()) if (p !== page) await p.close();
-  await page.goto("https://tessera.test/article");
-
+/**
+ * Opens `popup.html` as a real extension page and stubs `chrome.tabs.query` to simulate the
+ * `activeTab` grant Chrome provides when the user clicks the browser toolbar action.
+ */
+async function openRealPopupForTab(tab: { title: string; url: string }) {
   const popupPromise = context.waitForEvent("page");
   await serviceWorker.evaluate(() =>
     chrome.windows.create({
@@ -1166,6 +1161,28 @@ test("toolbar popup bookmarks the active tab into the chosen folder and opens se
   );
   const popup = await popupPromise;
   await popup.waitForURL(/popup\.html/);
+  await popup.evaluate((active) => {
+    chrome.tabs.query = (async () => [
+      { active: true, title: active.title, url: active.url },
+    ]) as unknown as typeof chrome.tabs.query;
+  }, tab);
+  return popup;
+}
+
+test("toolbar popup bookmarks the active tab into the chosen folder and opens settings", async () => {
+  await context.route("https://tessera.test/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<title>Tessera test article</title><h1>Article</h1>",
+    }),
+  );
+  for (const p of context.pages()) if (p !== page) await p.close();
+  await page.goto("https://tessera.test/article");
+
+  const popup = await openRealPopupForTab({
+    title: "Tessera test article",
+    url: "https://tessera.test/article",
+  });
   await expect(popup.getByRole("button", { name: "Bookmark current tab" })).toBeVisible();
   await serviceWorker.evaluate(() =>
     chrome.storage.local.set({ config: { layout: { maxColumns: 5 } } }),
@@ -1399,17 +1416,7 @@ test("popup double-submit creates one bookmark and warns when saving the folder 
   for (const p of context.pages()) if (p !== page) await p.close();
   await page.goto(url);
 
-  const popupPromise = context.waitForEvent("page");
-  await serviceWorker.evaluate(() =>
-    chrome.windows.create({
-      url: chrome.runtime.getURL("popup.html"),
-      type: "popup",
-      width: 300,
-      height: 260,
-    }),
-  );
-  const popup = await popupPromise;
-  await popup.waitForURL(/popup\.html/);
+  const popup = await openRealPopupForTab({ title: "Double submit article", url });
   await popup.getByRole("button", { name: "Bookmark current tab" }).click();
   const form = popup.getByTestId("popup-form");
   await expect(form.getByLabel("Name")).toHaveValue("Double submit article");
@@ -1453,17 +1460,7 @@ test("popup keeps the form usable after bookmark creation fails", async () => {
   for (const p of context.pages()) if (p !== page) await p.close();
   await page.goto(url);
 
-  const popupPromise = context.waitForEvent("page");
-  await serviceWorker.evaluate(() =>
-    chrome.windows.create({
-      url: chrome.runtime.getURL("popup.html"),
-      type: "popup",
-      width: 300,
-      height: 260,
-    }),
-  );
-  const popup = await popupPromise;
-  await popup.waitForURL(/popup\.html/);
+  const popup = await openRealPopupForTab({ title: "Retry article", url });
   await popup.getByRole("button", { name: "Bookmark current tab" }).click();
   const form = popup.getByTestId("popup-form");
   await expect(form.getByLabel("Name")).toHaveValue("Retry article");

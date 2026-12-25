@@ -341,15 +341,20 @@ function ThemeCard({
               boxShadow: v["--theme-folder-box-shadow"],
             }}
           >
-            {["#3b6fd4", "#2f855a", v["--theme-icon-folder-background-color"], "#b7472a"].map(
-              (color, i) => (
-                <span
-                  key={i}
-                  className="aspect-square rounded-[2px]"
-                  style={{ background: color }}
-                />
-              ),
-            )}
+            {(
+              [
+                ["tl", "#3b6fd4"],
+                ["tr", "#2f855a"],
+                ["bl", v["--theme-icon-folder-background-color"]],
+                ["br", "#b7472a"],
+              ] as const
+            ).map(([slot, color]) => (
+              <span
+                key={slot}
+                className="aspect-square rounded-[2px]"
+                style={{ background: color }}
+              />
+            ))}
           </span>
         </span>
         <span

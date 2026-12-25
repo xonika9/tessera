@@ -9,7 +9,7 @@ import {
   Search,
   Shapes,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "#app/components/ui/button";
 import { LoadError } from "#app/newtab/components/LoadError";
 import { useDocumentLanguage, useT } from "#app/newtab/i18n";
@@ -104,6 +104,11 @@ export function SettingsApp() {
     document.title = `Tessera — ${t("settings.title")}`;
   }, [t]);
 
+  const setSection = useCallback((next: SettingsSection) => {
+    setSectionState(next);
+    history.replaceState(null, "", `${window.location.pathname}${window.location.search}#${next}`);
+  }, []);
+
   useEffect(() => {
     const onHash = () => setSectionState(sectionFromHash());
     const stopBroadcast = onBroadcast((message) => {
@@ -125,7 +130,7 @@ export function SettingsApp() {
       window.removeEventListener("hashchange", onHash);
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, []);
+  }, [setSection]);
 
   const Section = SECTIONS[section];
   const retry = () => {
@@ -183,9 +188,4 @@ export function SettingsApp() {
       </main>
     </div>
   );
-
-  function setSection(next: SettingsSection) {
-    setSectionState(next);
-    history.replaceState(null, "", `${window.location.pathname}${window.location.search}#${next}`);
-  }
 }

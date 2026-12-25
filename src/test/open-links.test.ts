@@ -1,5 +1,8 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openUrl, openUrls } from "#app/newtab/actions";
+import { BookmarkTile } from "#app/newtab/components/BookmarkTile";
 import { dismissToast, useToastStore } from "#app/newtab/state/toast-store";
 import { createChromePlatform } from "#app/platform/chrome";
 import { getPlatform } from "#app/platform/index";
@@ -59,17 +62,58 @@ describe("chrome platform tabs adapter", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("opens no window for a batch that contains a bookmarklet", async () => {
+  it("skips bookmarklets and opens the remaining URLs in a new or incognito window", async () => {
+    const windowsCreate = vi.fn(async () => ({}));
+    vi.stubGlobal("chrome", { windows: { create: windowsCreate } });
+
+    const platform = createChromePlatform();
+    const windowFailed = await platform.tabs.openMany(
+      ["https://one.test", "javascript:alert(1)", "https://three.test"],
+      "window",
+    );
+    const incognitoFailed = await platform.tabs.openMany(
+      ["javascript:void(0)", "https://two.test"],
+      "incognito",
+    );
+
+    expect(windowFailed).toBe(1);
+    expect(incognitoFailed).toBe(1);
+    expect(windowsCreate.mock.calls).toEqual([
+      [{ url: ["https://one.test", "https://three.test"], incognito: false }],
+      [{ url: ["https://two.test"], incognito: true }],
+    ]);
+  });
+
+  it("opens no window when every URL in the batch is a bookmarklet", async () => {
     const windowsCreate = vi.fn();
     vi.stubGlobal("chrome", { windows: { create: windowsCreate } });
 
     const failed = await createChromePlatform().tabs.openMany(
-      ["https://one.test", "javascript:alert(1)"],
+      ["javascript:alert(1)", "javascript:void(0)"],
       "window",
     );
 
     expect(failed).toBe(2);
     expect(windowsCreate).not.toHaveBeenCalled();
+  });
+
+  it("reports the full batch count when opening a mixed window batch fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const windowsCreate = vi.fn(async () => {
+      throw new Error("window blocked");
+    });
+    vi.stubGlobal("chrome", { windows: { create: windowsCreate } });
+
+    const failed = await createChromePlatform().tabs.openMany(
+      ["https://one.test", "javascript:alert(1)"],
+      "incognito",
+    );
+
+    expect(failed).toBe(2);
+    expect(windowsCreate).toHaveBeenCalledWith({
+      url: ["https://one.test"],
+      incognito: true,
+    });
   });
 
   it("reports an incognito window failure without retrying as a normal window", async () => {
@@ -144,6 +188,67 @@ describe("chrome platform tabs adapter", () => {
     expect(tabsUpdate).not.toHaveBeenCalled();
     expect(tabsCreate).not.toHaveBeenCalled();
   });
+
+  it("reads the active tab via activeTab currentWindow query and falls back to lastFocusedWindow", async () => {
+    const query = vi.fn(
+      async (filter: chrome.tabs.QueryInfo): Promise<Partial<chrome.tabs.Tab>[]> => {
+        if (filter.currentWindow) {
+          return [{ url: "https://example.test/page", title: "Example" }];
+        }
+        return [];
+      },
+    );
+    vi.stubGlobal("chrome", {
+      runtime: { getURL: (path: string) => `chrome-extension://ext/${path}` },
+      tabs: { query },
+    });
+
+    const platform = createChromePlatform();
+    expect(await platform.tabs.getActive()).toEqual({
+      title: "Example",
+      url: "https://example.test/page",
+    });
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledWith({ active: true, currentWindow: true });
+
+    query.mockReset();
+    query.mockImplementation(async (filter: chrome.tabs.QueryInfo) => {
+      if (filter.currentWindow) return [{ url: "chrome-extension://ext/popup.html" }];
+      if (filter.lastFocusedWindow) return [{ url: "https://fallback.test/", title: "Fallback" }];
+      return [];
+    });
+    expect(await platform.tabs.getActive()).toEqual({
+      title: "Fallback",
+      url: "https://fallback.test/",
+    });
+
+    query.mockReset();
+    query.mockResolvedValue([{}]);
+    expect(await platform.tabs.getActive()).toBeNull();
+  });
+});
+
+describe("BookmarkTile href safety", () => {
+  it("omits href for javascript: bookmarklets and keeps href for normal URLs", () => {
+    const bookmarkletHtml = renderToStaticMarkup(
+      createElement(BookmarkTile, {
+        node: { id: "bm-1", title: "Run script", url: "javascript:alert(1)" },
+        iconSize: 64,
+        tabIndex: 0,
+      }),
+    );
+    expect(bookmarkletHtml).not.toContain("href=");
+    expect(bookmarkletHtml).toContain("Run script");
+
+    const normalHtml = renderToStaticMarkup(
+      createElement(BookmarkTile, {
+        node: { id: "bm-2", title: "Example", url: "https://example.com/" },
+        iconSize: 64,
+        tabIndex: 0,
+      }),
+    );
+    expect(normalHtml).toContain('href="https://example.com/"');
+  });
 });
 
 describe("opening links reports failures with localized notices", () => {
@@ -193,6 +298,12 @@ describe("opening links reports failures with localized notices", () => {
     );
     expect(createTranslator("ru")("toast.openManyFailed", { count: 5 })).toBe(
       "Не удалось открыть 5 ссылок",
+    );
+    expect(createTranslator("en")("bookmark.bookmarkletUnsupported")).toBe(
+      "Bookmarklets (javascript:) aren't supported",
+    );
+    expect(createTranslator("ru")("bookmark.bookmarkletUnsupported")).toBe(
+      "Букмарклеты (javascript:) не поддерживаются",
     );
   });
 });
