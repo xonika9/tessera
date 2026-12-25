@@ -7,6 +7,16 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Highlights
 
+### Install / update
+
+### Compatibility
+
+### Breaking changes
+
+## 26.12.25.1 - 2026-12-25
+
+### Highlights
+
 - Pinned dependency version ranges in `package.json` to match `bun.lock` (resolved package versions are unchanged) and resolved the newly enabled Biome React lint checks.
 - Replaced the broad `tabs` permission with `activeTab`, limiting tab metadata access to the active tab when the toolbar popup is opened.
 - Disabled Zod JIT compilation so extension pages load with zero Manifest V3 Content Security Policy violations.
@@ -15,9 +25,15 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Install / update
 
+- Download `tessera-v26.12.25.1-mv3.zip` from the GitHub release, unzip it over the folder of the previous version, and press "Reload" on the extension card in `chrome://extensions`; settings, wallpaper, and custom icons stay in the browser profile.
+
 ### Compatibility
 
+- The `tabs` permission is replaced with `activeTab`; the other permissions are unchanged.
+
 ### Breaking changes
+
+- None.
 
 ## 26.12.23.1 - 2026-12-23
 
