@@ -77,16 +77,16 @@ describe("calver", () => {
     expect(() => nextVersion(["v26.12.12.1"], day)).toThrow(/after/);
   });
 
-  it("dates releases in Europe/Moscow", () => {
-    expect(releaseDay(new Date("2026-12-11T21:30:00Z"))).toEqual({
-      year: 2026,
-      month: 12,
-      day: 12,
-    });
-    expect(releaseDay(new Date("2026-12-11T20:59:00Z"))).toEqual({
+  it("dates releases in UTC", () => {
+    expect(releaseDay(new Date("2026-12-11T23:59:59Z"))).toEqual({
       year: 2026,
       month: 12,
       day: 11,
+    });
+    expect(releaseDay(new Date("2026-12-12T00:00:00Z"))).toEqual({
+      year: 2026,
+      month: 12,
+      day: 12,
     });
   });
 });

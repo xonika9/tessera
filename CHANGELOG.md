@@ -1,6 +1,6 @@
 # Changelog
 
-Releases use calendar versions `YY.M.D.N` (Europe/Moscow date, `N`-th release of the day) and are tagged `vYY.M.D.N`.
+Releases use calendar versions `YY.M.D.N` (UTC date, `N`-th release of the day) and are tagged `vYY.M.D.N`.
 Record user-facing changes under `Unreleased`; a release moves them into a new dated section.
 
 ## Unreleased
