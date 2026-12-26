@@ -14,6 +14,7 @@ Visual bookmarks New Tab extension for Chromium browsers (Manifest V3).
 - Keep all `chrome.*` calls behind `src/platform/` (`chrome.ts` for real extension runtime, `mock.ts` for dev and deterministic tests). Opening `/newtab.html?mock=1` inside the loaded MV3 extension uses the fixture tree so visual runs are reproducible.
 - Run `bun run visual` to build `dist/`, launch headless Chromium with `--load-extension=./dist`, and save screenshots into `.artifacts/` (`newtab.png`, `popup.png`, and any added views). Inspect those screenshots directly after UI changes rather than asking the user to reload the extension manually.
 - Run `bun run test:e2e` to verify the built MV3 extension loads and behaves in real Chromium.
+- The owner's Ardia browser loads Tessera unpacked straight from this checkout's `dist/`, so `bun run build` here replaces the files the owner uses. Ardia keeps the old manifest and service worker until the extension is reloaded: find its id with `ardia call extensions.list`, run `ardia call extensions.reload`, and confirm the new `version` in the list.
 
 ## Commands and release checks
 
