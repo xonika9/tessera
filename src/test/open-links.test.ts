@@ -189,6 +189,22 @@ describe("chrome platform tabs adapter", () => {
     expect(tabsCreate).not.toHaveBeenCalled();
   });
 
+  it("opens an extension page at the runtime URL and propagates failures", async () => {
+    const create = vi.fn(async (_options: { url: string }) => ({}));
+    const getURL = vi.fn((path: string) => `chrome-extension://ext/${path}`);
+    vi.stubGlobal("chrome", { runtime: { getURL }, tabs: { create } });
+
+    const platform = createChromePlatform();
+    await platform.tabs.openExtensionPage("newtab.html");
+    expect(getURL).toHaveBeenCalledWith("newtab.html");
+    expect(create).toHaveBeenCalledWith({ url: "chrome-extension://ext/newtab.html" });
+
+    create.mockRejectedValueOnce(new Error("tabs unavailable"));
+    await expect(platform.tabs.openExtensionPage("newtab.html")).rejects.toThrow(
+      "tabs unavailable",
+    );
+  });
+
   it("reads the active tab via activeTab currentWindow query and falls back to lastFocusedWindow", async () => {
     const query = vi.fn(
       async (filter: chrome.tabs.QueryInfo): Promise<Partial<chrome.tabs.Tab>[]> => {

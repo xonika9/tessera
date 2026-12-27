@@ -329,6 +329,17 @@ test.describe("dialogs", () => {
     await expect(tile("Renamed docs")).toHaveCount(0);
   });
 
+  test("adds a bookmark with a blank name using its URL domain stem", async () => {
+    await rightClickEmpty();
+    await page.getByRole("menuitem", { name: "Add bookmark" }).click();
+    const dialog = page.getByTestId("bookmark-dialog");
+    await dialog.getByLabel("Name").fill("   ");
+    await dialog.getByLabel("URL").fill("https://docs.python.org/3/");
+    await dialog.getByRole("button", { name: "Add" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(tile("python")).toHaveAttribute("href", "https://docs.python.org/3/");
+  });
+
   test("add and rename a folder; Escape cancels a dialog without navigating", async () => {
     const folderId = await openFrontendFolder();
     const dialog = page.getByTestId("folder-dialog");
@@ -353,6 +364,27 @@ test.describe("dialogs", () => {
     await expect(dialog).toHaveCount(0);
     await expect(main()).toHaveAttribute("data-folder-id", folderId);
     await expect(tile("Projects")).toBeVisible();
+  });
+
+  test("rejects an empty or whitespace-only folder name without creating a folder", async () => {
+    const folders = main().locator('[data-testid="bookmark-tile"][data-kind="folder"]');
+    const before = await folders.count();
+    await rightClickEmpty();
+    await page.getByRole("menuitem", { name: "Add folder" }).click();
+    const dialog = page.getByTestId("folder-dialog");
+    await dialog.getByLabel("Name").fill("");
+    await dialog.getByRole("button", { name: "Add" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText("Enter a folder name");
+    await expect(dialog).toBeVisible();
+    await expect(folders).toHaveCount(before);
+
+    await dialog.getByLabel("Name").fill("   ");
+    await dialog.getByRole("button", { name: "Add" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText("Enter a folder name");
+    await expect(dialog).toBeVisible();
+    await expect(folders).toHaveCount(before);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
   });
 
   test("custom icon upload and reset", async () => {
@@ -380,6 +412,47 @@ test.describe("dialogs", () => {
     await page.keyboard.press("Escape");
     await expect(tile("GitHub").locator(".tile-favicon")).toBeVisible();
   });
+
+  test("custom icon upload rejects non-images, oversized files, and corrupt images", async () => {
+    await tile("GitHub").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Icon…" }).click();
+    const dialog = page.getByTestId("icon-dialog");
+    const input = dialog.getByTestId("icon-file-input");
+    const error = dialog.getByRole("alert");
+    await expect(dialog.getByText("Using the site's favicon.")).toBeVisible();
+
+    await input.setInputFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("not an image"),
+    });
+    await expect(error).toHaveText("Choose an image file up to 5 MB");
+    await expect(dialog.getByText("Using the site's favicon.")).toBeVisible();
+
+    await input.setInputFiles({
+      name: "huge.png",
+      mimeType: "image/png",
+      buffer: Buffer.alloc(5 * 1024 * 1024 + 1),
+    });
+    await expect(error).toHaveText("Choose an image file up to 5 MB");
+    await expect(dialog.getByText("Using the site's favicon.")).toBeVisible();
+
+    await input.setInputFiles({
+      name: "corrupt.png",
+      mimeType: "image/png",
+      buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3]),
+    });
+    await expect(error).toHaveText("This image could not be read");
+    await expect(dialog.getByText("Using the site's favicon.")).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await page.reload();
+    await waitForTiles(page);
+    await expect(tile("GitHub").locator(".tile-icon--custom")).toHaveCount(0);
+    await expect(tile("GitHub").locator(".tile-favicon")).toBeVisible();
+  });
+
   test("icon dialog chunk loads lazily and reopens cleanly", async () => {
     const requests: string[] = [];
     page.on("request", (request) => {

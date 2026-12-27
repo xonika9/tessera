@@ -787,6 +787,75 @@ test("Restore rejects truncated PNG wallpaper and icon without touching current 
   expect(await kvSnapshot(page, Object.keys(existing))).toEqual(existing);
 });
 
+test("Restore rejects an icon whose decoded dimensions exceed 4096 px without touching current assets", async () => {
+  const png = solidPng(4, [255, 0, 0]);
+  const existing = {
+    wallpaper: { type: "image/png", bytes: [...png] },
+    "icon:1-1": { type: "image/svg+xml", bytes: [...SVG] },
+  };
+  await seedKv(
+    page,
+    Object.entries(existing).map(([key, blob]) => ({ key, ...blob })),
+  );
+  await page.reload();
+  await waitForTiles(page);
+  await openSettings("backup");
+  const input = settings().getByTestId("restore-input");
+  const status = settings().getByTestId("backup-status");
+  const hugeIcon = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="5000" height="5000" viewBox="0 0 5000 5000"><rect width="5000" height="5000" fill="#ff0000"/></svg>',
+  );
+  const payload = Buffer.from(
+    JSON.stringify({
+      app: "tessera",
+      exportedAt: "x",
+      config: { layout: { maxColumns: 5 } },
+      customIcons: { "1-1": `data:image/svg+xml;base64,${hugeIcon.toString("base64")}` },
+      customIconUrls: { "1-1": "https://github.com" },
+    }),
+  );
+  await input.setInputFiles({
+    name: "oversized-icon.json",
+    mimeType: "application/json",
+    buffer: payload,
+  });
+  await expect(status).toHaveAttribute("role", "alert");
+  await expect(status).toHaveText(
+    "This file is not a Tessera backup (customIcons.1-1: image is larger than 4096 px).",
+  );
+  expect((await gridStyle()).columns).toBe(8);
+  expect(await kvSnapshot(page, Object.keys(existing))).toEqual(existing);
+});
+
+test("Restore rejects files larger than 64 MB before parsing without touching current assets", async () => {
+  const png = solidPng(4, [255, 0, 0]);
+  const existing = {
+    wallpaper: { type: "image/png", bytes: [...png] },
+    "icon:1-1": { type: "image/svg+xml", bytes: [...SVG] },
+  };
+  await seedKv(
+    page,
+    Object.entries(existing).map(([key, blob]) => ({ key, ...blob })),
+  );
+  await page.reload();
+  await waitForTiles(page);
+  await openSettings("backup");
+  const input = settings().getByTestId("restore-input");
+  const status = settings().getByTestId("backup-status");
+  await input.evaluate((element) => {
+    const file = new File(["not even json"], "too-large.json", { type: "application/json" });
+    Object.defineProperty(file, "size", { value: 64 * 1024 * 1024 + 1 });
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    (element as HTMLInputElement).files = transfer.files;
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await expect(status).toHaveAttribute("role", "alert");
+  await expect(status).toHaveText("The backup file is larger than 64 MB.");
+  expect((await gridStyle()).columns).toBe(8);
+  expect(await kvSnapshot(page, Object.keys(existing))).toEqual(existing);
+});
+
 test("Backup round-trips PNG icons and SVGs with MIME parameters", async () => {
   const png = solidPng(4, [255, 0, 0]);
   await tile("GitHub").click({ button: "right" });
@@ -1149,7 +1218,7 @@ test("Restore keeps old images when config save fails, reports rollback failure,
  * Opens `popup.html` as a real extension page and stubs `chrome.tabs.query` to simulate the
  * `activeTab` grant Chrome provides when the user clicks the browser toolbar action.
  */
-async function openRealPopupForTab(tab: { title: string; url: string }) {
+async function openRealPopupForTab(tab: { title: string; url: string } | null) {
   const popupPromise = context.waitForEvent("page");
   await serviceWorker.evaluate(() =>
     chrome.windows.create({
@@ -1162,9 +1231,10 @@ async function openRealPopupForTab(tab: { title: string; url: string }) {
   const popup = await popupPromise;
   await popup.waitForURL(/popup\.html/);
   await popup.evaluate((active) => {
-    chrome.tabs.query = (async () => [
-      { active: true, title: active.title, url: active.url },
-    ]) as unknown as typeof chrome.tabs.query;
+    chrome.tabs.query = (async () =>
+      active
+        ? [{ active: true, title: active.title, url: active.url }]
+        : []) as unknown as typeof chrome.tabs.query;
   }, tab);
   return popup;
 }
@@ -1403,6 +1473,37 @@ test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from rea
   expect(await kvBytes(page, "wallpaper", MOCK_DB_NAME)).toEqual([...mockSvg]);
   expect(await kvBytes(realPage, "wallpaper", REAL_DB_NAME)).toEqual(realWallpaper);
   await mockSettings.close();
+});
+
+test("toolbar popup rejects non-bookmarkable and missing active tabs without showing the form", async () => {
+  const popup = await openRealPopupForTab({ title: "Extensions", url: "chrome://extensions/" });
+  const bookmark = popup.getByRole("button", { name: "Bookmark current tab" });
+  for (const tab of [
+    { title: "Extensions", url: "chrome://extensions/" },
+    { title: "Blank", url: "about:blank" },
+    null,
+  ] as const) {
+    await popup.evaluate((active) => {
+      chrome.tabs.query = (async () =>
+        active
+          ? [{ active: true, title: active.title, url: active.url }]
+          : []) as unknown as typeof chrome.tabs.query;
+    }, tab);
+    await bookmark.click();
+    await expect(popup.getByRole("alert")).toHaveText("This tab can't be bookmarked");
+    await expect(popup.getByTestId("popup-form")).toHaveCount(0);
+  }
+});
+
+test("toolbar popup Open New Tab opens the extension page and closes the popup", async () => {
+  const popup = await openRealPopupForTab({ title: "Tessera", url: "https://tessera.test/" });
+  const opened = context.waitForEvent("page");
+  const closed = popup.waitForEvent("close");
+  await popup.getByRole("button", { name: "Open New Tab" }).click();
+  const newTab = await opened;
+  await closed;
+  await expect(newTab).toHaveURL(`chrome-extension://${extensionId}/newtab.html`);
+  await expect(newTab.getByTestId("main")).toBeVisible();
 });
 
 test("popup double-submit creates one bookmark and warns when saving the folder fails", async () => {
