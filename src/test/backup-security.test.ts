@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MAX_WALLPAPER_SIDE } from "#app/newtab/image";
+import { MAX_WALLPAPER_PIXELS, MAX_WALLPAPER_SIDE } from "#app/newtab/image";
 import { validateImage } from "#app/newtab/settings/BackupSection";
 import type { BookmarkNode } from "#app/platform/types";
 import { BackupError, readBackup, restoreBackupWithRollback } from "#app/shared/backup";
@@ -127,6 +127,7 @@ describe("restored image dimensions", () => {
   let dimensions = { width: 64, height: 64 };
 
   class FakeImage {
+    static decodeCalls = 0;
     naturalWidth = 0;
     naturalHeight = 0;
     onload: (() => void) | null = null;
@@ -136,9 +137,13 @@ describe("restored image dimensions", () => {
       this.naturalHeight = dimensions.height;
       queueMicrotask(() => this.onload?.());
     }
+    async decode() {
+      FakeImage.decodeCalls += 1;
+    }
   }
 
   afterEach(() => {
+    FakeImage.decodeCalls = 0;
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -159,10 +164,22 @@ describe("restored image dimensions", () => {
     });
   });
 
+  it("rejects a wallpaper above the pixel-area cap without a full decode", async () => {
+    install();
+    dimensions = { width: MAX_WALLPAPER_SIDE, height: MAX_WALLPAPER_SIDE };
+    await expect(validateImage(new Blob([]), "wallpaper")).rejects.toMatchObject({
+      name: "BackupError",
+      kind: "format",
+      detail: `wallpaper: image is larger than ${MAX_WALLPAPER_PIXELS} pixels`,
+    });
+    expect(FakeImage.decodeCalls).toBe(0);
+  });
+
   it("accepts a wallpaper within the pixel limit", async () => {
     install();
-    dimensions = { width: MAX_WALLPAPER_SIDE, height: 4320 };
+    dimensions = { width: 7680, height: 4320 };
     await expect(validateImage(new Blob([]), "wallpaper")).resolves.toBeUndefined();
+    expect(FakeImage.decodeCalls).toBe(0);
   });
 
   it("keeps the 4096 px limit for custom icons", async () => {

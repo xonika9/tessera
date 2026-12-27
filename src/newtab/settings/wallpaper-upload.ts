@@ -1,4 +1,4 @@
-import { decode, exceedsMaxSide, MAX_WALLPAPER_SIDE } from "#app/newtab/image";
+import { exceedsWallpaperLimit, probeImage } from "#app/newtab/image";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { broadcast } from "#app/shared/broadcast";
 import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
@@ -35,12 +35,12 @@ export async function uploadWallpaper(
 ): Promise<WallpaperUploadResult> {
   let image: HTMLImageElement;
   try {
-    image = await decode(file);
+    image = await probeImage(file);
   } catch {
     return isCurrent() ? "unreadable" : "superseded";
   }
   if (!isCurrent()) return "superseded";
-  if (exceedsMaxSide(image.naturalWidth, image.naturalHeight, MAX_WALLPAPER_SIDE)) {
+  if (exceedsWallpaperLimit(image.naturalWidth, image.naturalHeight)) {
     return "too-large";
   }
   try {
@@ -59,6 +59,7 @@ export async function uploadWallpaper(
         await restorePrevious();
         return false;
       }
+      const previousBackgroundFileName = useConfigStore.getState().config.theme.backgroundFileName;
       try {
         await useConfigStore.getState().patchConfig((config) => {
           if (!isCurrent()) return config;
@@ -74,6 +75,15 @@ export async function uploadWallpaper(
       // A newer background pick may have arrived while the config save was queued.
       if (!isCurrent()) {
         await restorePrevious();
+        // A newer choice may already have been merged onto the stale file name; restore the
+        // previous name without overwriting that choice.
+        await useConfigStore.getState().patchConfig((config) => {
+          if (config.theme.backgroundFileName !== file.name) return config;
+          return {
+            ...config,
+            theme: { ...config.theme, backgroundFileName: previousBackgroundFileName },
+          };
+        });
         return false;
       }
       return true;

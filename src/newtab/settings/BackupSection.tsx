@@ -1,7 +1,13 @@
 import { useRef, useState } from "react";
 import { useT } from "#app/newtab/i18n";
-import { exceedsMaxSide, MAX_WALLPAPER_SIDE } from "#app/newtab/image";
+import {
+  exceedsMaxPixels,
+  exceedsMaxSide,
+  MAX_WALLPAPER_PIXELS,
+  MAX_WALLPAPER_SIDE,
+} from "#app/newtab/image";
 import { Button, Group, Hint, SectionTitle } from "#app/newtab/settings/controls";
+import { supersedePendingWallpaperUploads } from "#app/newtab/settings/wallpaper-upload";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { useExclusive } from "#app/newtab/use-exclusive";
@@ -11,6 +17,7 @@ import {
   backupFileName,
   createBackup,
   MAX_BACKUP_FILE_BYTES,
+  type RestoreOutcome,
   readBackup,
 } from "#app/shared/backup";
 import { errorDetail } from "#app/shared/errors";
@@ -33,9 +40,23 @@ export async function validateImage(blob: Blob, label: string): Promise<void> {
     if (exceedsMaxSide(image.naturalWidth, image.naturalHeight, maxSide)) {
       throw new BackupError("format", `${label}: image is larger than ${maxSide} px`);
     }
+    const maxPixels = label === "wallpaper" ? MAX_WALLPAPER_PIXELS : MAX_ICON_SIDE ** 2;
+    if (exceedsMaxPixels(image.naturalWidth, image.naturalHeight, maxPixels)) {
+      throw new BackupError("format", `${label}: image is larger than ${maxPixels} pixels`);
+    }
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** Parses and applies a backup after cancelling any slower wallpaper upload still in flight. */
+export async function restoreBackupFile(
+  file: File,
+  options: Parameters<typeof applyBackup>[1],
+): Promise<RestoreOutcome> {
+  const payload = readBackup(await file.text());
+  supersedePendingWallpaperUploads();
+  return applyBackup(payload, options);
 }
 
 function download(name: string, text: string) {
@@ -81,7 +102,7 @@ export function BackupSection() {
     }
     return run(async () => {
       try {
-        const outcome = await applyBackup(readBackup(await file.text()), {
+        const outcome = await restoreBackupFile(file, {
           kv: getKeyValueStore(),
           tree,
           validateImage,

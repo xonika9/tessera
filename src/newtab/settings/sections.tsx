@@ -381,16 +381,25 @@ function ThemeCard({
   );
 }
 
+/** Supersedes any in-flight wallpaper upload and switches the background back to the theme. */
+export function resetThemeBackground(
+  save: (recipe: (config: TesseraConfig) => TesseraConfig) => void,
+) {
+  supersedePendingWallpaperUploads();
+  save((config) => ({
+    ...config,
+    theme: { ...config.theme, backgroundSource: "theme", filterActive: false },
+  }));
+}
+
 export function ThemeSection() {
   const t = useT();
-  const { config, patch } = useConfig();
+  const { config, patch, save } = useConfig();
   return (
     <>
       <SectionTitle>{t("theme.gallery")}</SectionTitle>
       <div className="flex items-center gap-3">
-        <Button onClick={() => patch("theme", { backgroundSource: "theme", filterActive: false })}>
-          {t("theme.reset")}
-        </Button>
+        <Button onClick={() => resetThemeBackground(save)}>{t("theme.reset")}</Button>
         <Hint>{t("theme.resetHint")}</Hint>
       </div>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-x-3.5 gap-y-4 p-1">
