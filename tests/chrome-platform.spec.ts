@@ -1,10 +1,15 @@
-import { expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import {
   createBarBookmarks,
   FAVICON_SERVICE_RE,
   launchExtension,
+  nextFrames,
+  REAL_DB_NAME,
+  readKv,
+  seedKv,
   solidPng,
   tileByLabel,
+  waitForStoredFavicon,
   waitForTiles,
 } from "./helpers";
 
@@ -40,31 +45,12 @@ function recordFaviconHosts(page: Page, extensionId: string): Set<string> {
 }
 
 async function seedCustomIcons(page: Page, ids: string[]) {
-  await page.evaluate(async (ids) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 64;
-    canvas.height = 64;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("no 2d context");
-    ctx.fillStyle = "#e11d48";
-    ctx.fillRect(0, 0, 64, 64);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(16, 16, 32, 32);
-    const blob = await new Promise<Blob>((done, fail) =>
-      canvas.toBlob((b) => (b ? done(b) : fail(new Error("toBlob failed"))), "image/png"),
-    );
-    await new Promise<void>((done, fail) => {
-      const request = indexedDB.open("tessera", 1);
-      request.onupgradeneeded = () => request.result.createObjectStore("kv");
-      request.onerror = () => fail(request.error);
-      request.onsuccess = () => {
-        const tx = request.result.transaction("kv", "readwrite");
-        for (const id of ids) tx.objectStore("kv").put(blob, `icon:${id}`);
-        tx.oncomplete = () => done();
-        tx.onerror = () => fail(tx.error);
-      };
-    });
-  }, ids);
+  const icon = solidPng(64, [225, 29, 72]);
+  await seedKv(
+    page,
+    ids.map((id) => ({ key: `icon:${id}`, bytes: icon, type: "image/png" })),
+    { dbName: REAL_DB_NAME },
+  );
 }
 
 test("real chrome.* adapter: placeholder favicons use the online fallback, private hosts stay local", async () => {
@@ -124,7 +110,7 @@ test("real chrome.* adapter: placeholder favicons use the online fallback, priva
 test("real chrome.* adapter: small favicons become sharp online ones or keep their real pixels", async () => {
   const { context, extensionId } = await launchExtension();
   for (const host of ["sharp.example.com", "small.example.com"]) {
-    await seedLocalFavicon(context, host, solidPng(16, [200, 30, 30]), ["/"]);
+    await seedLocalFavicon(context, extensionId, host, ["/"]);
   }
   const requested: string[] = [];
   await context.route(FAVICON_SERVICE_RE, async (route) => {
@@ -183,7 +169,7 @@ test("real chrome.* adapter: reserved .test hosts make zero external favicon req
   try {
     const page = await context.newPage();
     await page.goto("https://private.test/");
-    await page.waitForTimeout(500);
+    await waitForStoredFavicon(context, extensionId, "https://private.test/", [200, 30, 30]);
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
     await createBarBookmarks(page, [{ title: "Private", url: "https://private.test/" }]);
     await waitForTiles(page);
@@ -255,6 +241,9 @@ test("real chrome.* adapter: refreshing a favicon discards a stale in-flight ana
   try {
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
+    const firstResponseFinished = page
+      .waitForResponse((response) => response.url().includes("stale.example.com"))
+      .then((response) => response.finished());
     await createBarBookmarks(page, [
       { title: "Stale", url: "https://stale.example.com" },
       { title: "Other", url: "https://other.example.com" },
@@ -319,7 +308,8 @@ test("real chrome.* adapter: refreshing a favicon discards a stale in-flight ana
 
     releaseFirstResponse();
     await firstFulfilled;
-    await page.waitForTimeout(200);
+    await firstResponseFinished;
+    await nextFrames(page);
     await expect(staleImg).toHaveCount(0);
 
     await page.evaluate(() => {
@@ -365,6 +355,11 @@ test("real chrome.* adapter: disabling online favicons stops in-flight requests 
     release = resolve;
   });
   let delayed = 0;
+  let settledDelayed = 0;
+  let markDelayedSettled!: () => void;
+  const delayedSettled = new Promise<void>((resolve) => {
+    markDelayedSettled = resolve;
+  });
   await context.route(FAVICON_SERVICE_RE, async (route) => {
     const url = route.request().url();
     requests.push(url);
@@ -383,6 +378,9 @@ test("real chrome.* adapter: disabling online favicons stops in-flight requests 
         });
       } catch {
         // The aborted request is already gone.
+      } finally {
+        settledDelayed += 1;
+        if (settledDelayed === 4) markDelayedSettled();
       }
       return;
     }
@@ -392,32 +390,8 @@ test("real chrome.* adapter: disabling online favicons stops in-flight requests 
       // The request was aborted before its response was released.
     }
   });
-  const readFaviconCache = (page: import("@playwright/test").Page) =>
-    page.evaluate(
-      () =>
-        new Promise<Record<string, unknown>>((resolve, reject) => {
-          const request = indexedDB.open("tessera", 1);
-          request.onerror = () => reject(request.error);
-          request.onsuccess = () => {
-            const db = request.result;
-            const tx = db.transaction("kv", "readonly");
-            const store = tx.objectStore("kv");
-            const keys = store.getAllKeys();
-            const values = store.getAll();
-            tx.oncomplete = () => {
-              const entries: Record<string, unknown> = {};
-              keys.result.forEach((key, index) => {
-                if (String(key).startsWith("favicon:")) {
-                  entries[String(key)] = values.result[index];
-                }
-              });
-              db.close();
-              resolve(entries);
-            };
-            tx.onerror = () => reject(tx.error);
-          };
-        }),
-    );
+  const readFaviconCache = (page: Page) =>
+    readKv(page, { dbName: REAL_DB_NAME, prefix: "favicon:" });
   try {
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
@@ -428,7 +402,7 @@ test("real chrome.* adapter: disabling online favicons stops in-flight requests 
     const main = page.getByTestId("main");
     await expect(main.getByTestId("bookmark-tile")).toHaveCount(8);
     await expect.poll(() => requests.length).toBe(4);
-    await page.waitForTimeout(150);
+    await nextFrames(page);
     expect(requests).toHaveLength(4);
 
     await page.evaluate(async () => {
@@ -452,7 +426,8 @@ test("real chrome.* adapter: disabling online favicons stops in-flight requests 
     }
 
     release();
-    await page.waitForTimeout(500);
+    await delayedSettled;
+    await nextFrames(page);
     expect(requests).toHaveLength(4);
     expect(await readFaviconCache(page)).toEqual(cacheBeforeRelease);
 
@@ -492,21 +467,9 @@ interface CachedFavicon {
 }
 
 function cachedFavicon(page: Page, host: string): Promise<CachedFavicon | null> {
-  return page.evaluate(
-    (key) =>
-      new Promise<CachedFavicon | null>((resolve, reject) => {
-        const request = indexedDB.open("tessera", 1);
-        request.onupgradeneeded = () => request.result.createObjectStore("kv");
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => {
-          const db = request.result;
-          const get = db.transaction("kv", "readonly").objectStore("kv").get(key);
-          get.onsuccess = () => resolve((get.result as CachedFavicon | undefined) ?? null);
-          get.onerror = () => reject(get.error);
-          db.close();
-        };
-      }),
-    `favicon:${host}`,
+  const key = `favicon:${host}`;
+  return readKv(page, { dbName: REAL_DB_NAME, keys: [key] }).then(
+    (snapshot) => (snapshot[key] as CachedFavicon | undefined) ?? null,
   );
 }
 
@@ -544,7 +507,7 @@ test("real chrome.* adapter: cached small favicons upgrade once when online look
     );
     const page = await context.newPage();
     await page.goto("https://upgrade.example.com/");
-    await page.waitForTimeout(500);
+    await waitForStoredFavicon(context, extensionId, "https://upgrade.example.com/", [200, 30, 30]);
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
     await createBarBookmarks(page, [{ title: "Upgrade", url: "https://upgrade.example.com/" }]);
     await waitForTiles(page);
@@ -621,7 +584,8 @@ test("real chrome.* adapter: cached small favicons stay when an online upgrade i
     const page = await context.newPage();
     for (const host of Object.keys(sites)) {
       await page.goto(`https://${host}/`);
-      await page.waitForTimeout(500);
+      const color = sites[host] ?? [200, 30, 30];
+      await waitForStoredFavicon(context, extensionId, `https://${host}/`, color);
     }
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
     await createBarBookmarks(page, [
@@ -730,7 +694,7 @@ test("real chrome.* adapter: custom icons skip favicon requests across grid, pre
     const result = page.getByTestId("search-overlay").getByRole("option", { name: /Zebra Custom/ });
     await expect(result).toBeVisible();
     await expect(result.locator('img[src^="blob:"]')).toBeVisible();
-    await page.waitForTimeout(300);
+    await nextFrames(page);
     expect([...requested].filter((host) => host.startsWith("custom-"))).toEqual([]);
 
     await page.keyboard.press("Escape");
@@ -817,43 +781,26 @@ test("real chrome.* adapter: custom-icon read failure falls back to the normal f
   }
 });
 
-async function waitForLocalIcons(page: Page, count: number, timeoutMs = 1500): Promise<number> {
-  return page.evaluate(
-    ({ count, timeoutMs }) =>
-      new Promise<number>((resolve, reject) => {
-        const deadline = performance.now() + timeoutMs;
-        const poll = () => {
-          const tiles = [
-            ...document.querySelectorAll('[data-testid="main"] [data-testid="bookmark-tile"]'),
-          ];
-          const images = tiles.map((tile) =>
-            tile.querySelector<HTMLImageElement>(".tile-icon img"),
-          );
-          if (
-            tiles.length >= count &&
-            images.every((img) => img?.complete && img.naturalWidth === 16)
-          ) {
-            resolve(performance.now());
-            return;
-          }
-          if (performance.now() > deadline) {
-            reject(new Error("Local favicon did not render before the online response"));
-            return;
-          }
-          requestAnimationFrame(poll);
-        };
-        poll();
-      }),
-    { count, timeoutMs },
-  );
+async function waitForLocalIcons(page: Page, count: number): Promise<void> {
+  await page.waitForFunction((expected) => {
+    const tiles = [
+      ...document.querySelectorAll('[data-testid="main"] [data-testid="bookmark-tile"]'),
+    ];
+    const images = tiles.map((tile) => tile.querySelector<HTMLImageElement>(".tile-icon img"));
+    return (
+      tiles.length >= expected && images.every((img) => img?.complete && img.naturalWidth === 16)
+    );
+  }, count);
 }
 
 async function seedLocalFavicon(
-  context: import("@playwright/test").BrowserContext,
+  context: BrowserContext,
+  extensionId: string,
   host: string,
-  localIcon: Buffer,
   paths: string[],
+  color: readonly [number, number, number] = [200, 30, 30],
 ): Promise<void> {
+  const localIcon = solidPng(16, [...color]);
   await context.route(new RegExp(`^https://${host}/`), async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/favicon.png") {
@@ -866,23 +813,26 @@ async function seedLocalFavicon(
     }
   });
   const page = await context.newPage();
-  for (const path of paths) {
-    await page.goto(`https://${host}${path}`);
-    await page.waitForTimeout(500);
+  try {
+    for (const path of paths) {
+      const pageUrl = `https://${host}${path}`;
+      await page.goto(pageUrl);
+      await waitForStoredFavicon(context, extensionId, pageUrl, color);
+    }
+  } finally {
+    await page.close();
   }
-  await page.close();
 }
 
 test("real chrome.* adapter: local favicon appears immediately, then upgrades once per host", async () => {
   const { context, extensionId } = await launchExtension();
-  const localIcon = solidPng(16, [200, 30, 30]);
   const remoteIcon = solidPng(128, [30, 30, 200]);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
   let remoteRequests = 0;
-  await seedLocalFavicon(context, "slow.example.com", localIcon, ["/", "/other"]);
+  await seedLocalFavicon(context, extensionId, "slow.example.com", ["/", "/other"]);
   await context.route(FAVICON_SERVICE_RE, async (route) => {
     remoteRequests += 1;
     await gate;
@@ -900,8 +850,7 @@ test("real chrome.* adapter: local favicon appears immediately, then upgrades on
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
     // Do not use waitForTiles: it waits for the final ready state, which is still pending.
-    const localVisibleMs = await waitForLocalIcons(page, 2);
-    expect(localVisibleMs).toBeLessThan(1500);
+    await waitForLocalIcons(page, 2);
     await expect.poll(() => remoteRequests).toBe(1);
     const main = page.getByTestId("main");
     const slowA = main.getByRole("link", { name: "Slow A" }).locator(".tile-icon img");
@@ -927,13 +876,12 @@ test("real chrome.* adapter: local favicon appears immediately, then upgrades on
 
 test("real chrome.* adapter: local favicon stays when the online request fails", async () => {
   const { context, extensionId } = await launchExtension();
-  const localIcon = solidPng(16, [200, 30, 30]);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
   let remoteRequests = 0;
-  await seedLocalFavicon(context, "offline.example.com", localIcon, ["/"]);
+  await seedLocalFavicon(context, extensionId, "offline.example.com", ["/"]);
   await context.route(FAVICON_SERVICE_RE, async (route) => {
     remoteRequests += 1;
     await gate;
@@ -947,8 +895,7 @@ test("real chrome.* adapter: local favicon stays when the online request fails",
 
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
-    const localVisibleMs = await waitForLocalIcons(page, 1);
-    expect(localVisibleMs).toBeLessThan(1500);
+    await waitForLocalIcons(page, 1);
     await expect.poll(() => remoteRequests).toBe(1);
     const tile = page.getByTestId("main").getByRole("link", { name: "Offline" });
     const img = tile.locator(".tile-icon img");

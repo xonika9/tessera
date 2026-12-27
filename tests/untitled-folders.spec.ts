@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { launchExtension, waitForTiles } from "./helpers";
+import { launchExtension, openRealPopupForTab, routeTestArticle, waitForTiles } from "./helpers";
 
 interface BookmarkEvents {
   created: string[];
@@ -167,34 +167,12 @@ test("toolbar popup folder picker shows the fallback for an untitled folder in b
       const folder = await chrome.bookmarks.create({ parentId: bar.id, title: "  " });
       return folder.id;
     });
-    await context.route("https://tessera.test/**", (route) =>
-      route.fulfill({ contentType: "text/html", body: "<title>Tessera test</title>" }),
-    );
+    await routeTestArticle(context, "Tessera test");
     const page = await context.newPage();
     await page.goto("https://tessera.test/article");
 
-    const openPopup = async () => {
-      const opened = context.waitForEvent("page");
-      await serviceWorker.evaluate(() =>
-        chrome.windows.create({
-          url: chrome.runtime.getURL("popup.html"),
-          type: "popup",
-          width: 300,
-          height: 260,
-        }),
-      );
-      const popup = await opened;
-      await popup.waitForURL(/popup\.html/);
-      // Simulate the `activeTab` grant Chrome provides for a real toolbar action click.
-      await popup.evaluate(() => {
-        chrome.tabs.query = (async () => [
-          { active: true, title: "Tessera test", url: "https://tessera.test/article" },
-        ]) as unknown as typeof chrome.tabs.query;
-      });
-      return popup;
-    };
-
-    let popup = await openPopup();
+    const tab = { title: "Tessera test", url: "https://tessera.test/article" };
+    let popup = await openRealPopupForTab(context, serviceWorker, tab);
     await popup.getByRole("button", { name: "Bookmark current tab" }).click();
     await popup.getByTestId("popup-folder").click();
     await expect(popup.locator(`[role="option"][data-folder-id="${folderId}"]`)).toHaveText(
@@ -203,7 +181,7 @@ test("toolbar popup folder picker shows the fallback for an untitled folder in b
     await popup.close();
 
     await serviceWorker.evaluate(() => chrome.storage.local.set({ config: { language: "ru" } }));
-    popup = await openPopup();
+    popup = await openRealPopupForTab(context, serviceWorker, tab);
     await popup.getByRole("button", { name: "Добавить вкладку в закладки" }).click();
     await popup.getByTestId("popup-folder").click();
     await expect(popup.locator(`[role="option"][data-folder-id="${folderId}"]`)).toHaveText(

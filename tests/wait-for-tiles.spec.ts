@@ -113,7 +113,10 @@ test("waitForTiles tracks a replacement image when the pending element is swappe
   await requested;
 
   const waiting = captureError(() => waitForTiles(page));
-  await page.waitForTimeout(200);
+  await page.waitForFunction(
+    () =>
+      (window as unknown as { __tesseraWaitForTilesArmed?: boolean }).__tesseraWaitForTilesArmed,
+  );
   await page.evaluate(() => {
     const old = document.querySelector("img");
     const replacement = document.createElement("img");
@@ -165,7 +168,10 @@ test("waitForTiles stops waiting when a pending image is removed from the DOM", 
   expect(await page.evaluate(() => document.querySelector("img")?.complete)).toBe(false);
 
   const waiting = waitForTiles(page);
-  await page.waitForTimeout(200);
+  await page.waitForFunction(
+    () =>
+      (window as unknown as { __tesseraWaitForTilesArmed?: boolean }).__tesseraWaitForTilesArmed,
+  );
   await page.evaluate(() => document.querySelector("img")?.remove());
 
   const outcome = await Promise.race([

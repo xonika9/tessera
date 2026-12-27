@@ -1,10 +1,14 @@
 import { createServer } from "node:http";
-import { expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import {
   createBarBookmarks,
   launchExtension,
+  REAL_DB_NAME,
+  readKv,
   solidPng,
   tileByLabel,
+  waitForStoredFavicon,
+  waitForStoredFaviconOnPage,
   waitForTiles,
 } from "./helpers";
 
@@ -56,9 +60,15 @@ async function startLocalIconServer(initial: [number, number, number]): Promise<
   };
 }
 
-async function visitToStoreFavicon(page: Page, origin: string, settleMs: number) {
+async function visitToStoreFavicon(
+  context: BrowserContext,
+  extensionId: string,
+  page: Page,
+  origin: string,
+  color: readonly [number, number, number],
+) {
   await page.goto(`${origin}/`);
-  await page.waitForTimeout(settleMs);
+  await waitForStoredFavicon(context, extensionId, `${origin}/`, color);
 }
 
 async function tileIconColor(page: Page, name: string): Promise<[number, number, number]> {
@@ -79,19 +89,7 @@ async function tileIconColor(page: Page, name: string): Promise<[number, number,
 }
 
 async function faviconCacheKeys(page: Page): Promise<string[]> {
-  return page.evaluate(
-    () =>
-      new Promise<string[]>((resolve, reject) => {
-        const open = indexedDB.open("tessera", 1);
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const store = open.result.transaction("kv", "readonly").objectStore("kv");
-          const keys = store.getAllKeys(IDBKeyRange.bound("favicon:", "favicon:\uffff"));
-          keys.onsuccess = () => resolve(keys.result.map(String));
-          keys.onerror = () => reject(keys.error);
-        };
-      }),
-  );
+  return Object.keys(await readKv(page, { dbName: REAL_DB_NAME, prefix: "favicon:" }));
 }
 
 test("real chrome.* adapter: local services on different ports keep separate cached favicons", async () => {
@@ -124,8 +122,11 @@ test("real chrome.* adapter: local services on different ports keep separate cac
   };
 
   try {
-    for (const origin of localOrigins) {
-      await visitToStoreFavicon(page, origin, 500);
+    for (const [origin, color] of [
+      [serverA.origin, [220, 40, 40]],
+      [serverB.origin, [40, 70, 220]],
+    ] as const) {
+      await visitToStoreFavicon(context, extensionId, page, origin, color);
     }
     await page.goto(`chrome-extension://${extensionId}/newtab.html`);
     await createBarBookmarks(page, [
@@ -160,8 +161,14 @@ test("real chrome.* adapter: local services on different ports keep separate cac
 
     serverA.setColor([40, 180, 60]);
     const warm = await context.newPage();
-    await visitToStoreFavicon(warm, serverA.origin, 600);
-    await warm.close();
+    try {
+      await warm.goto(`${serverA.origin}/`);
+      // Poll from the already-open New Tab page: opening/closing another extension page
+      // while it is open would reset its i18n UI language in headless Chromium.
+      await waitForStoredFaviconOnPage(page, `${serverA.origin}/`, [40, 180, 60]);
+    } finally {
+      await warm.close();
+    }
 
     await tileByLabel(page, "Local A").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Icon…" }).click();

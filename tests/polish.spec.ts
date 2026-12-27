@@ -210,10 +210,11 @@ test.describe("short viewport", () => {
     expect(Math.abs((centers[0] ?? 0) - (centers[1] ?? 1))).toBeLessThanOrEqual(1);
   });
 
-  test("the grid fades out above the dock and dark themes get dark scrollbars", async () => {
+  test("the grid fades out above the dock", async () => {
     const mask = await main().evaluate((el) => getComputedStyle(el).maskImage);
-    expect(mask).toContain("linear-gradient");
-    await expect(html()).toHaveCSS("color-scheme", "dark");
+    expect(mask).toMatch(
+      /^linear-gradient\((?:to bottom, )?rgb\(0, 0, 0\) calc\(100% - 28px\), rgba\(0, 0, 0, 0\)\)$/,
+    );
   });
 });
 

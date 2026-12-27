@@ -1,5 +1,11 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { createBarBookmarks, launchExtension, tileByLabel, waitForTiles } from "./helpers";
+import {
+  createBarBookmarks,
+  launchExtension,
+  nextFrames,
+  tileByLabel,
+  waitForTiles,
+} from "./helpers";
 
 let context: BrowserContext;
 let page: Page;
@@ -101,7 +107,7 @@ test("switching rapidly to another dialog keeps the new dialog open", async () =
 
   const nextDialog = await openIconDialog(page, "Keep target");
   await removal;
-  await page.waitForTimeout(150);
+  await nextFrames(page);
   await expect(nextDialog).toBeVisible();
   await expect(nextDialog).toContainText("Keep target");
 

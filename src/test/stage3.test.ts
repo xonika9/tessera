@@ -10,7 +10,7 @@ import {
   readBackup,
   restoreBackupWithRollback,
 } from "#app/shared/backup";
-import { onBroadcast, type TesseraMessage } from "#app/shared/broadcast";
+import { broadcast, onBroadcast, type TesseraMessage } from "#app/shared/broadcast";
 import { DEFAULT_CONFIG, TesseraConfigSchema } from "#app/shared/config";
 import { createTranslator, resolveLocale } from "#app/shared/i18n";
 import { createMemoryStore, getKeyValueStore, KV_KEYS } from "#app/shared/kv";
@@ -483,12 +483,26 @@ describe("asset lock", () => {
   const tree = treeWith([{ id: "1-1", url: "https://a.b/" }]);
   const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
+  const barrierType = "test:barrier";
   const recordMessages = async (run: () => Promise<unknown>) => {
     const messages: TesseraMessage["type"][] = [];
-    const stop = onBroadcast((message) => messages.push(message.type));
+    let markBarrier!: () => void;
+    const barrierSeen = new Promise<void>((resolve) => {
+      markBarrier = resolve;
+    });
+    const stop = onBroadcast((message) => {
+      if ((message as { type: string }).type === barrierType) {
+        markBarrier();
+        return;
+      }
+      messages.push(message.type);
+    });
     try {
       await run();
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      // BroadcastChannel messages arrive asynchronously but in post order; this barrier
+      // proves every message posted by `run` has been delivered without a fixed sleep.
+      broadcast({ type: barrierType } as unknown as TesseraMessage);
+      await barrierSeen;
     } finally {
       stop();
     }

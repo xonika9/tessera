@@ -2,6 +2,7 @@ import { type BrowserContext, expect, type Locator, type Page, test } from "@pla
 import {
   createBarBookmarks,
   launchMockNewTab,
+  nextFrames,
   setMockConfig,
   tileByLabel,
   waitForTiles,
@@ -260,7 +261,6 @@ test.describe("context menus", () => {
     const box = await center(content);
     await page.mouse.move(box.x, box.y);
     await page.mouse.wheel(0, 2000);
-    await page.waitForTimeout(150);
     await expect(content).toBeVisible();
     await expect
       .poll(() => content.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
@@ -1075,7 +1075,7 @@ test.describe("drag and drop", () => {
     await dragToBottomEdge("GitHub");
     await page.keyboard.press("Escape");
     const afterEscape = await scrollTop();
-    await page.waitForTimeout(200);
+    await nextFrames(page);
     expect(await scrollTop()).toBe(afterEscape);
     await expect(page.getByTestId("drag-ghost")).toHaveCount(0);
     await page.mouse.up();
@@ -1084,7 +1084,7 @@ test.describe("drag and drop", () => {
     await dragToBottomEdge("Wikipedia");
     await page.mouse.up();
     const afterUp = await scrollTop();
-    await page.waitForTimeout(200);
+    await nextFrames(page);
     expect(await scrollTop()).toBe(afterUp);
     await expect(page.getByTestId("drag-ghost")).toHaveCount(0);
 
@@ -1094,7 +1094,7 @@ test.describe("drag and drop", () => {
     if (!dock) throw new Error("dock not visible");
     await page.mouse.move(dock.x + dock.width / 2, dock.y + dock.height / 2, { steps: 6 });
     const afterDock = await scrollTop();
-    await page.waitForTimeout(200);
+    await nextFrames(page);
     expect(await scrollTop()).toBe(afterDock);
     await page.keyboard.press("Escape");
     await page.mouse.up();

@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { CACHE_SCHEMA_VERSION, KV_KEYS } from "../src/shared/kv";
-import { launchExtension, MOCK_DB_NAME, waitForTiles } from "./helpers";
+import { isKvBlob, launchExtension, MOCK_DB_NAME, readKv, seedKv, waitForTiles } from "./helpers";
 
 const OLD_VERSION = CACHE_SCHEMA_VERSION - 1;
 const STALE_KEY = `${KV_KEYS.faviconPrefix}stale.example`;
@@ -13,85 +13,27 @@ const ICON_TEXT =
 type StoreSnapshot = Record<string, unknown>;
 
 async function seedOldSchema(page: Page) {
-  await page.evaluate(
-    async ({
-      dbName,
-      oldVersion,
-      versionKey,
-      staleKey,
-      wallpaperKey,
-      iconKey,
-      wallpaper,
-      icon,
-    }) => {
-      await new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open(dbName, 1);
-        request.onupgradeneeded = () => request.result.createObjectStore("kv");
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => {
-          const db = request.result;
-          const tx = db.transaction("kv", "readwrite");
-          const store = tx.objectStore("kv");
-          store.clear();
-          store.put(oldVersion, versionKey);
-          store.put({ v: oldVersion, color: "#111111" }, staleKey);
-          store.put(new Blob([wallpaper], { type: "image/svg+xml" }), wallpaperKey);
-          store.put(new Blob([icon], { type: "image/svg+xml" }), iconKey);
-          tx.oncomplete = () => {
-            db.close();
-            resolve();
-          };
-          tx.onerror = () => reject(tx.error);
-          tx.onabort = () => reject(tx.error);
-        };
-      });
-    },
-    {
-      dbName: MOCK_DB_NAME,
-      oldVersion: OLD_VERSION,
-      wallpaper: WALLPAPER_TEXT,
-      icon: ICON_TEXT,
-      versionKey: KV_KEYS.cacheSchemaVersion,
-      staleKey: STALE_KEY,
-      wallpaperKey: KV_KEYS.wallpaper,
-      iconKey: `${KV_KEYS.iconPrefix}1-2`,
-    },
+  await seedKv(
+    page,
+    [
+      { key: KV_KEYS.cacheSchemaVersion, value: OLD_VERSION },
+      { key: STALE_KEY, value: { v: OLD_VERSION, color: "#111111" } },
+      { key: KV_KEYS.wallpaper, text: WALLPAPER_TEXT, type: "image/svg+xml" },
+      { key: `${KV_KEYS.iconPrefix}1-2`, text: ICON_TEXT, type: "image/svg+xml" },
+    ],
+    { dbName: MOCK_DB_NAME, clear: true },
   );
 }
 
 async function readStore(page: Page): Promise<StoreSnapshot> {
-  return page.evaluate(async (dbName) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(dbName, 1);
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => resolve(request.result);
-    });
-    try {
-      const store = db.transaction("kv", "readonly").objectStore("kv");
-      const [keys, values] = await Promise.all([
-        new Promise<IDBValidKey[]>((resolve, reject) => {
-          const request = store.getAllKeys();
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
-        }),
-        new Promise<unknown[]>((resolve, reject) => {
-          const request = store.getAll();
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
-        }),
-      ]);
-      const snapshot: Record<string, unknown> = {};
-      for (let i = 0; i < keys.length; i += 1) {
-        const key = String(keys[i]);
-        const value = values[i];
-        snapshot[key] =
-          value instanceof Blob ? { blobType: value.type, text: await value.text() } : value;
-      }
-      return snapshot;
-    } finally {
-      db.close();
-    }
-  }, MOCK_DB_NAME);
+  const stored = await readKv(page, { dbName: MOCK_DB_NAME });
+  const snapshot: StoreSnapshot = {};
+  for (const [key, value] of Object.entries(stored)) {
+    snapshot[key] = isKvBlob(value)
+      ? { blobType: value.type, text: Buffer.from(value.bytes).toString("utf8") }
+      : value;
+  }
+  return snapshot;
 }
 
 async function launchWithSeededOldSchema() {

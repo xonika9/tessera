@@ -1,5 +1,11 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { launchMockNewTab, MOCK_DB_NAME, setMockConfig, waitForTiles } from "./helpers";
+import {
+  deleteKvPrefix,
+  launchMockNewTab,
+  MOCK_DB_NAME,
+  setMockConfig,
+  waitForTiles,
+} from "./helpers";
 
 let context: BrowserContext;
 let page: Page;
@@ -223,20 +229,7 @@ test("online favicon fallback fills missing icons for public hosts only", async 
   }
 
   await setMockConfig(page, { icons: { fetchMissingOnline: false } });
-  await page.evaluate(
-    (dbName) =>
-      new Promise<void>((done, fail) => {
-        const request = indexedDB.open(dbName, 1);
-        request.onerror = () => fail(request.error);
-        request.onsuccess = () => {
-          const tx = request.result.transaction("kv", "readwrite");
-          tx.objectStore("kv").delete(IDBKeyRange.bound("favicon:", "favicon:\uffff"));
-          tx.oncomplete = () => done();
-          tx.onerror = () => fail(tx.error);
-        };
-      }),
-    MOCK_DB_NAME,
-  );
+  await deleteKvPrefix(page, "favicon:", MOCK_DB_NAME);
   await page.reload();
   await waitForTiles(page);
   await expect(grid().locator(".tile-stem", { hasText: "kick" })).toBeVisible();

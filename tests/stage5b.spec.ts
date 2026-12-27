@@ -1,6 +1,7 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import {
   launchMockNewTab,
+  nextFrames,
   seedWallpaper,
   setMockConfig,
   tileByLabel,
@@ -171,7 +172,7 @@ test("switching background file -> color -> file never renders the old revoked b
 
   await updateTheme({ backgroundSource: "color", backgroundColor: "#123456" });
   await expect(background).toHaveAttribute("data-source", "color");
-  await page.waitForTimeout(50);
+  await nextFrames(page);
 
   await page.evaluate(() => {
     const log = (window as Window & { __backgroundLog?: unknown[] }).__backgroundLog;

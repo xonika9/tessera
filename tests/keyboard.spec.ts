@@ -758,7 +758,9 @@ test.describe("reduced motion", () => {
     });
 
   test("transitions and dialog animations are switched off", async () => {
-    expect(await durations()).toBe("0.12s");
+    const baseline = await durations();
+    expect(Number.parseFloat(baseline)).toBeGreaterThan(0);
+    expect(baseline).not.toBe("1e-05s");
     await page.emulateMedia({ reducedMotion: "reduce" });
     expect(await durations()).toBe("1e-05s");
 

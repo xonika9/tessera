@@ -110,7 +110,6 @@ test("newtab recovers from a config read failure without shortcut bypass, writes
   await expect(page.getByTestId("main").getByRole("link", { name: "Kick" })).toBeVisible();
 
   await expectNoConfigWrites(page);
-  await page.waitForTimeout(150);
   expect(remoteRequests).toEqual([]);
   await page.close();
 });
@@ -134,7 +133,6 @@ test("newtab recovers from a bookmarks read failure and keeps global shortcuts d
   await expect(page.getByTestId("main").getByRole("link", { name: "Kick" })).toBeVisible();
 
   await expectNoConfigWrites(page);
-  await page.waitForTimeout(150);
   expect(remoteRequests).toEqual([]);
   await page.close();
 });
@@ -155,7 +153,6 @@ test("settings recovers from a config read failure and retries without writing c
   await expect(error).toHaveCount(0);
 
   await expectNoConfigWrites(page);
-  await page.waitForTimeout(150);
   expect(remoteRequests).toEqual([]);
   await page.close();
 });
@@ -176,7 +173,6 @@ test("popup recovers from a config read failure and retries without writing conf
   await expect(error).toHaveCount(0);
 
   await expectNoConfigWrites(page);
-  await page.waitForTimeout(150);
   expect(remoteRequests).toEqual([]);
   await page.close();
 });

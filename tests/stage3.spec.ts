@@ -8,9 +8,15 @@ import {
   type Worker,
 } from "@playwright/test";
 import {
+  clearKv,
   launchMockNewTab,
   MOCK_DB_NAME,
+  nextFrames,
+  openRealPopupForTab,
   REAL_DB_NAME,
+  readKv,
+  routeTestArticle,
+  seedKv,
   seedWallpaper,
   setMockConfig,
   solidPng,
@@ -80,94 +86,14 @@ async function slide(testId: string, value: number) {
   await expect(thumb).toHaveAttribute("aria-valuenow", String(value));
 }
 
-type KvSeed = { key: string; bytes?: number[]; type?: string; value?: unknown };
-
-async function seedKv(target: Page, entries: KvSeed[], dbName = MOCK_DB_NAME) {
-  await target.evaluate(
-    async ({ dbName, items }) => {
-      await new Promise<void>((done, fail) => {
-        const request = indexedDB.open(dbName, 1);
-        request.onupgradeneeded = () => request.result.createObjectStore("kv");
-        request.onerror = () => fail(request.error);
-        request.onsuccess = () => {
-          const tx = request.result.transaction("kv", "readwrite");
-          const store = tx.objectStore("kv");
-          for (const item of items) {
-            const value =
-              item.bytes !== undefined
-                ? new Blob([new Uint8Array(item.bytes)], { type: item.type ?? "image/svg+xml" })
-                : item.value;
-            store.put(value, item.key);
-          }
-          tx.oncomplete = () => {
-            request.result.close();
-            done();
-          };
-          tx.onerror = () => fail(tx.error);
-        };
-      });
-    },
-    { dbName, items: entries },
-  );
-}
-
-async function kvSnapshot(target: Page, wanted: string[], dbName = MOCK_DB_NAME) {
-  return target.evaluate(
-    async ({ dbName, keys }) => {
-      const entries = await new Promise<{ key: string; value: unknown }[]>((done, fail) => {
-        const request = indexedDB.open(dbName, 1);
-        request.onupgradeneeded = () => request.result.createObjectStore("kv");
-        request.onerror = () => fail(request.error);
-        request.onsuccess = () => {
-          const tx = request.result.transaction("kv", "readonly");
-          const store = tx.objectStore("kv");
-          const allKeys = store.getAllKeys();
-          const allValues = store.getAll();
-          tx.oncomplete = () => {
-            request.result.close();
-            const names = allKeys.result.map(String);
-            done(names.map((key, i) => ({ key, value: allValues.result[i] })));
-          };
-          tx.onerror = () => fail(tx.error);
-        };
-      });
-      const out: Record<string, unknown> = {};
-      for (const { key, value } of entries) {
-        if (!keys.includes(key)) continue;
-        out[key] =
-          value instanceof Blob
-            ? { type: value.type, bytes: [...new Uint8Array(await value.arrayBuffer())] }
-            : value;
-      }
-      return out;
-    },
-    { dbName, keys: wanted },
-  );
-}
+const kvSnapshot = (target: Page, wanted: string[], dbName = MOCK_DB_NAME) =>
+  readKv(target, { dbName, keys: wanted });
 
 async function kvBytes(target: Page, key: string, dbName = MOCK_DB_NAME) {
-  const entry = (await kvSnapshot(target, [key], dbName))[key] as { bytes?: number[] } | undefined;
+  const entry = (await readKv(target, { dbName, keys: [key] }))[key] as
+    | { bytes?: number[] }
+    | undefined;
   return entry?.bytes ?? null;
-}
-
-async function clearKv(target: Page) {
-  await target.evaluate(
-    (dbName) =>
-      new Promise<void>((done, fail) => {
-        const request = indexedDB.open(dbName, 1);
-        request.onerror = () => fail(request.error);
-        request.onsuccess = () => {
-          const tx = request.result.transaction("kv", "readwrite");
-          tx.objectStore("kv").clear();
-          tx.oncomplete = () => {
-            request.result.close();
-            done();
-          };
-          tx.onerror = () => fail(tx.error);
-        };
-      }),
-    MOCK_DB_NAME,
-  );
 }
 
 const LIGHT_SVG = Buffer.from(
@@ -559,7 +485,7 @@ test("A wallpaper read failure leaves the page usable with no unhandled rejectio
     page.evaluate(() => (window as Window & { __failedReads?: number }).__failedReads ?? 0);
   await expect.poll(failedReads).toBeGreaterThanOrEqual(WALLPAPER_READERS.length);
   await expect(background).toHaveCSS("background-image", "none");
-  await page.waitForTimeout(100);
+  await nextFrames(page);
   const unhandledRejections = () =>
     page.evaluate(
       () => (window as Window & { __unhandledRejections?: string[] }).__unhandledRejections ?? [],
@@ -1214,42 +1140,12 @@ test("Restore keeps old images when config save fails, reports rollback failure,
   await expect.poll(async () => (await gridStyle()).columns).toBe(4);
 });
 
-/**
- * Opens `popup.html` as a real extension page and stubs `chrome.tabs.query` to simulate the
- * `activeTab` grant Chrome provides when the user clicks the browser toolbar action.
- */
-async function openRealPopupForTab(tab: { title: string; url: string } | null) {
-  const popupPromise = context.waitForEvent("page");
-  await serviceWorker.evaluate(() =>
-    chrome.windows.create({
-      url: chrome.runtime.getURL("popup.html"),
-      type: "popup",
-      width: 300,
-      height: 260,
-    }),
-  );
-  const popup = await popupPromise;
-  await popup.waitForURL(/popup\.html/);
-  await popup.evaluate((active) => {
-    chrome.tabs.query = (async () =>
-      active
-        ? [{ active: true, title: active.title, url: active.url }]
-        : []) as unknown as typeof chrome.tabs.query;
-  }, tab);
-  return popup;
-}
-
 test("toolbar popup bookmarks the active tab into the chosen folder and opens settings", async () => {
-  await context.route("https://tessera.test/**", (route) =>
-    route.fulfill({
-      contentType: "text/html",
-      body: "<title>Tessera test article</title><h1>Article</h1>",
-    }),
-  );
+  await routeTestArticle(context);
   for (const p of context.pages()) if (p !== page) await p.close();
   await page.goto("https://tessera.test/article");
 
-  const popup = await openRealPopupForTab({
+  const popup = await openRealPopupForTab(context, serviceWorker, {
     title: "Tessera test article",
     url: "https://tessera.test/article",
   });
@@ -1345,7 +1241,7 @@ test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from rea
   const REAL_ICON = [...BLUE_SVG];
 
   await seedWallpaper(page);
-  await seedKv(page, [{ key: "icon:1-1", bytes: MOCK_ICON }], MOCK_DB_NAME);
+  await seedKv(page, [{ key: "icon:1-1", bytes: MOCK_ICON }], { dbName: MOCK_DB_NAME });
   await setMockConfig(page, {
     theme: { backgroundSource: "file", backgroundFileName: "mock-wallpaper.png" },
   });
@@ -1383,7 +1279,7 @@ test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from rea
   const realWallpaper = await kvBytes(realPage, "wallpaper", REAL_DB_NAME);
   expect(realWallpaper).toEqual([...realSvg]);
   expect(realWallpaper).not.toEqual(mockWallpaperBefore);
-  await seedKv(realPage, [{ key: "icon:1-1", bytes: REAL_ICON }], REAL_DB_NAME);
+  await seedKv(realPage, [{ key: "icon:1-1", bytes: REAL_ICON }], { dbName: REAL_DB_NAME });
   expect(await kvBytes(realPage, "icon:1-1", REAL_DB_NAME)).toEqual(REAL_ICON);
   expect(await kvBytes(page, "icon:1-1", MOCK_DB_NAME)).toEqual(MOCK_ICON);
 
@@ -1476,7 +1372,10 @@ test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from rea
 });
 
 test("toolbar popup rejects non-bookmarkable and missing active tabs without showing the form", async () => {
-  const popup = await openRealPopupForTab({ title: "Extensions", url: "chrome://extensions/" });
+  const popup = await openRealPopupForTab(context, serviceWorker, {
+    title: "Extensions",
+    url: "chrome://extensions/",
+  });
   const bookmark = popup.getByRole("button", { name: "Bookmark current tab" });
   for (const tab of [
     { title: "Extensions", url: "chrome://extensions/" },
@@ -1496,7 +1395,10 @@ test("toolbar popup rejects non-bookmarkable and missing active tabs without sho
 });
 
 test("toolbar popup Open New Tab opens the extension page and closes the popup", async () => {
-  const popup = await openRealPopupForTab({ title: "Tessera", url: "https://tessera.test/" });
+  const popup = await openRealPopupForTab(context, serviceWorker, {
+    title: "Tessera",
+    url: "https://tessera.test/",
+  });
   const opened = context.waitForEvent("page");
   const closed = popup.waitForEvent("close");
   await popup.getByRole("button", { name: "Open New Tab" }).click();
@@ -1507,7 +1409,10 @@ test("toolbar popup Open New Tab opens the extension page and closes the popup",
 });
 
 test("double-clicking popup Open New Tab opens only one page", async () => {
-  const popup = await openRealPopupForTab({ title: "Tessera", url: "https://tessera.test/" });
+  const popup = await openRealPopupForTab(context, serviceWorker, {
+    title: "Tessera",
+    url: "https://tessera.test/",
+  });
   await expect(popup.getByRole("button", { name: "Open New Tab" })).toBeVisible();
   await popup.evaluate(() => {
     const state = window as Window & { __createCalls?: number; __releaseCreate?: () => void };
@@ -1540,16 +1445,14 @@ test("double-clicking popup Open New Tab opens only one page", async () => {
 
 test("popup double-submit creates one bookmark and warns when saving the folder fails", async () => {
   const url = "https://tessera.test/double-submit";
-  await context.route(url, (route) =>
-    route.fulfill({
-      contentType: "text/html",
-      body: "<title>Double submit article</title><h1>Article</h1>",
-    }),
-  );
+  await routeTestArticle(context, "Double submit article");
   for (const p of context.pages()) if (p !== page) await p.close();
   await page.goto(url);
 
-  const popup = await openRealPopupForTab({ title: "Double submit article", url });
+  const popup = await openRealPopupForTab(context, serviceWorker, {
+    title: "Double submit article",
+    url,
+  });
   await popup.getByRole("button", { name: "Bookmark current tab" }).click();
   const form = popup.getByTestId("popup-form");
   await expect(form.getByLabel("Name")).toHaveValue("Double submit article");
@@ -1584,16 +1487,11 @@ test("popup double-submit creates one bookmark and warns when saving the folder 
 
 test("popup keeps the form usable after bookmark creation fails", async () => {
   const url = "https://tessera.test/retry";
-  await context.route(url, (route) =>
-    route.fulfill({
-      contentType: "text/html",
-      body: "<title>Retry article</title><h1>Article</h1>",
-    }),
-  );
+  await routeTestArticle(context, "Retry article");
   for (const p of context.pages()) if (p !== page) await p.close();
   await page.goto(url);
 
-  const popup = await openRealPopupForTab({ title: "Retry article", url });
+  const popup = await openRealPopupForTab(context, serviceWorker, { title: "Retry article", url });
   await popup.getByRole("button", { name: "Bookmark current tab" }).click();
   const form = popup.getByTestId("popup-form");
   await expect(form.getByLabel("Name")).toHaveValue("Retry article");
