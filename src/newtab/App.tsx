@@ -2,11 +2,9 @@ import { useEffect } from "react";
 import { cutOrCopy, paste, undoLast } from "#app/newtab/actions";
 import { Background } from "#app/newtab/components/Background";
 import { BookmarkGrid } from "#app/newtab/components/BookmarkGrid";
-import { ContextMenu } from "#app/newtab/components/ContextMenu";
 import { Dock } from "#app/newtab/components/Dock";
 import { LoadError } from "#app/newtab/components/LoadError";
 import { DragGhost, Marquee } from "#app/newtab/components/Overlays";
-import { SearchOverlay } from "#app/newtab/components/SearchOverlay";
 import { Toaster } from "#app/newtab/components/Toaster";
 import { TopBar } from "#app/newtab/components/TopBar";
 import { DialogHost } from "#app/newtab/dialogs/DialogHost";
@@ -18,6 +16,12 @@ import {
 } from "#app/newtab/favicon/favicon-visual";
 import { useDocumentLanguage, useDocumentTitle } from "#app/newtab/i18n";
 import { resolveEditShortcut, resolveGlobalKey } from "#app/newtab/keyboard";
+import {
+  contextMenuEntry,
+  Preloadable,
+  preloadInteractionChunks,
+  searchOverlayEntry,
+} from "#app/newtab/lazy-components";
 import { beginMarquee } from "#app/newtab/marquee";
 import { openContextMenu } from "#app/newtab/menus";
 import {
@@ -35,6 +39,19 @@ import { reloadWallpaper } from "#app/newtab/state/wallpaper-revision";
 import { useApplyTheme } from "#app/newtab/theme/useApplyTheme";
 import { onBroadcast } from "#app/shared/broadcast";
 
+/** Mounts the menu only while open, so its module graph stays out of the startup chunk. */
+function LazyContextMenu() {
+  const open = useUiStore((s) => s.menu !== null);
+  if (!open) return null;
+  return <Preloadable entry={contextMenuEntry} />;
+}
+
+function LazySearchOverlay() {
+  const open = useUiStore((s) => s.search.open);
+  if (!open) return null;
+  return <Preloadable entry={searchOverlayEntry} />;
+}
+
 const isEditable = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
@@ -49,10 +66,20 @@ function focusedTileId(): string | null {
 
 /** Global shortcuts; menus, dialogs, and search handle their own keys while open. */
 function handleKeyDown(event: KeyboardEvent) {
-  if (event.defaultPrevented || hasOverlay() || isEditable(event.target)) return;
+  if (event.defaultPrevented) return;
+  const ui = useUiStore.getState();
+  // Cover the first-open window while a lazy overlay chunk is still loading: its own
+  // Escape handler is not mounted yet, so close it here.
+  if (event.key === "Escape" && hasOverlay()) {
+    event.preventDefault();
+    if (ui.menu !== null) ui.closeMenu();
+    else if (ui.dialog !== null) ui.closeDialog();
+    else if (ui.search.open) ui.closeSearch();
+    return;
+  }
+  if (hasOverlay() || isEditable(event.target)) return;
   // Search and other global shortcuts must not act before config and bookmarks load.
   if (!useConfigStore.getState().loaded || !useBookmarksStore.getState().loaded) return;
-  const ui = useUiStore.getState();
   const bookmarks = useBookmarksStore.getState();
   const folderId = bookmarks.path[bookmarks.path.length - 1];
   const mod = event.metaKey || event.ctrlKey;
@@ -110,6 +137,10 @@ export function App() {
   useApplyTheme();
   useDocumentLanguage();
   useDocumentTitle();
+
+  useEffect(() => {
+    preloadInteractionChunks();
+  }, []);
 
   useEffect(() => {
     const stopFavicons = startFaviconConfigSync();
@@ -183,8 +214,8 @@ export function App() {
       )}
       <Marquee />
       <DragGhost />
-      <ContextMenu />
-      <SearchOverlay />
+      <LazyContextMenu />
+      <LazySearchOverlay />
       <DialogHost />
       <Toaster />
     </>

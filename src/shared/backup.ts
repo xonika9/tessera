@@ -1,4 +1,4 @@
-import { ZodError } from "zod";
+import { core } from "zod/mini";
 import type { BookmarkNode } from "#app/platform/types";
 import { broadcast } from "#app/shared/broadcast";
 import { type BackupPayload, parseBackupJson, type TesseraConfig } from "#app/shared/config";
@@ -158,7 +158,7 @@ export function readBackup(raw: string): BackupPayload {
     return parseBackupJson(raw);
   } catch (error) {
     if (error instanceof SyntaxError) throw new BackupError("json", error.message);
-    if (error instanceof ZodError) {
+    if (error instanceof core.$ZodError) {
       const issue = error.issues[0];
       const where = issue?.path.length ? `${issue.path.join(".")}: ` : "";
       throw new BackupError("format", `${where}${issue?.message ?? "invalid"}`);

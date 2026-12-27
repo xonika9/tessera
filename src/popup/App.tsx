@@ -1,44 +1,28 @@
-import { cn } from "cn";
 import { BookmarkPlus, Check, ExternalLink, Settings } from "lucide-react";
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "#app/components/ui/button";
-import { Input } from "#app/components/ui/input";
-import { Label } from "#app/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "#app/components/ui/select";
 import { Separator } from "#app/components/ui/separator";
 import { LoadError } from "#app/newtab/components/LoadError";
 import { useDocumentLanguage, useT } from "#app/newtab/i18n";
 import { retryConfigSync, startConfigSync, useConfigStore } from "#app/newtab/state/config-store";
 import { getPlatform } from "#app/platform/index";
 import type { ActiveTab } from "#app/platform/types";
+import { FoldersError, type FoldersStatus } from "#app/popup/FoldersError";
 import { describeSaveError } from "#app/shared/errors";
 import { type FolderOption, listFolders } from "#app/shared/tree";
 
 type View = { kind: "menu" } | { kind: "form"; tab: ActiveTab } | { kind: "saved"; folder: string };
-type FoldersStatus = "loading" | "ready" | "error";
 
 const isBookmarkable = (url: string) => /^(https?|file|ftp):/i.test(url);
 
-function FoldersError({ onRetry, className }: { onRetry: () => void; className?: string }) {
-  const t = useT();
-  return (
-    <div className={cn("flex items-center justify-between gap-2", className)}>
-      <p className="text-destructive text-sm" role="alert">
-        {t("popup.foldersError")}
-      </p>
-      <Button type="button" size="sm" variant="outline" onClick={onRetry}>
-        {t("popup.retry")}
-      </Button>
-    </div>
-  );
-}
+const BookmarkForm = lazy(() =>
+  import("#app/popup/BookmarkForm").then((module) => ({ default: module.BookmarkForm })),
+);
+
+/** Starts loading the form chunk before the view switches, so the first click feels instant. */
+const preloadBookmarkForm = () => {
+  void import("#app/popup/BookmarkForm").catch(() => undefined);
+};
 
 export function PopupApp() {
   const platform = getPlatform();
@@ -123,6 +107,7 @@ export function PopupApp() {
   };
 
   const startBookmark = async () => {
+    preloadBookmarkForm();
     let tab: ActiveTab | null;
     try {
       tab = await platform.tabs.getActive();
@@ -184,64 +169,22 @@ export function PopupApp() {
 
   if (view.kind === "form") {
     return (
-      <form
-        className="flex w-[280px] flex-col gap-3 p-3"
-        onSubmit={(e) => void save(e)}
-        data-testid="popup-form"
-      >
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="popup-title">{t("popup.name")}</Label>
-          <Input
-            id="popup-title"
-            autoFocus
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="popup-folder">{t("popup.folder")}</Label>
-          <Select
-            items={folders.map((f) => ({ value: f.id, label: f.title }))}
-            value={folderId}
-            disabled={foldersStatus !== "ready"}
-            onValueChange={(next) => {
-              if (next !== null) setFolderId(next);
-            }}
-          >
-            <SelectTrigger id="popup-folder" className="w-full" data-testid="popup-folder">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
-              <SelectGroup>
-                {folders.map((f) => (
-                  <SelectItem
-                    key={f.id}
-                    value={f.id}
-                    data-folder-id={f.id}
-                    style={{ paddingLeft: `${6 + f.depth * 12}px` }}
-                  >
-                    {f.title}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          {foldersStatus === "error" && <FoldersError onRetry={loadFolders} />}
-        </div>
-        {error && (
-          <p className="text-destructive text-sm" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={() => setView({ kind: "menu" })}>
-            {t("popup.cancel")}
-          </Button>
-          <Button type="submit" disabled={saving || !folderId || !folderExists}>
-            {t("popup.save")}
-          </Button>
-        </div>
-      </form>
+      <Suspense fallback={<div className="w-[280px] p-3" />}>
+        <BookmarkForm
+          title={title}
+          onTitleChange={setTitle}
+          folders={folders}
+          folderId={folderId}
+          foldersStatus={foldersStatus}
+          onFolderChange={setFolderId}
+          error={error}
+          saving={saving}
+          folderExists={folderExists}
+          onSubmit={(event) => void save(event)}
+          onCancel={() => setView({ kind: "menu" })}
+          onRetryFolders={loadFolders}
+        />
+      </Suspense>
     );
   }
 
@@ -259,6 +202,8 @@ export function PopupApp() {
       <Button
         variant="ghost"
         className="popup-item justify-start font-normal"
+        onPointerEnter={preloadBookmarkForm}
+        onFocus={preloadBookmarkForm}
         onClick={() => void startBookmark()}
       >
         <BookmarkPlus data-icon="inline-start" aria-hidden />

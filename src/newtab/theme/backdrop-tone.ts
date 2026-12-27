@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { z } from "zod";
+import { z } from "zod/mini";
 import { decode, drawScaled } from "#app/newtab/image";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { useWallpaperRevision } from "#app/newtab/state/wallpaper-revision";
