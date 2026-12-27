@@ -7,6 +7,16 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Highlights
 
+### Install / update
+
+### Compatibility
+
+### Breaking changes
+
+## 26.12.27.1 - 2026-12-27
+
+### Highlights
+
 - Reduced initial New Tab and Popup startup JS by lazy-loading overlays, dialogs, and the popup bookmark form and migrating schema validation to `zod/mini` (−36% gzip on New Tab, −32% gzip on Popup; Vite >500 kB chunk warning resolved).
 - Hardened backup, wallpaper, favicon, and URL safety: capped custom icons in backup export/restore with SHA-256 deduplication, bounded wallpaper pixel dimensions and area before full decode, streamed remote favicon reads with post-redirect host validation, locked backup export reads with `ASSETS_LOCK`, and canonicalized bookmarklet detection against control/whitespace characters.
 - Fixed UI, focus, and state edge cases: activating existing Settings tabs, keeping focus when entering or emptying a folder, supporting `Cmd/Ctrl` background open on folder search results, restoring native context menu inside dialog inputs, keeping link semantics on bookmarklet tiles, closing edit dialogs if the target node vanishes, preventing revoked wallpaper blob URLs and stale wallpaper upload overwrites, preserving selection on failed/partial delete or move, stabilizing reload history-back navigation, buffering keystrokes while lazy search loads, and honoring IME `Escape` inside dialogs.
@@ -18,11 +28,16 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Install / update
 
+- Download `tessera-v26.12.27.1-mv3.zip` from the GitHub release, unzip it over the folder of the previous version, and press "Reload" on the extension card in `chrome://extensions`; settings, wallpaper, and custom icons stay in the browser profile.
+
 ### Compatibility
 
 - The first start after updating rebuilds the derived favicon cache once (`CACHE_SCHEMA_VERSION` 7); settings, wallpaper, and custom icons are kept.
+- `host_permissions` lists the same three favicon provider origins (`https://www.google.com/*`, `https://*.gstatic.com/*`, `https://icons.duckduckgo.com/*`); other permissions are unchanged.
 
 ### Breaking changes
+
+- None.
 
 ## 26.12.25.1 - 2026-12-25
 
