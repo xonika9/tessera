@@ -7,6 +7,11 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Highlights
 
+- Reduced initial New Tab and Popup startup JS by lazy-loading overlays, dialogs, and the popup bookmark form and migrating schema validation to `zod/mini` (−36% gzip on New Tab, −32% gzip on Popup; Vite >500 kB chunk warning resolved).
+- Hardened backup, wallpaper, favicon, and URL safety: capped custom icons in backup export/restore with SHA-256 deduplication, bounded wallpaper pixel dimensions and area before full decode, streamed remote favicon reads with post-redirect host validation, locked backup export reads with `ASSETS_LOCK`, and canonicalized bookmarklet detection against control/whitespace characters.
+- Fixed UI, focus, and state edge cases: activating existing Settings tabs, keeping focus when entering or emptying a folder, supporting `Cmd/Ctrl` background open on folder search results, restoring native context menu inside dialog inputs, keeping link semantics on bookmarklet tiles, closing edit dialogs if the target node vanishes, preventing revoked wallpaper blob URLs and stale wallpaper upload overwrites, preserving selection on failed/partial delete or move, stabilizing reload history-back navigation, buffering keystrokes while lazy search loads, and honoring IME `Escape` inside dialogs.
+- Removed unused UI primitives and CSS tokens, split browser and Node TypeScript configs, added Biome boundary checks (`chrome.*` and relative parent imports), and hardened E2E waits and helpers.
+
 ### Install / update
 
 ### Compatibility
