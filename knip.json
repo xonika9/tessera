@@ -1,0 +1,18 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/newtab/main.tsx",
+    "src/popup/main.tsx",
+    "src/settings/main.tsx",
+    "src/background/service-worker.ts",
+    "scripts/*.ts",
+    "scripts/release/*.test.ts",
+    "src/test/*.test.ts",
+    "tests/*.spec.ts",
+    "*.config.ts"
+  ],
+  "project": ["src/**/*.{ts,tsx,css}", "scripts/**/*.ts", "tests/**/*.ts", "*.config.ts"],
+  "ignore": ["src/lib/utils.ts"],
+  "ignoreExportsUsedInFile": true,
+  "vite": false
+}

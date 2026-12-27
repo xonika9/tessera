@@ -30,7 +30,7 @@ Client-side rules for this TypeScript MV3 extension; project overrides live outs
 
 ### Before finishing
 
-- Run `bun run verify` (`typecheck`, `lint`, `test`, `build`) and confirm it exits `0`; for UI or manifest changes, also run `bun run test:e2e` and `bun run visual`.
+- Run `bun run verify` (`typecheck`, `lint`, `dead-code`, `test`, `build`) and confirm it exits `0`; for UI or manifest changes, also run `bun run test:e2e` and `bun run visual`.
 
 ### Structure
 

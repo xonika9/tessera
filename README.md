@@ -20,7 +20,7 @@ Prerequisites: [Bun](https://bun.sh/) and a Chromium-based browser.
 ```bash
 bun install
 bun run dev        # local preview with mock bookmarks at http://localhost:5173/newtab.html
-bun run verify     # typecheck + biome lint + vitest + production MV3 build
+bun run verify     # typecheck + biome lint + knip dead-code + vitest + production MV3 build
 bun run test:e2e   # Playwright E2E test loading dist/ in Chromium
 bun run visual     # build dist/ and capture screenshots to .artifacts/
 bun run pack       # build and zip dist/ into tessera-mv3.zip

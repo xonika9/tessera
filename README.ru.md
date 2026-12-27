@@ -20,7 +20,7 @@
 ```bash
 bun install
 bun run dev        # локальный превью с мок-закладками на http://localhost:5173/newtab.html
-bun run verify     # typecheck + biome lint + vitest + сборка MV3 в dist/
+bun run verify     # typecheck + biome lint + knip dead-code + vitest + сборка MV3 в dist/
 bun run test:e2e   # Playwright E2E с загрузкой реального dist/ в Chromium
 bun run visual     # сборка dist/ и генерация скриншотов в .artifacts/
 bun run pack       # сборка и упаковка dist/ в tessera-mv3.zip

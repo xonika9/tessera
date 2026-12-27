@@ -11,10 +11,16 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 - Hardened backup, wallpaper, favicon, and URL safety: capped custom icons in backup export/restore with SHA-256 deduplication, bounded wallpaper pixel dimensions and area before full decode, streamed remote favicon reads with post-redirect host validation, locked backup export reads with `ASSETS_LOCK`, and canonicalized bookmarklet detection against control/whitespace characters.
 - Fixed UI, focus, and state edge cases: activating existing Settings tabs, keeping focus when entering or emptying a folder, supporting `Cmd/Ctrl` background open on folder search results, restoring native context menu inside dialog inputs, keeping link semantics on bookmarklet tiles, closing edit dialogs if the target node vanishes, preventing revoked wallpaper blob URLs and stale wallpaper upload overwrites, preserving selection on failed/partial delete or move, stabilizing reload history-back navigation, buffering keystrokes while lazy search loads, and honoring IME `Escape` inside dialogs.
 - Removed unused UI primitives and CSS tokens, split browser and Node TypeScript configs, added Biome boundary checks (`chrome.*` and relative parent imports), and hardened E2E waits and helpers.
+- Favicons stored in IndexedDB are now read on demand only for visible hosts in batched transactions, with a bounded in-memory cache, and folder previews reuse cached or browser-local favicons without starting background online fetches.
+- Bumped the derived cache schema to 7 so existing favicons are re-analyzed once to apply the neutral-tile color fix for grey icons with small vivid accents.
+- Declared the three favicon providers as honest origin patterns in `host_permissions` (Chromium grants whole-origin access regardless of path) and documented in `SECURITY.md` why those origins are needed and how runtime code restricts requests to the favicon endpoints and redirects.
+- Added a `knip` dead-code check to `verify`, a 7-day dependency release cooldown in `bunfig.toml`, weekly Dependabot updates for Bun and GitHub Actions, and a weekly `bun audit` workflow.
 
 ### Install / update
 
 ### Compatibility
+
+- The first start after updating rebuilds the derived favicon cache once (`CACHE_SCHEMA_VERSION` 7); settings, wallpaper, and custom icons are kept.
 
 ### Breaking changes
 
