@@ -57,3 +57,30 @@ export function canMoveInto(index: NodeIndex, movingIds: string[], folderId: str
   if (!folder || !isFolder(folder)) return false;
   return movingIds.every((id) => !isSelfOrDescendant(index, id, folderId));
 }
+
+/**
+ * Orders selected ids for a drop: nodes from the same parent keep their order there,
+ * while different parents keep the order in which their groups were first picked.
+ * Produces a strict total order even when the selection spans the grid and the dock.
+ */
+export function orderIds(index: NodeIndex, ids: readonly string[]): string[] {
+  const groups = new Map<string, string[]>();
+  const pickedAt = new Map<string, number>();
+  ids.forEach((id, position) => {
+    const parentId = index.get(id)?.parentId ?? "";
+    const group = groups.get(parentId);
+    if (group) group.push(id);
+    else {
+      groups.set(parentId, [id]);
+      pickedAt.set(parentId, position);
+    }
+  });
+  return [...groups.entries()]
+    .sort(([a], [b]) => (pickedAt.get(a) ?? 0) - (pickedAt.get(b) ?? 0))
+    .flatMap(([, group]) =>
+      group.sort((a, b) => {
+        const byIndex = (index.get(a)?.index ?? 0) - (index.get(b)?.index ?? 0);
+        return byIndex !== 0 ? byIndex : ids.indexOf(a) - ids.indexOf(b);
+      }),
+    );
+}

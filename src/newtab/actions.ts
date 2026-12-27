@@ -220,10 +220,11 @@ async function moveWithUndo(
   index: NodeIndex,
   ids: string[],
   moves: Parameters<typeof applyMoves>[0],
-) {
+): Promise<Set<string>> {
   const before = snapshotPositions(index, ids);
   const moved = await applyMoves(moves);
   await recordMove(before.filter((item) => moved.has(item.id)));
+  return moved;
 }
 
 /** This New Tab page showing `folderId` (used by "Open in new tab/window" on folders). */
@@ -470,7 +471,11 @@ export async function deleteNodes(ids: string[]) {
     showToast({ message: getT()("toast.deleteFailed") });
   }
   const ui = useUiStore.getState();
-  ui.clearSelection();
+  if (deletedIds.size > 0) {
+    const remaining = ui.selection.ids.filter((id) => !deletedIds.has(id));
+    if (remaining.length === 0) ui.clearSelection();
+    else if (remaining.length !== ui.selection.ids.length) ui.select(remaining);
+  }
   if (ui.clipboard) {
     const rest = ui.clipboard.ids.filter((id) => !deletedIds.has(id));
     ui.setClipboard(rest.length > 0 ? { ...ui.clipboard, ids: rest } : null);
@@ -487,19 +492,17 @@ export function isValidDrop(ids: string[], target: DropTarget): boolean {
   return canMoveInto(index, topLevelIds(index, ids), folderId);
 }
 
-/** Moves dragged nodes into a folder (appended) or to a slot next to another tile. */
-export async function dropNodes(ids: string[], target: DropTarget) {
-  if (!isValidDrop(ids, target)) return;
+async function performDrop(ids: string[], target: DropTarget): Promise<Set<string>> {
+  if (!isValidDrop(ids, target)) return new Set();
   const { index } = useBookmarksStore.getState();
   const selected = topLevelIds(index, ids);
   if (target.kind === "into") {
     const moving = selected.filter((id) => node(id)?.parentId !== target.folderId);
-    await moveWithUndo(
+    return moveWithUndo(
       index,
       moving,
       moving.map((id) => ({ id, destination: { parentId: target.folderId } })),
     );
-    return;
   }
   const parent = node(target.parentId);
   const children = (parent?.children ?? []).map((c: BookmarkNode) => c.id);
@@ -509,11 +512,20 @@ export async function dropNodes(ids: string[], target: DropTarget) {
     id: move.id,
     destination: { parentId: target.parentId, index: move.index },
   }));
-  await moveWithUndo(index, selected, moves);
+  return moveWithUndo(index, selected, moves);
 }
 
-/** "Move to…": appends the nodes to a folder and drops the selection (they leave this view). */
+/** Moves dragged nodes into a folder (appended) or to a slot next to another tile. */
+export async function dropNodes(ids: string[], target: DropTarget) {
+  await performDrop(ids, target);
+}
+
+/** "Move to…": appends the nodes to a folder and drops the moved ids from the selection. */
 export async function moveNodes(ids: string[], folderId: string) {
-  await dropNodes(ids, { kind: "into", folderId });
-  useUiStore.getState().clearSelection();
+  const moved = await performDrop(ids, { kind: "into", folderId });
+  if (moved.size === 0) return;
+  const ui = useUiStore.getState();
+  const remaining = ui.selection.ids.filter((id) => !moved.has(id));
+  if (remaining.length === 0) ui.clearSelection();
+  else if (remaining.length !== ui.selection.ids.length) ui.select(remaining);
 }

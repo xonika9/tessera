@@ -530,6 +530,24 @@ export function resolveFaviconVisual(pageUrl: string): Promise<FaviconVisual> {
   return promise;
 }
 
+interface HostVisualState {
+  host: string;
+  visual: FaviconVisual | null;
+}
+
+const cachedVisual = (host: string): FaviconVisual | null =>
+  memory.get(host) ?? provisional.get(host) ?? null;
+
+/** A stored hook state is only valid for the host it was loaded for. */
+export function faviconVisualForHost(
+  host: string,
+  enabled: boolean,
+  state: HostVisualState | null,
+): FaviconVisual | null {
+  if (!enabled) return memory.get(host) ?? null;
+  return state?.host === host ? state.visual : cachedVisual(host);
+}
+
 /**
  * Returns the cached visual synchronously when known, otherwise `null` until resolved.
  * With `enabled` false no lookup starts (though an existing in-memory hit is still returned
@@ -537,9 +555,10 @@ export function resolveFaviconVisual(pageUrl: string): Promise<FaviconVisual> {
  */
 export function useFaviconVisual(pageUrl: string, enabled = true): FaviconVisual | null {
   const host = getFaviconHostKey(pageUrl);
-  const [visual, setVisual] = useState<FaviconVisual | null>(
-    () => memory.get(host) ?? provisional.get(host) ?? null,
-  );
+  const [state, setState] = useState<HostVisualState>(() => ({
+    host,
+    visual: cachedVisual(host),
+  }));
 
   useEffect(() => {
     if (!enabled) return;
@@ -549,13 +568,15 @@ export function useFaviconVisual(pageUrl: string, enabled = true): FaviconVisual
       const current = ++lookup;
       const known = memory.get(host);
       if (known) {
-        setVisual(known);
+        setState({ host, visual: known });
         return;
       }
-      setVisual(provisional.get(host) ?? null);
+      setState({ host, visual: provisional.get(host) ?? null });
       const startedAt = generationOf(host);
       void resolveFaviconVisual(pageUrl).then((next) => {
-        if (alive && current === lookup && generationOf(host) === startedAt) setVisual(next);
+        if (alive && current === lookup && generationOf(host) === startedAt) {
+          setState({ host, visual: next });
+        }
       });
     };
     let lastAll = faviconRevision.getState().all;
@@ -574,7 +595,7 @@ export function useFaviconVisual(pageUrl: string, enabled = true): FaviconVisual
     };
   }, [host, pageUrl, enabled]);
 
-  return enabled ? visual : (memory.get(host) ?? null);
+  return faviconVisualForHost(host, enabled, state);
 }
 
 /** Drops this page's in-memory results and its snapshot of the stored cache. */

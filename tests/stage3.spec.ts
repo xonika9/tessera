@@ -1506,6 +1506,38 @@ test("toolbar popup Open New Tab opens the extension page and closes the popup",
   await expect(newTab.getByTestId("main")).toBeVisible();
 });
 
+test("double-clicking popup Open New Tab opens only one page", async () => {
+  const popup = await openRealPopupForTab({ title: "Tessera", url: "https://tessera.test/" });
+  await expect(popup.getByRole("button", { name: "Open New Tab" })).toBeVisible();
+  await popup.evaluate(() => {
+    const state = window as Window & { __createCalls?: number; __releaseCreate?: () => void };
+    state.__createCalls = 0;
+    const gate = new Promise<void>((resolve) => {
+      state.__releaseCreate = resolve;
+    });
+    chrome.tabs.create = (() => {
+      state.__createCalls = (state.__createCalls ?? 0) + 1;
+      return gate.then(() => ({}));
+    }) as unknown as typeof chrome.tabs.create;
+    window.close = () => {};
+  });
+  await popup.evaluate(() => {
+    const button = [...document.querySelectorAll("button")].find((item) =>
+      item.textContent?.includes("Open New Tab"),
+    );
+    button?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    button?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  await expect
+    .poll(() =>
+      popup.evaluate(() => (window as Window & { __createCalls?: number }).__createCalls ?? 0),
+    )
+    .toBe(1);
+  await popup.evaluate(() => {
+    (window as Window & { __releaseCreate?: () => void }).__releaseCreate?.();
+  });
+});
+
 test("popup double-submit creates one bookmark and warns when saving the folder fails", async () => {
   const url = "https://tessera.test/double-submit";
   await context.route(url, (route) =>

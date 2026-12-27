@@ -281,6 +281,10 @@ body {
   text-shadow: var(--theme-text-shadow);
 }
 
+.grid-empty:focus {
+  outline: none;
+}
+
 .grid-empty p {
   margin: 0;
 }

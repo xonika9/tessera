@@ -6,21 +6,31 @@ interface HistoryEntry {
   tesseraPath: string[];
   /** Position of this entry among the entries this page created (0 = first). */
   tesseraIndex: number;
+  /** Paths of entries 0..tesseraIndex, so a reload can still step back through them. */
+  tesseraTrail?: string[][];
 }
 
 const sameRoute = (a: string[] | undefined, b: string[]) =>
   a !== undefined && a.length === b.length && a.every((id, i) => id === b[i]);
 
+const isPath = (value: unknown): value is string[] =>
+  Array.isArray(value) && Array.from(value).every((id) => typeof id === "string");
+
 /** The entry this page left in `history.state` before a reload or a visit to another site. */
 function savedEntry(): Partial<HistoryEntry> {
-  const saved = history.state as { tesseraPath?: unknown; tesseraIndex?: unknown } | null;
+  const saved = history.state as {
+    tesseraPath?: unknown;
+    tesseraIndex?: unknown;
+    tesseraTrail?: unknown;
+  } | null;
   const path = saved?.tesseraPath;
   const index = saved?.tesseraIndex;
+  const trail = saved?.tesseraTrail;
   return {
-    tesseraPath:
-      Array.isArray(path) && path.every((id) => typeof id === "string") ? path : undefined,
+    tesseraPath: isPath(path) ? path : undefined,
     tesseraIndex:
       typeof index === "number" && Number.isInteger(index) && index >= 0 ? index : undefined,
+    tesseraTrail: Array.isArray(trail) && Array.from(trail).every(isPath) ? trail : undefined,
   };
 }
 
@@ -52,7 +62,14 @@ export function startHistorySync(): () => void {
     } else {
       stack[position] = path;
     }
-    const entry: HistoryEntry = { tesseraPath: path, tesseraIndex: position };
+    const trail = stack.slice(0, position + 1);
+    const entry: HistoryEntry = {
+      tesseraPath: path,
+      tesseraIndex: position,
+      ...(Array.from(trail).every((item): item is string[] => item !== undefined)
+        ? { tesseraTrail: trail }
+        : {}),
+    };
     if (mode === "push") history.pushState(entry, "", urlFor(path));
     else history.replaceState(entry, "", urlFor(path));
   };
@@ -68,7 +85,10 @@ export function startHistorySync(): () => void {
     const path = restored ?? state.path;
     // Entries before this one belong to the page's earlier life: keep counting from there.
     position = saved.tesseraIndex ?? 0;
-    stack = [];
+    stack =
+      saved.tesseraTrail && saved.tesseraTrail.length === position + 1
+        ? saved.tesseraTrail.map((item) => [...item])
+        : [];
     record(path, "replace");
     if (sameRoute(state.path, path)) return;
     applyingHistoryStep = true;
@@ -105,6 +125,13 @@ export function startHistorySync(): () => void {
     const entry = event.state as Partial<HistoryEntry> | null;
     if (!entry?.tesseraPath || entry.tesseraIndex === undefined) return;
     position = entry.tesseraIndex;
+    if (
+      Array.isArray(entry.tesseraTrail) &&
+      entry.tesseraTrail.length === position + 1 &&
+      Array.from(entry.tesseraTrail).every(isPath)
+    ) {
+      stack = entry.tesseraTrail.map((item) => [...item]);
+    }
     const state = useBookmarksStore.getState();
     // The folder may have been moved or deleted since: rebuild its current trail.
     const path = currentPathTo(state.index, entry.tesseraPath);

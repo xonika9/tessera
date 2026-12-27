@@ -72,7 +72,6 @@ export function Dialog({
         initialFocus={resolveInitialFocus}
         data-testid={testId}
         className="sm:max-w-md"
-        onContextMenu={(event) => event.preventDefault()}
       >
         <form ref={formRef} className="flex flex-col gap-4" onSubmit={handleSubmit}>
           <DialogHeader>
