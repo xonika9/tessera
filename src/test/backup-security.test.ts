@@ -2,9 +2,21 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MAX_WALLPAPER_PIXELS, MAX_WALLPAPER_SIDE } from "#app/newtab/image";
 import { validateImage } from "#app/newtab/settings/BackupSection";
 import type { BookmarkNode } from "#app/platform/types";
-import { BackupError, readBackup, restoreBackupWithRollback } from "#app/shared/backup";
-import { BackupPayloadSchema, MAX_BACKUP_CUSTOM_ICONS } from "#app/shared/config";
+import {
+  BackupError,
+  createBackup,
+  readBackup,
+  restoreBackupWithRollback,
+} from "#app/shared/backup";
+import {
+  BackupPayloadSchema,
+  DEFAULT_CONFIG,
+  MAX_BACKUP_CUSTOM_ICONS,
+  TesseraConfigSchema,
+} from "#app/shared/config";
 import { createMemoryStore, KV_KEYS } from "#app/shared/kv";
+import { ASSETS_LOCK, withCrossPageLock } from "#app/shared/locks";
+import { deferred } from "#app/test/helpers";
 
 const ICON = "data:image/png;base64,AQID";
 
@@ -69,6 +81,65 @@ describe("backup validation limits", () => {
     expect(() =>
       readBackup(JSON.stringify(backup({ customIcons: { a: "javascript:alert(1)" } }))),
     ).toThrow(BackupError);
+  });
+
+  it("refuses to export more custom icons than restore accepts", async () => {
+    const count = MAX_BACKUP_CUSTOM_ICONS + 1;
+    const store = createMemoryStore();
+    const bookmarks = Array.from({ length: count }, (_, index) => ({
+      id: `b${index}`,
+      url: `https://example.com/${index}`,
+    }));
+    await Promise.all(
+      bookmarks.map(({ id }) =>
+        store.set(
+          `${KV_KEYS.iconPrefix}${id}`,
+          new Blob([new Uint8Array([1])], { type: "image/png" }),
+        ),
+      ),
+    );
+    await expect(createBackup(DEFAULT_CONFIG, store, treeWith(bookmarks))).rejects.toMatchObject({
+      name: "BackupError",
+      kind: "format",
+      detail: `customIcons: too many custom icons (at most ${MAX_BACKUP_CUSTOM_ICONS})`,
+    });
+  });
+});
+
+describe("backup snapshot consistency", () => {
+  it("reads the config inside the assets lock together with the exported assets", async () => {
+    vi.stubGlobal("navigator", {});
+    const store = createMemoryStore();
+    let latest = DEFAULT_CONFIG;
+    const gate = deferred<void>();
+    const holding = withCrossPageLock(ASSETS_LOCK, async () => {
+      await gate.promise;
+      await store.set(
+        KV_KEYS.wallpaper,
+        new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }),
+      );
+      latest = TesseraConfigSchema.parse({
+        theme: { backgroundSource: "file", backgroundFileName: "new.png" },
+      });
+    });
+    let resolved = false;
+    const readConfig = vi.fn(() => latest);
+    const pending = createBackup(readConfig, store, []).then((payload) => {
+      resolved = true;
+      return payload;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The reader waits for the lock holder to finish writing its asset + config pair.
+    expect(resolved).toBe(false);
+    expect(readConfig).not.toHaveBeenCalled();
+
+    gate.resolve();
+    await holding;
+    const payload = await pending;
+    expect(readConfig).toHaveBeenCalledOnce();
+    expect(payload.config.theme.backgroundFileName).toBe("new.png");
+    expect(payload.backgroundDataUrl).toMatch(/^data:image\/png;base64,/);
+    vi.unstubAllGlobals();
   });
 });
 

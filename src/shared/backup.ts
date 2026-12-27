@@ -1,7 +1,12 @@
 import { core } from "zod/mini";
 import type { BookmarkNode } from "#app/platform/types";
 import { broadcast } from "#app/shared/broadcast";
-import { type BackupPayload, parseBackupJson, type TesseraConfig } from "#app/shared/config";
+import {
+  type BackupPayload,
+  MAX_BACKUP_CUSTOM_ICONS,
+  parseBackupJson,
+  type TesseraConfig,
+} from "#app/shared/config";
 import { type KeyValueStore, KV_KEYS } from "#app/shared/kv";
 import { ASSETS_LOCK, withCrossPageLock } from "#app/shared/locks";
 import { indexTree, isBookmark } from "#app/shared/tree";
@@ -57,20 +62,29 @@ function dataUrlToBlob(dataUrl: string, label: string, maxBytes: number): Blob {
   return new Blob([bytes], { type: match[1] });
 }
 
+/** Either an already-read config or a reader run while the assets lock is held. */
+export type BackupConfigSource = TesseraConfig | (() => TesseraConfig | Promise<TesseraConfig>);
+
 /**
  * Settings + wallpaper + custom icons, shaped by `BackupPayloadSchema`. Each custom icon
  * also records its bookmark's URL (from `tree`) so restore can match it by URL.
  */
 export async function createBackup(
-  config: TesseraConfig,
+  config: BackupConfigSource,
   kv: KeyValueStore,
   tree: BookmarkNode[],
   now = new Date(),
 ): Promise<BackupPayload> {
-  // Same lock as every asset writer, so the wallpaper and icons come from one consistent state.
-  const [wallpaper, icons] = await withCrossPageLock(ASSETS_LOCK, () =>
-    Promise.all([kv.get<Blob>(KV_KEYS.wallpaper), kv.entries<Blob>(KV_KEYS.iconPrefix)]),
-  );
+  // Same lock as every asset writer, so the config, wallpaper, and icons come from one
+  // consistent state. A config reader runs here, after any in-flight write has settled.
+  const [latestConfig, wallpaper, icons] = await withCrossPageLock(ASSETS_LOCK, async () => {
+    const [resolvedConfig, wallpaper, icons] = await Promise.all([
+      typeof config === "function" ? config() : config,
+      kv.get<Blob>(KV_KEYS.wallpaper),
+      kv.entries<Blob>(KV_KEYS.iconPrefix),
+    ]);
+    return [resolvedConfig, wallpaper, icons] as const;
+  });
   const index = indexTree(tree);
   const kept = icons.flatMap(([key, blob]) => {
     const id = key.slice(KV_KEYS.iconPrefix.length);
@@ -78,6 +92,12 @@ export async function createBackup(
     // An icon whose bookmark is gone would only ever restore onto an unrelated id.
     return blob instanceof Blob && url ? [{ id, url, blob }] : [];
   });
+  if (kept.length > MAX_BACKUP_CUSTOM_ICONS) {
+    throw new BackupError(
+      "format",
+      `customIcons: too many custom icons (at most ${MAX_BACKUP_CUSTOM_ICONS})`,
+    );
+  }
   const [backgroundDataUrl, ...iconDataUrls] = await Promise.all([
     wallpaper instanceof Blob ? blobToDataUrl(wallpaper) : null,
     ...kept.map(({ blob }) => blobToDataUrl(blob)),
@@ -91,7 +111,7 @@ export async function createBackup(
   return {
     app: "tessera",
     exportedAt: now.toISOString(),
-    config,
+    config: latestConfig,
     backgroundDataUrl,
     customIcons,
     customIconUrls,

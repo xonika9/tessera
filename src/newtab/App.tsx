@@ -15,7 +15,13 @@ import {
   startFaviconConfigSync,
 } from "#app/newtab/favicon/favicon-visual";
 import { useDocumentLanguage, useDocumentTitle } from "#app/newtab/i18n";
-import { resolveEditShortcut, resolveGlobalKey } from "#app/newtab/keyboard";
+import {
+  appendSearchKey,
+  type OverlayKind,
+  resolveEditShortcut,
+  resolveGlobalKey,
+  shouldCloseOverlayOnEscape,
+} from "#app/newtab/keyboard";
 import {
   contextMenuEntry,
   Preloadable,
@@ -56,6 +62,16 @@ const isEditable = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
+const OVERLAY_SELECTORS: Record<OverlayKind, string> = {
+  menu: '[data-slot="context-menu-content"]',
+  dialog: '[data-slot="dialog-content"]',
+  search: '[data-testid="search-overlay"]',
+};
+
+/** Base UI renders the popup only once the lazy chunk has loaded and mounted. */
+const isOverlayMounted = (overlay: OverlayKind) =>
+  document.querySelector(OVERLAY_SELECTORS[overlay]) !== null;
+
 /** The tile that has keyboard focus, if any. */
 function focusedTileId(): string | null {
   const active = document.activeElement;
@@ -68,13 +84,27 @@ function focusedTileId(): string | null {
 function handleKeyDown(event: KeyboardEvent) {
   if (event.defaultPrevented) return;
   const ui = useUiStore.getState();
+  const overlay: OverlayKind | null =
+    ui.menu !== null ? "menu" : ui.dialog !== null ? "dialog" : ui.search.open ? "search" : null;
   // Cover the first-open window while a lazy overlay chunk is still loading: its own
-  // Escape handler is not mounted yet, so close it here.
-  if (event.key === "Escape" && hasOverlay()) {
+  // Escape handler is not mounted yet, so close it here. Once mounted, Base UI owns Escape
+  // (including IME composition, where Escape only cancels the composition).
+  if (event.key === "Escape" && overlay !== null) {
+    if (!shouldCloseOverlayOnEscape(event, overlay, isOverlayMounted(overlay))) return;
     event.preventDefault();
-    if (ui.menu !== null) ui.closeMenu();
-    else if (ui.dialog !== null) ui.closeDialog();
-    else if (ui.search.open) ui.closeSearch();
+    if (overlay === "menu") ui.closeMenu();
+    else if (overlay === "dialog") ui.closeDialog();
+    else ui.closeSearch();
+    return;
+  }
+  // While the lazy search chunk is still loading, no input is mounted to receive keys:
+  // buffer printable characters and Backspace into the query instead of dropping them.
+  if (ui.search.open && !isEditable(event.target) && !isOverlayMounted("search")) {
+    const next = appendSearchKey(ui.search.query, event);
+    if (next !== null) {
+      event.preventDefault();
+      ui.setSearchQuery(next);
+    }
     return;
   }
   if (hasOverlay() || isEditable(event.target)) return;

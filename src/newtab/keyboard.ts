@@ -24,8 +24,39 @@ function producesText(event: KeyLike): boolean {
 }
 
 /** The key belongs to an IME composition (229 is how older engines report it). */
-function isImeEvent(event: KeyLike): boolean {
+export function isImeEvent(event: KeyLike): boolean {
   return event.isComposing === true || event.keyCode === 229;
+}
+
+/**
+ * Applies a key pressed before the lazy search input has mounted: printable characters append
+ * their text and plain Backspace deletes the last code point. Returns `null` when the key should
+ * not edit the buffered query (shortcuts, named keys, or IME composition).
+ */
+export function appendSearchKey(query: string, event: KeyLike): string | null {
+  if (isImeEvent(event)) return null;
+  if (event.key === "Backspace" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    return [...query].slice(0, -1).join("");
+  }
+  if (isPrintableKey(event) || (event.key === " " && producesText(event))) {
+    return query + event.key;
+  }
+  return null;
+}
+
+export type OverlayKind = "menu" | "dialog" | "search";
+
+/**
+ * Whether the global handler must close an overlay on Escape: only before its lazy chunk has
+ * mounted (once mounted, Base UI's own dismiss owns Escape), and never during IME composition
+ * (Base UI skips those so the editor can cancel composition without losing its draft).
+ */
+export function shouldCloseOverlayOnEscape(
+  event: KeyLike,
+  overlay: OverlayKind | null,
+  mounted: boolean,
+): boolean {
+  return event.key === "Escape" && overlay !== null && !mounted && !isImeEvent(event);
 }
 
 /**

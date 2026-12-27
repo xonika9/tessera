@@ -59,7 +59,9 @@ export async function uploadWallpaper(
         await restorePrevious();
         return false;
       }
-      const previousBackgroundFileName = useConfigStore.getState().config.theme.backgroundFileName;
+      const previousTheme = useConfigStore.getState().config.theme;
+      const previousBackgroundFileName = previousTheme.backgroundFileName;
+      const previousBackgroundSource = previousTheme.backgroundSource;
       try {
         await useConfigStore.getState().patchConfig((config) => {
           if (!isCurrent()) return config;
@@ -76,12 +78,19 @@ export async function uploadWallpaper(
       if (!isCurrent()) {
         await restorePrevious();
         // A newer choice may already have been merged onto the stale file name; restore the
-        // previous name without overwriting that choice.
+        // previous source and name without overwriting that choice.
         await useConfigStore.getState().patchConfig((config) => {
           if (config.theme.backgroundFileName !== file.name) return config;
           return {
             ...config,
-            theme: { ...config.theme, backgroundFileName: previousBackgroundFileName },
+            theme: {
+              ...config.theme,
+              backgroundSource:
+                config.theme.backgroundSource === "file"
+                  ? previousBackgroundSource
+                  : config.theme.backgroundSource,
+              backgroundFileName: previousBackgroundFileName,
+            },
           };
         });
         return false;

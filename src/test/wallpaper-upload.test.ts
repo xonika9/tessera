@@ -218,6 +218,52 @@ describe("uploadWallpaper", () => {
     },
   );
 
+  it("restores the previous background source when superseded during the config save", async () => {
+    const initial: TesseraConfig = {
+      ...DEFAULT_CONFIG,
+      theme: {
+        ...DEFAULT_CONFIG.theme,
+        backgroundSource: "color",
+        backgroundColor: "#123456",
+        backgroundFileName: null,
+      },
+    };
+    await useConfigStore.getState().updateConfig(initial);
+    let triggered = false;
+    let second: Promise<string> | undefined;
+    vi.spyOn(getPlatform().storage, "set").mockImplementation(async (key, value) => {
+      saved = structuredClone(value);
+      if (
+        key === CONFIG_STORAGE_KEY &&
+        (value as TesseraConfig).theme.backgroundFileName === "first.png" &&
+        !triggered
+      ) {
+        triggered = true;
+        second = uploadWallpaper(image("huge.png"), beginWallpaperUpload());
+      }
+    });
+    mocks.probeImage.mockImplementation(async (file: Blob) =>
+      (file as File).name === "huge.png"
+        ? { naturalWidth: MAX_WALLPAPER_SIDE + 1, naturalHeight: 100 }
+        : {},
+    );
+    expect(await uploadWallpaper(image("first.png"), beginWallpaperUpload())).toBe("superseded");
+    expect(second).toBeDefined();
+    expect(await second).toBe("too-large");
+    expect(await storedImage()).toBeNull();
+    expect(theme()).toMatchObject({
+      backgroundSource: "color",
+      backgroundColor: "#123456",
+      backgroundFileName: null,
+    });
+    expect((saved as TesseraConfig).theme).toMatchObject({
+      backgroundSource: "color",
+      backgroundColor: "#123456",
+      backgroundFileName: null,
+    });
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+  });
+
   it("ThemeSection reset supersedes a pending upload", () => {
     const isCurrent = beginWallpaperUpload();
     let recipe: ((config: TesseraConfig) => TesseraConfig) | undefined;

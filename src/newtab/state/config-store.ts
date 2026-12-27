@@ -44,7 +44,7 @@ const sameConfig = (a: TesseraConfig, b: TesseraConfig) => JSON.stringify(a) ===
  * The config to change next. Another page may have saved since this one last synced, so it comes
  * from storage; a failed read rejects rather than letting an outdated copy overwrite that save.
  */
-async function readLatestConfig(): Promise<TesseraConfig> {
+export async function readLatestConfig(): Promise<TesseraConfig> {
   const raw = await getPlatform().storage.get<unknown>(CONFIG_STORAGE_KEY);
   return raw === null || raw === undefined ? confirmedConfig : parseStoredConfig(raw);
 }

@@ -55,6 +55,8 @@ interface UiState {
   /** Closes `dialog` only while it is still the open one, leaving a newer dialog alone. */
   closeDialogIf(dialog: DialogState): void;
   openSearch(query?: string, caret?: SearchState["caret"]): void;
+  /** Edits the query while the lazy search input has not mounted yet. */
+  setSearchQuery(query: string): void;
   closeSearch(): void;
   /** Opens (or focuses) the separate settings window. */
   openSettings(section?: SettingsSection): void;
@@ -98,6 +100,7 @@ export const useUiStore = create<UiState>((set) => ({
   closeDialogIf: (dialog) => set((s) => (s.dialog === dialog ? { dialog: null } : s)),
   openSearch: (query = "", caret = "select") =>
     set({ search: { open: true, query, caret }, menu: null }),
+  setSearchQuery: (query) => set((s) => (s.search.open ? { search: { ...s.search, query } } : s)),
   closeSearch: () => set({ search: SEARCH_CLOSED }),
   openSettings: (section) => {
     set({ menu: null, search: SEARCH_CLOSED });

@@ -1,5 +1,5 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { launchMockNewTab, setMockConfig, tileByLabel } from "./helpers";
+import { launchMockNewTab, setMockConfig, tileByLabel, waitForTiles } from "./helpers";
 
 let context: BrowserContext;
 let page: Page;
@@ -139,6 +139,39 @@ test.describe("opening search from the keyboard", () => {
     await expect(searchInput()).toHaveValue("w");
     await page.keyboard.press("Escape");
     await expect(tile("GitHub")).toBeFocused();
+  });
+
+  test("characters typed while the lazy search chunk loads are buffered into the query", async () => {
+    const target = new URL(page.url());
+    page = await context.newPage();
+    let release: (() => void) | undefined;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/SearchOverlay-*.js", async (route) => {
+      await blocked;
+      await route.continue();
+    });
+    await page.goto(target.href);
+    await waitForTiles(page);
+
+    await expect(page.getByTestId("search-overlay")).toHaveCount(0);
+    await page.keyboard.type("cat");
+    await page.keyboard.press("Backspace");
+    await expect(page.getByTestId("search-overlay")).toHaveCount(0);
+    release?.();
+    await expect(overlay()).toBeVisible();
+    await expect(searchInput()).toHaveValue("ca");
+  });
+
+  test("Escape during IME composition does not close a mounted dialog and loses no draft", async () => {
+    await page.keyboard.press("?");
+    const dialog = page.getByTestId("shortcuts-dialog");
+    await expect(dialog).toBeVisible();
+    expect(await dispatchKey("Escape", "Escape", { isComposing: true })).toBe(false);
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
   });
 });
 

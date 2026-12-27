@@ -9,7 +9,7 @@ import {
 import { Button, Group, Hint, SectionTitle } from "#app/newtab/settings/controls";
 import { supersedePendingWallpaperUploads } from "#app/newtab/settings/wallpaper-upload";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
-import { useConfigStore } from "#app/newtab/state/config-store";
+import { readLatestConfig, useConfigStore } from "#app/newtab/state/config-store";
 import { useExclusive } from "#app/newtab/use-exclusive";
 import {
   applyBackup,
@@ -70,7 +70,6 @@ function download(name: string, text: string) {
 
 export function BackupSection() {
   const t = useT();
-  const config = useConfigStore((s) => s.config);
   const updateConfig = useConfigStore((s) => s.updateConfig);
   const tree = useBookmarksStore((s) => s.tree);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -80,7 +79,7 @@ export function BackupSection() {
   const backup = () =>
     run(async () => {
       try {
-        const payload = await createBackup(config, getKeyValueStore(), tree);
+        const payload = await createBackup(readLatestConfig, getKeyValueStore(), tree);
         download(backupFileName(), JSON.stringify(payload, null, 2));
         setStatus({ ok: true, text: t("backup.saved") });
       } catch (error) {

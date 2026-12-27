@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  appendSearchKey,
   countColumns,
   type EditShortcutAction,
   focusDestinationAfterNavigation,
   focusTargetAfterNavigation,
+  isImeEvent,
   isPrintableKey,
   type KeyLike,
   navigateIndex,
   resolveEditShortcut,
   resolveGlobalKey,
+  shouldCloseOverlayOnEscape,
 } from "#app/newtab/keyboard";
 import { createTranslator } from "#app/shared/i18n";
 
@@ -101,6 +104,57 @@ describe("resolveGlobalKey", () => {
     expect(resolveGlobalKey(press("/"), off)).toBeNull();
     expect(resolveGlobalKey(press("g"), off)).toBeNull();
     expect(resolveGlobalKey(press("k", { metaKey: true }), off)).toBeNull();
+  });
+});
+
+describe("lazy overlay keyboard buffering", () => {
+  it("appends printable characters and removes the last code point on Backspace", () => {
+    let query = "к";
+    for (const key of ["о", "т"]) {
+      query = appendSearchKey(query, press(key)) ?? query;
+    }
+    expect(query).toBe("кот");
+    expect(appendSearchKey(query, press(" "))).toBe("кот ");
+    expect(appendSearchKey(query, press("Backspace"))).toBe("ко");
+    expect(appendSearchKey("😀", press("Backspace"))).toBe("");
+    expect(appendSearchKey("", press("Backspace"))).toBe("");
+  });
+
+  it("ignores IME composition, shortcuts, whitespace controls, and named keys", () => {
+    for (const event of [
+      press("a", { isComposing: true }),
+      press("a", { keyCode: 229 }),
+      press("a", { metaKey: true }),
+      press("a", { ctrlKey: true }),
+      press(" ", { metaKey: true }),
+      press("Backspace", { metaKey: true }),
+      press("Backspace", { ctrlKey: true }),
+      press("Backspace", { altKey: true }),
+      press("Backspace", { isComposing: true }),
+      press("ArrowDown"),
+      press("Enter"),
+      press("Tab"),
+    ]) {
+      expect(appendSearchKey("q", event), event.key).toBeNull();
+    }
+  });
+
+  it("closes on Escape only before the lazy overlay is mounted and never during IME", () => {
+    expect(shouldCloseOverlayOnEscape(press("Escape"), "menu", false)).toBe(true);
+    expect(shouldCloseOverlayOnEscape(press("Escape"), "dialog", false)).toBe(true);
+    expect(shouldCloseOverlayOnEscape(press("Escape"), "search", false)).toBe(true);
+
+    expect(shouldCloseOverlayOnEscape(press("Escape"), "dialog", true)).toBe(false);
+    expect(shouldCloseOverlayOnEscape(press("Escape"), "search", true)).toBe(false);
+    expect(shouldCloseOverlayOnEscape(press("Enter"), "dialog", false)).toBe(false);
+    expect(shouldCloseOverlayOnEscape(press("Escape"), null, false)).toBe(false);
+
+    const composing = press("Escape", { isComposing: true });
+    expect(isImeEvent(composing)).toBe(true);
+    expect(shouldCloseOverlayOnEscape(composing, "dialog", false)).toBe(false);
+    expect(shouldCloseOverlayOnEscape(press("Escape", { keyCode: 229 }), "search", false)).toBe(
+      false,
+    );
   });
 });
 

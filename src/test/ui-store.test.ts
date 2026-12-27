@@ -20,6 +20,21 @@ describe("closeDialogIf", () => {
   });
 });
 
+describe("setSearchQuery", () => {
+  it("updates the buffered query only while search is open", () => {
+    const ui = useUiStore.getState();
+    ui.setSearchQuery("ignored");
+    expect(useUiStore.getState().search.query).toBe("");
+
+    ui.openSearch("к", "end");
+    ui.setSearchQuery("кот");
+    expect(useUiStore.getState().search).toMatchObject({ open: true, query: "кот", caret: "end" });
+
+    ui.closeSearch();
+    expect(useUiStore.getState().search).toEqual({ open: false, query: "", caret: "select" });
+  });
+});
+
 describe("openSettings", () => {
   it("shows a notice when the settings window cannot be opened", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
