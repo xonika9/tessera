@@ -79,7 +79,13 @@ function useReconcileHiddenTabStop(
 }
 
 /** Keeps focus in the group when the focused tile is deleted or moved away. */
-function useRefocusAfterRemoval({ ids, activeId, lastIndex, focusTile }: RovingState) {
+function useRefocusAfterRemoval({
+  containerRef,
+  ids,
+  activeId,
+  lastIndex,
+  focusTile,
+}: RovingState) {
   const previousIds = useRef(ids);
   useEffect(() => {
     const before = previousIds.current;
@@ -88,7 +94,8 @@ function useRefocusAfterRemoval({ ids, activeId, lastIndex, focusTile }: RovingS
     if (document.activeElement !== document.body || hasOverlay()) return;
     const next = ids[Math.min(lastIndex.current, ids.length - 1)];
     if (next !== undefined) focusTile(next);
-  }, [ids, activeId, lastIndex, focusTile]);
+    else containerRef.current?.focus();
+  }, [containerRef, ids, activeId, lastIndex, focusTile]);
 }
 
 /**
@@ -118,6 +125,13 @@ export function useRovingFocus(ids: readonly string[], { singleRow = false } = {
     const tile = tilesOf(container).find((el) => el.dataset.nodeId === id);
     tile?.focus();
     return tile !== undefined;
+  }, []);
+
+  const focusContainer = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return false;
+    container.focus();
+    return true;
   }, []);
 
   const roving = { containerRef, ids, activeId, lastIndex, focusTile };
@@ -189,5 +203,5 @@ export function useRovingFocus(ids: readonly string[], { singleRow = false } = {
     }
   };
 
-  return { containerRef, tabStopId, focusTile, onFocus, onKeyDown, onKeyUp };
+  return { containerRef, tabStopId, focusTile, focusContainer, onFocus, onKeyDown, onKeyUp };
 }

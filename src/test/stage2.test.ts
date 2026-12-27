@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorFor, canMoveInto, planMoves } from "#app/newtab/dnd/plan";
+import { anchorFor, canMoveInto, orderIds, planMoves } from "#app/newtab/dnd/plan";
 import { pasteClipboard } from "#app/newtab/state/clipboard";
 import type { BookmarksAdapter } from "#app/platform/types";
 import { searchBookmarks } from "#app/shared/search";
@@ -193,6 +193,42 @@ describe("drag-and-drop planning", () => {
   it("skips no-op drops", () => {
     expect(planMoves(["a", "b", "c"], ["b"], "c")).toEqual([]);
     expect(planMoves(["a", "b", "c"], ["c"], null)).toEqual([]);
+  });
+
+  it("orders mixed grid and dock selections with a strict total order", () => {
+    const index = indexTree([
+      {
+        id: "0",
+        title: "",
+        children: [
+          {
+            id: "1",
+            parentId: "0",
+            title: "Grid",
+            children: ["a", "b", "c"].map((id, i) => ({ id, parentId: "1", title: id, index: i })),
+          },
+          {
+            id: "2",
+            parentId: "0",
+            title: "Dock",
+            children: ["d", "e"].map((id, i) => ({ id, parentId: "2", title: id, index: i })),
+          },
+        ],
+      },
+    ]);
+    expect(orderIds(index, ["b", "d", "a"])).toEqual(["a", "b", "d"]);
+    expect(orderIds(index, ["d", "b", "e", "a"])).toEqual(["d", "e", "a", "b"]);
+    // A total order must not depend on the sort implementation's comparisons.
+    for (const ids of [
+      ["c", "e", "a", "d", "b"],
+      ["b", "d", "a", "e", "c"],
+      ["a", "d", "c", "e", "b"],
+    ]) {
+      const ordered = orderIds(index, ids);
+      expect(ordered).toHaveLength(ids.length);
+      const sortedAgain = orderIds(index, ordered);
+      expect(sortedAgain).toEqual(ordered);
+    }
   });
 
   it("reorders forward, backward, and in groups with chrome.bookmarks.move semantics", async () => {

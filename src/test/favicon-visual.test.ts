@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteCustomIcon, setCustomIcon } from "#app/newtab/favicon/custom-icons";
 import {
   clearFaviconCache,
+  type FaviconVisual,
+  faviconVisualForHost,
   fetchRemoteLimited,
   forgetFaviconHost,
   forgetFaviconMemory,
@@ -311,6 +313,24 @@ describe("remote favicon adapter", () => {
       fetchRemoteFavicon("example.com", { signal: controller.signal }),
     ).resolves.toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("favicon visual host identity", () => {
+  it("does not return a previous host's visual after the URL changes", () => {
+    const oldHost = "old-visual.example";
+    const newHost = "new-visual.example";
+    forgetFaviconHost(oldHost);
+    forgetFaviconHost(newHost);
+    const oldVisual: FaviconVisual = {
+      color: "#c0392b",
+      tone: "color",
+      faviconUrl: "data:image/png;base64,b2xk",
+      fullBleed: false,
+    };
+    const state = { host: oldHost, visual: oldVisual };
+    expect(faviconVisualForHost(oldHost, true, state)).toBe(oldVisual);
+    expect(faviconVisualForHost(newHost, true, state)).toBeNull();
   });
 });
 

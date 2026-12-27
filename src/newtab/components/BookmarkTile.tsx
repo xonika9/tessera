@@ -75,12 +75,14 @@ export function BookmarkTile({ node, iconSize, variant = "grid", tabIndex }: Boo
     () => recordOpened(node.id),
   );
   const label = node.title.trim() || getDomainStem(node.url);
-  const href = isBookmarklet(node.url) ? undefined : node.url;
+  const bookmarklet = isBookmarklet(node.url);
+  const href = bookmarklet ? undefined : node.url;
 
   return (
     <a
       className={`tile tile--${variant} ${interaction.className}`}
       href={href}
+      role={bookmarklet ? "link" : undefined}
       draggable={false}
       tabIndex={tabIndex}
       title={node.title ? `${node.title}\n${node.url}` : node.url}

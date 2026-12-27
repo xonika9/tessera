@@ -52,6 +52,8 @@ export function PopupApp() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const saveInFlight = useRef(false);
+  const [opening, setOpening] = useState(false);
+  const openInFlight = useRef(false);
   const t = useT();
   useDocumentLanguage();
   const folderRequest = useRef(0);
@@ -91,14 +93,30 @@ export function PopupApp() {
     loadFolders();
   }, [loaded, loadFolders]);
 
-  const closeAfter = (opening: Promise<unknown>) => {
+  const closeAfter = (start: () => Promise<unknown>) => {
+    if (openInFlight.current) return;
+    openInFlight.current = true;
+    setOpening(true);
     setError(null);
-    opening.then(
+    let pending: Promise<unknown>;
+    try {
+      pending = start();
+    } catch (failure) {
+      pending = Promise.reject(failure);
+    }
+    pending.then(
       () => {
-        if (platform.isExtension) window.close();
+        if (platform.isExtension) {
+          window.close();
+          return;
+        }
+        openInFlight.current = false;
+        setOpening(false);
       },
       (failure) => {
         console.warn("[tessera] couldn't open the page:", failure);
+        openInFlight.current = false;
+        setOpening(false);
         setError(t("popup.openFailed"));
       },
     );
@@ -232,7 +250,8 @@ export function PopupApp() {
       <Button
         variant="ghost"
         className="popup-item justify-start font-normal"
-        onClick={() => closeAfter(platform.tabs.openExtensionPage("newtab.html"))}
+        disabled={opening}
+        onClick={() => closeAfter(() => platform.tabs.openExtensionPage("newtab.html"))}
       >
         <ExternalLink data-icon="inline-start" aria-hidden />
         {t("popup.openNewTab")}
@@ -266,7 +285,8 @@ export function PopupApp() {
       <Button
         variant="ghost"
         className="popup-item justify-start font-normal"
-        onClick={() => closeAfter(platform.tabs.openSettings())}
+        disabled={opening}
+        onClick={() => closeAfter(() => platform.tabs.openSettings())}
       >
         <Settings data-icon="inline-start" aria-hidden />
         {t("popup.settings")}

@@ -59,6 +59,39 @@ test("deleting the bookmark behind IconDialog clears it, restores focus, and unb
   expect(await focused.locator(".tile-label").textContent()).toBe("Keep target");
 });
 
+test("deleting the bookmark behind BookmarkDialog clears it and restores focus", async () => {
+  const { targetId, other } = await seedTwoBookmarks();
+  await tileByLabel(page, "Vanishing target").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Edit…" }).click();
+  const dialog = page.getByTestId("bookmark-dialog");
+  await expect(dialog).toBeVisible();
+
+  await other.evaluate((id) => chrome.bookmarks.remove(id), targetId);
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("search-button")).toBeFocused();
+});
+
+test("deleting the folder behind FolderDialog clears it and restores focus", async () => {
+  const { other } = await seedTwoBookmarks();
+  const folderId = await page.evaluate(async () => {
+    const [root] = await chrome.bookmarks.getTree();
+    const bar = root?.children?.[0];
+    if (!bar) throw new Error("missing bookmarks bar");
+    return (await chrome.bookmarks.create({ parentId: bar.id, title: "Vanishing folder" })).id;
+  });
+  const folder = tileByLabel(page, "Vanishing folder");
+  await expect(folder).toBeVisible();
+  await folder.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Edit…" }).click();
+  const dialog = page.getByTestId("folder-dialog");
+  await expect(dialog).toBeVisible();
+
+  await other.evaluate((id) => chrome.bookmarks.remove(id), folderId);
+  await expect(dialog).toHaveCount(0);
+  await expect(folder).toHaveCount(0);
+  await expect(page.getByTestId("search-button")).toBeFocused();
+});
+
 test("switching rapidly to another dialog keeps the new dialog open", async () => {
   const { targetId, other } = await seedTwoBookmarks();
   const dialog = await openIconDialog(page, "Vanishing target");

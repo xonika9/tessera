@@ -276,7 +276,7 @@ describe("actions with undo and toast", () => {
   afterEach(async () => {
     clearUndo();
     dismissToast();
-    useUiStore.setState({ dialog: null, clipboard: null });
+    useUiStore.setState({ dialog: null, clipboard: null, selection: { ids: [] } });
     vi.restoreAllMocks();
     useConfigStore.setState({ config: DEFAULT_CONFIG });
     vi.unstubAllGlobals();
@@ -513,6 +513,7 @@ describe("actions with undo and toast", () => {
     const index = await fresh();
     const before = titles(index, "1");
     const ids = ["Figma", "Notion"].map((t) => byTitle(index, t).id);
+    useUiStore.getState().select(ids);
     const spy = vi.spyOn(bookmarks(), "removeTree").mockRejectedValue(new Error("delete denied"));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
@@ -525,6 +526,30 @@ describe("actions with undo and toast", () => {
     expect(toast()?.message).toBe("Couldn't delete. Please try again.");
     expect(toast()?.action).toBeUndefined();
     expect(titles(await fresh(), "1")).toEqual(before);
+    expect(useUiStore.getState().selection.ids).toEqual(ids);
+  });
+
+  it("keeps failed or not-yet-deleted items selected after a partial delete", async () => {
+    await synced();
+    const index = await fresh();
+    const dev = byTitle(index, "Development").id;
+    const figma = byTitle(index, "Figma").id;
+    const notion = byTitle(index, "Notion").id;
+    useUiStore.getState().select([dev, figma, notion]);
+    const original = bookmarks().removeTree.bind(bookmarks());
+    const spy = vi.spyOn(bookmarks(), "removeTree").mockImplementation(async (id) => {
+      if (id === figma) throw new Error("delete denied");
+      return original(id);
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      await deleteNodes([dev, figma, notion]);
+    } finally {
+      spy.mockRestore();
+      warn.mockRestore();
+    }
+    expect(useUiStore.getState().selection.ids).toEqual([figma, notion]);
+    await undoLast();
   });
 
   it("a drop into a folder is undoable", async () => {
@@ -551,6 +576,23 @@ describe("actions with undo and toast", () => {
     });
     expect(undoDepth()).toBe(0);
     expect(toast()).toBeNull();
+  });
+
+  it("Move to… keeps the selection when the move fails or changes nothing", async () => {
+    quietWarnings();
+    await synced();
+    const index = await fresh();
+    const figma = byTitle(index, "Figma").id;
+    const personal = byTitle(index, "Personal").id;
+    useUiStore.getState().select([figma]);
+
+    failMoveAt(1);
+    await noUnhandled(() => moveNodes([figma], personal));
+    expect(useUiStore.getState().selection.ids).toEqual([figma]);
+
+    await moveNodes([figma], "1");
+    expect(useUiStore.getState().selection.ids).toEqual([figma]);
+    expect(undoDepth()).toBe(0);
   });
 
   it("Move to… appends into the folder, clears the selection, and can be undone", async () => {
@@ -762,7 +804,7 @@ describe("actions with undo and toast", () => {
     expect(titles(after, personal)).toEqual([...beforePersonal, "Figma"]);
     expect(titles(after, "1")).toContain("Notion");
     expect(titles(after, "1")).not.toContain("Figma");
-    expect(useUiStore.getState().selection.ids).toEqual([]);
+    expect(useUiStore.getState().selection.ids).toEqual([ids[1]]);
     expect(undoDepth()).toBe(1);
     expect(toast()?.message).toBe("Moved: Figma");
     expect(toast()?.action?.label).toBe("Undo");

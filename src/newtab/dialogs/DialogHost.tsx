@@ -17,9 +17,21 @@ export function DialogHost() {
   if (!dialog) return null;
   switch (dialog.kind) {
     case "bookmark":
-      return <BookmarkDialog dialog={dialog} onClose={closeDialog} />;
+      return (
+        <BookmarkDialog
+          key={`${dialog.mode}:${dialog.mode === "edit" ? dialog.id : dialog.parentId}`}
+          dialog={dialog}
+          onClose={closeDialog}
+        />
+      );
     case "folder":
-      return <FolderDialog dialog={dialog} onClose={closeDialog} />;
+      return (
+        <FolderDialog
+          key={`${dialog.mode}:${dialog.mode === "edit" ? dialog.id : dialog.parentId}`}
+          dialog={dialog}
+          onClose={closeDialog}
+        />
+      );
     case "delete":
       return <DeleteDialog ids={dialog.ids} onClose={closeDialog} />;
     case "icon":

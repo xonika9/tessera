@@ -254,6 +254,7 @@ describe("BookmarkTile href safety", () => {
       }),
     );
     expect(bookmarkletHtml).not.toContain("href=");
+    expect(bookmarkletHtml).toContain('role="link"');
     expect(bookmarkletHtml).toContain("Run script");
 
     const normalHtml = renderToStaticMarkup(
@@ -264,6 +265,7 @@ describe("BookmarkTile href safety", () => {
       }),
     );
     expect(normalHtml).toContain('href="https://example.com/"');
+    expect(normalHtml).not.toContain('role="link"');
   });
 });
 

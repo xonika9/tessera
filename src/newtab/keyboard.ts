@@ -164,25 +164,43 @@ export function navigateIndex(
   }
 }
 
+export type NavigationFocus = { kind: "tile"; id: string } | { kind: "empty" } | null;
+
 /**
- * Which tile to focus after the shown folder changed from `previous` to `next` (folder id
- * paths). Entering a folder focuses its first tile; going up focuses the tile of the folder
- * just left. A folder explicitly chosen by the user (search) focuses its first tile on any
- * branch. Other changes (switching the root tab, a repaired path) leave focus alone.
+ * Where keyboard focus goes after the shown folder changed from `previous` to `next`
+ * (folder id paths). Entering a folder (or explicitly choosing one in search) focuses its
+ * first tile, or the empty-folder container when it has none; going up focuses the tile of
+ * the folder just left. Other changes (switching the root tab, a repaired path) leave focus
+ * alone.
  */
+export function focusDestinationAfterNavigation(
+  previous: readonly string[],
+  next: readonly string[],
+  childIds: readonly string[],
+  explicitFolder = false,
+): NavigationFocus {
+  const startsWith = (path: readonly string[], prefix: readonly string[]) =>
+    prefix.every((id, i) => path[i] === id);
+  const enter = (): NavigationFocus => {
+    const first = childIds[0];
+    return first === undefined ? { kind: "empty" } : { kind: "tile", id: first };
+  };
+  if (explicitFolder) return enter();
+  if (next.length > previous.length && startsWith(next, previous)) return enter();
+  if (next.length < previous.length && startsWith(previous, next)) {
+    const left = previous[next.length];
+    return left !== undefined && childIds.includes(left) ? { kind: "tile", id: left } : null;
+  }
+  return null;
+}
+
+/** The tile id from `focusDestinationAfterNavigation`, or `null` when there is none. */
 export function focusTargetAfterNavigation(
   previous: readonly string[],
   next: readonly string[],
   childIds: readonly string[],
   explicitFolder = false,
 ): string | null {
-  if (explicitFolder) return childIds[0] ?? null;
-  const startsWith = (path: readonly string[], prefix: readonly string[]) =>
-    prefix.every((id, i) => path[i] === id);
-  if (next.length > previous.length && startsWith(next, previous)) return childIds[0] ?? null;
-  if (next.length < previous.length && startsWith(previous, next)) {
-    const left = previous[next.length];
-    return left !== undefined && childIds.includes(left) ? left : null;
-  }
-  return null;
+  const target = focusDestinationAfterNavigation(previous, next, childIds, explicitFolder);
+  return target?.kind === "tile" ? target.id : null;
 }

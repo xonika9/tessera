@@ -107,6 +107,25 @@ describe("history sync across page loads", () => {
     expect(tab.position()).toBe(1);
   });
 
+  it("steps back cleanly when going up right after reloading in a subfolder", () => {
+    loadPage();
+    open("a");
+    open("b");
+    expect(tab.position()).toBe(2);
+    expect(tab.length()).toBe(3);
+
+    loadPage(["bar", "a", "b"]);
+    useBookmarksStore.getState().goUp();
+    expect(path()).toEqual(["bar", "a"]);
+    expect(tab.position()).toBe(1);
+    expect(tab.length()).toBe(3);
+
+    useBookmarksStore.getState().goUp();
+    expect(path()).toEqual(["bar"]);
+    expect(tab.position()).toBe(0);
+    expect(tab.length()).toBe(3);
+  });
+
   it("restores a root folder other than the first, without a new history step", () => {
     loadPage();
     useBookmarksStore.getState().openRoot("other");
@@ -128,7 +147,11 @@ describe("history sync across page loads", () => {
       tab.history.replaceState(state, "", "/newtab.html");
       loadPage();
       expect(path()).toEqual(["bar"]);
-      expect(tab.history.state).toEqual({ tesseraPath: ["bar"], tesseraIndex: 0 });
+      expect(tab.history.state).toEqual({
+        tesseraPath: ["bar"],
+        tesseraIndex: 0,
+        tesseraTrail: [["bar"]],
+      });
     }
   });
 });

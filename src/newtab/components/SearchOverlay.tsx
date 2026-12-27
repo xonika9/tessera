@@ -9,7 +9,7 @@ import {
   CommandList,
 } from "#app/components/ui/command";
 import { Dialog, DialogContent, DialogTitle } from "#app/components/ui/dialog";
-import { openUrl } from "#app/newtab/actions";
+import { folderPageUrl, openUrl } from "#app/newtab/actions";
 import { useBookmarkArtwork } from "#app/newtab/favicon/use-bookmark-artwork";
 import { restoreFocus } from "#app/newtab/focus";
 import { useT } from "#app/newtab/i18n";
@@ -177,6 +177,10 @@ function SearchPanel({ initialQuery, caret }: { initialQuery: string; caret: "se
     if (!result) return;
     const { node } = result;
     if (node.url === undefined) {
+      if (openInBackground.current) {
+        void openUrl(folderPageUrl(node.id), "background");
+        return;
+      }
       openFolder(node.id, { focusFirstTile: true });
       closeSearch();
       return;

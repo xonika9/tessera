@@ -1,6 +1,7 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { create } from "zustand";
 import { type DropTarget, dropNodes, isValidDrop } from "#app/newtab/actions";
+import { orderIds } from "#app/newtab/dnd/plan";
 import { useBookmarksStore, visibleSelection } from "#app/newtab/state/bookmarks-store";
 import { useUiStore } from "#app/newtab/state/ui-store";
 
@@ -93,16 +94,6 @@ function suppressClickOnNextRelease() {
   window.addEventListener("pointerup", onPointerUp);
   window.addEventListener("pointercancel", onAbort);
   window.addEventListener("blur", onAbort);
-}
-
-function orderIds(ids: string[]): string[] {
-  const { index } = useBookmarksStore.getState();
-  return [...ids].sort((a, b) => {
-    const na = index.get(a);
-    const nb = index.get(b);
-    if (na?.parentId !== nb?.parentId) return 0;
-    return (na?.index ?? 0) - (nb?.index ?? 0);
-  });
 }
 
 interface TileBox {
@@ -362,7 +353,9 @@ export function beginTilePointer(event: ReactPointerEvent, nodeId: string) {
       if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < DRAG_THRESHOLD) return;
       dragging = true;
       const selected = visibleSelection();
-      const ids = selected.includes(nodeId) ? orderIds(selected) : [nodeId];
+      const ids = selected.includes(nodeId)
+        ? orderIds(useBookmarksStore.getState().index, selected)
+        : [nodeId];
       useDragStore.setState({ active: true, ids });
       useUiStore.getState().closeMenu();
       document.body.classList.add("is-dragging");

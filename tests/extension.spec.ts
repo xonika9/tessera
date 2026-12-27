@@ -294,6 +294,7 @@ test("existing javascript: bookmarklets have no href, activate on Enter, and can
   });
   await expect(bookmarkletTile).toBeVisible();
   expect(await bookmarkletTile.getAttribute("href")).toBeNull();
+  await expect(grid().getByRole("link", { name: "Saved Bookmarklet" })).toBeVisible();
   await bookmarkletTile.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("status")).toContainText("Couldn't open the link");

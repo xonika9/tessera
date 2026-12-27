@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   countColumns,
   type EditShortcutAction,
+  focusDestinationAfterNavigation,
   focusTargetAfterNavigation,
   isPrintableKey,
   type KeyLike,
@@ -232,6 +233,20 @@ describe("focusTargetAfterNavigation", () => {
   it("focuses the first tile when entering a folder", () => {
     expect(focusTargetAfterNavigation(["root"], ["root", "dev"], ["a", "b"])).toBe("a");
     expect(focusTargetAfterNavigation(["root"], ["root", "dev"], [])).toBeNull();
+  });
+
+  it("targets the empty-folder container instead of dropping focus on <body>", () => {
+    expect(focusDestinationAfterNavigation(["root"], ["root", "empty"], [])).toEqual({
+      kind: "empty",
+    });
+    expect(focusDestinationAfterNavigation(["root"], ["root", "empty"], [], true)).toEqual({
+      kind: "empty",
+    });
+    expect(focusDestinationAfterNavigation(["root"], ["root", "dev"], ["a"], true)).toEqual({
+      kind: "tile",
+      id: "a",
+    });
+    expect(focusDestinationAfterNavigation(["root"], ["other"], [])).toBeNull();
   });
 
   it("focuses the folder just left when going up one level or several", () => {
