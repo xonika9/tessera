@@ -67,10 +67,10 @@ export async function createBackup(
   tree: BookmarkNode[],
   now = new Date(),
 ): Promise<BackupPayload> {
-  const [wallpaper, icons] = await Promise.all([
-    kv.get<Blob>(KV_KEYS.wallpaper),
-    kv.entries<Blob>(KV_KEYS.iconPrefix),
-  ]);
+  // Same lock as every asset writer, so the wallpaper and icons come from one consistent state.
+  const [wallpaper, icons] = await withCrossPageLock(ASSETS_LOCK, () =>
+    Promise.all([kv.get<Blob>(KV_KEYS.wallpaper), kv.entries<Blob>(KV_KEYS.iconPrefix)]),
+  );
   const index = indexTree(tree);
   const kept = icons.flatMap(([key, blob]) => {
     const id = key.slice(KV_KEYS.iconPrefix.length);
@@ -100,25 +100,53 @@ export async function createBackup(
 
 interface DecodedIcon {
   blob: Blob;
-  bytes: Uint8Array;
   type: string;
+  size: number;
+  digest: string;
+}
+
+const ICON_DECODE_CONCURRENCY = 8;
+
+async function digestBytes(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 async function decodeIcon(dataUrl: string, label: string): Promise<DecodedIcon> {
   const blob = dataUrlToBlob(dataUrl, label, MAX_ICON_BYTES);
+  const bytes = new Uint8Array(await blob.arrayBuffer());
   return {
     blob,
-    bytes: new Uint8Array(await blob.arrayBuffer()),
     type: blob.type,
+    size: bytes.byteLength,
+    digest: await digestBytes(bytes),
   };
 }
 
 function sameIcon(a: DecodedIcon, b: DecodedIcon): boolean {
-  return (
-    a.type === b.type &&
-    a.bytes.length === b.bytes.length &&
-    a.bytes.every((byte, index) => byte === b.bytes[index])
-  );
+  return a.type === b.type && a.size === b.size && a.digest === b.digest;
+}
+
+function iconSignature(icon: DecodedIcon): string {
+  return `${icon.type}\u0000${icon.size}\u0000${icon.digest}`;
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      results[index] = await run(items[index] as T);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
+  return results;
 }
 
 export function backupFileName(now = new Date()): string {
@@ -181,12 +209,14 @@ export async function restoreBackupWithRollback(
     : null;
   if (wallpaper) assets.push({ label: "wallpaper", blob: wallpaper });
   const urls = payload.customIconUrls ?? {};
-  const entries = await Promise.all(
-    Object.entries(payload.customIcons ?? {}).map(async ([id, dataUrl]) => {
+  const entries = await mapWithConcurrency(
+    Object.entries(payload.customIcons ?? {}),
+    ICON_DECODE_CONCURRENCY,
+    async ([id, dataUrl]) => {
       const icon = await decodeIcon(dataUrl, `customIcons.${id}`);
       const url = Object.hasOwn(urls, id) ? urls[id] : undefined;
       return { id, icon, urlKey: url ? bookmarkUrlKey(url) : undefined };
-    }),
+    },
   );
   for (const entry of entries) {
     assets.push({ label: `customIcons.${entry.id}`, blob: entry.icon.blob });
@@ -209,16 +239,19 @@ export async function restoreBackupWithRollback(
   for (const [urlKey, group] of byUrlIcons) {
     const targets = byUrl.get(urlKey) ?? [];
     if (targets.length === 0) continue;
-    const distinct = group.filter(
-      (entry, index) => group.findIndex((other) => sameIcon(other.icon, entry.icon)) === index,
-    );
-    const shared = distinct.length === 1 ? distinct[0] : undefined;
+    const distinct = new Map<string, DecodedIcon>();
+    for (const entry of group) {
+      const signature = iconSignature(entry.icon);
+      if (!distinct.has(signature)) distinct.set(signature, entry.icon);
+    }
+    const shared = distinct.size === 1 ? distinct.values().next().value : undefined;
     if (shared) {
-      for (const target of targets) assign(target, shared.icon);
+      for (const target of targets) assign(target, shared);
       continue;
     }
     // Every entry's own bookmark is present: other bookmarks with this URL had no icon.
-    const allClaimed = group.every((entry) => targets.includes(entry.id));
+    const targetSet = new Set(targets);
+    const allClaimed = group.every((entry) => targetSet.has(entry.id));
     for (const target of targets) {
       // Several different icons share this URL (bookmarks with the same link): only the
       // entry with the exact bookmark id + URL may claim the target.

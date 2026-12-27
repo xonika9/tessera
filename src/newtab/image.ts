@@ -1,3 +1,11 @@
+/** Largest side accepted for an uploaded or restored wallpaper (8K is still well below this). */
+export const MAX_WALLPAPER_SIDE = 16_384;
+
+/** True when the decoded image exceeds `maxSide` on either side. */
+export function exceedsMaxSide(width: number, height: number, maxSide: number): boolean {
+  return Math.max(width || 0, height || 0) > maxSide;
+}
+
 /** Decodes via `<img>` (unlike `createImageBitmap`, this also handles SVG files). */
 export async function decode(file: Blob): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(file);

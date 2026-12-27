@@ -281,7 +281,13 @@ async function removePastedCopies(
     }
     try {
       await bookmarks.removeTree(id);
-      await Promise.all(currentIds.map(deleteCustomIcon));
+      await Promise.all(
+        currentIds.map((currentId) =>
+          deleteCustomIcon(currentId).catch((failure) => {
+            console.warn("[tessera] deleting a custom icon failed:", failure);
+          }),
+        ),
+      );
     } catch (failure) {
       console.warn("[tessera] undo remove failed:", failure);
     }
@@ -390,7 +396,11 @@ export async function deleteNodes(ids: string[]) {
   const deletedIds = new Set(deletedNodeIds(deleted));
   void iconsRead.then((icons) => {
     for (const id of icons.keys()) {
-      if (deletedIds.has(id)) void deleteCustomIcon(id);
+      if (deletedIds.has(id)) {
+        void deleteCustomIcon(id).catch((failure) => {
+          console.warn("[tessera] deleting a custom icon failed:", failure);
+        });
+      }
     }
   });
   if (deleted.length > 0) {

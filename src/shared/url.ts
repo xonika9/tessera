@@ -1,4 +1,40 @@
-const SECOND_LEVEL_LABELS = new Set(["co", "com", "org", "net", "gov", "ac", "edu", "ne", "or"]);
+const SECOND_LEVEL_LABELS = new Set([
+  "ac",
+  "asn",
+  "biz",
+  "co",
+  "com",
+  "ed",
+  "edu",
+  "gen",
+  "go",
+  "gob",
+  "gov",
+  "govt",
+  "gr",
+  "id",
+  "ind",
+  "info",
+  "ltd",
+  "me",
+  "mil",
+  "mod",
+  "msk",
+  "ne",
+  "net",
+  "nhs",
+  "nom",
+  "or",
+  "org",
+  "plc",
+  "police",
+  "pp",
+  "res",
+  "sch",
+  "school",
+  "spb",
+  "web",
+]);
 
 /** URL fragment (without `#`) that opens folder `id` on the New Tab page. */
 export function folderHash(id: string): string {
@@ -12,7 +48,16 @@ export function folderIdFromHash(hash: string): string | null {
 
 /** True for `javascript:` links, which Tessera never opens. */
 export function isBookmarklet(url: string): boolean {
-  return /^\s*javascript:/i.test(url);
+  try {
+    if (new URL(url.trim()).protocol === "javascript:") return true;
+  } catch {
+    // Fall back to the WHATWG-style normalization below for URLs `new URL` rejects.
+  }
+  // The URL parser strips leading C0 controls/spaces and ASCII tab/newline anywhere.
+  const normalized = url.replace(/[\t\n\r]/g, "");
+  let start = 0;
+  while (start < normalized.length && normalized.charCodeAt(start) <= 0x20) start += 1;
+  return /^javascript:/i.test(normalized.slice(start));
 }
 
 function hostKeyFromUrl(url: URL): string {

@@ -125,8 +125,13 @@ export function IconDialog({
               setGlyph(null);
               setError(null);
               void enqueueIconWrite(async () => {
-                await deleteCustomIcon(id);
-                await refreshFaviconVisual(url);
+                try {
+                  await deleteCustomIcon(id);
+                  await refreshFaviconVisual(url);
+                } catch (failure) {
+                  console.warn("[tessera] resetting the custom icon failed:", failure);
+                  setError(t("icon.resetFailed"));
+                }
               });
             }}
           >

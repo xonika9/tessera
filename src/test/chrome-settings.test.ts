@@ -5,14 +5,19 @@ import { deferred } from "#app/test/helpers";
 
 const BASE = "chrome-extension://test/settings.html";
 
-const settingsContext = (windowId: number) =>
-  ({ documentUrl: `${BASE}#theme`, windowId }) as unknown as chrome.runtime.ExtensionContext;
+const settingsContext = (windowId: number, tabId = windowId + 100) =>
+  ({
+    documentUrl: `${BASE}#theme`,
+    windowId,
+    tabId,
+  }) as unknown as chrome.runtime.ExtensionContext;
 
 interface ChromeHandlers {
   getContexts: () => Promise<chrome.runtime.ExtensionContext[]>;
   update?: (windowId: number, info: chrome.windows.UpdateInfo) => Promise<unknown>;
   create?: (info: chrome.windows.CreateData) => Promise<{ id?: number }>;
   getLastFocused?: (query?: chrome.windows.QueryOptions) => Promise<Partial<chrome.windows.Window>>;
+  tabsUpdate?: (tabId: number, info: chrome.tabs.UpdateProperties) => Promise<unknown>;
 }
 
 function installChrome(handlers: ChromeHandlers) {
@@ -31,6 +36,7 @@ function installChrome(handlers: ChromeHandlers) {
   const create = vi.fn(
     handlers.create ?? (async (_info: chrome.windows.CreateData) => ({ id: 42 })),
   );
+  const tabsUpdate = vi.fn(handlers.tabsUpdate ?? (async () => ({})));
   const windows: Record<string, unknown> = { update, create };
   if (handlers.getLastFocused) {
     windows.getLastFocused = vi.fn(handlers.getLastFocused);
@@ -42,8 +48,9 @@ function installChrome(handlers: ChromeHandlers) {
       getContexts,
     },
     windows,
+    tabs: { update: tabsUpdate },
   });
-  return { broadcasts, getContexts, update, create };
+  return { broadcasts, getContexts, update, create, tabsUpdate };
 }
 
 afterEach(() => {
@@ -82,7 +89,7 @@ describe("openSettings", () => {
 
   it("rechecks contexts and creates one window when the existing window vanished on focus", async () => {
     let calls = 0;
-    const { getContexts, create, update } = installChrome({
+    const { getContexts, create, update, tabsUpdate } = installChrome({
       getContexts: async () => {
         calls += 1;
         return calls === 1 ? [settingsContext(7)] : [];
@@ -97,6 +104,7 @@ describe("openSettings", () => {
     expect(getContexts).toHaveBeenCalledTimes(2);
     expect(update).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledWith(7, { focused: true });
+    expect(tabsUpdate).not.toHaveBeenCalled();
     expect(create).toHaveBeenCalledTimes(1);
     expect(create).toHaveBeenCalledWith({
       url: `${BASE}#dock`,
@@ -107,8 +115,8 @@ describe("openSettings", () => {
     });
   });
 
-  it("focuses the existing window and broadcasts the section without creating another", async () => {
-    const { broadcasts, getContexts, create, update } = installChrome({
+  it("focuses and activates the existing settings tab and broadcasts the section without creating another", async () => {
+    const { broadcasts, getContexts, create, update, tabsUpdate } = installChrome({
       getContexts: async () => [settingsContext(7)],
     });
 
@@ -116,13 +124,50 @@ describe("openSettings", () => {
 
     expect(getContexts).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledWith(7, { focused: true });
+    expect(tabsUpdate).toHaveBeenCalledWith(107, { active: true });
     expect(create).not.toHaveBeenCalled();
     expect(broadcasts).toEqual([{ type: "settings-section", section: "theme" }]);
   });
 
+  it("skips tab activation when the settings context has no valid tab id", async () => {
+    const { update, tabsUpdate } = installChrome({
+      getContexts: async () => [settingsContext(7, -1)],
+    });
+
+    await createChromePlatform().tabs.openSettings("theme");
+
+    expect(update).toHaveBeenCalledWith(7, { focused: true });
+    expect(tabsUpdate).not.toHaveBeenCalled();
+  });
+
+  it("focuses another open settings tab when the original tab vanished", async () => {
+    const first = settingsContext(7, 107);
+    const replacement = settingsContext(8, 108);
+    let calls = 0;
+    const { update, tabsUpdate, create } = installChrome({
+      getContexts: async () => {
+        calls += 1;
+        return calls === 1 ? [first] : [replacement];
+      },
+      update: async () => ({}),
+      tabsUpdate: async (tabId) => {
+        if (tabId === 107) throw new Error("No tab with id: 107.");
+        return {};
+      },
+    });
+
+    await createChromePlatform().tabs.openSettings("theme");
+
+    expect(update).toHaveBeenNthCalledWith(1, 7, { focused: true });
+    expect(tabsUpdate).toHaveBeenNthCalledWith(1, 107, { active: true });
+    expect(update).toHaveBeenNthCalledWith(2, 8, { focused: true });
+    expect(tabsUpdate).toHaveBeenNthCalledWith(2, 108, { active: true });
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it("does not mask a focus error while the window still exists", async () => {
     const focusError = new Error("Permission denied");
-    const { getContexts, create, update } = installChrome({
+    const { getContexts, create, update, tabsUpdate } = installChrome({
       getContexts: async () => [settingsContext(7)],
       update: async () => {
         throw focusError;
@@ -133,6 +178,7 @@ describe("openSettings", () => {
 
     expect(getContexts).toHaveBeenCalledTimes(2);
     expect(update).toHaveBeenCalledTimes(1);
+    expect(tabsUpdate).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
   });
 

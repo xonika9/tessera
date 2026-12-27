@@ -18,6 +18,10 @@ describe("url helpers", () => {
   it.each([
     ["https://www.github.com/foo", "github"],
     ["https://news.bbc.co.uk/news", "bbc"],
+    ["https://shop.msk.ru/catalog", "shop"],
+    ["https://foo.spb.ru/", "foo"],
+    ["https://example.gob.mx/", "example"],
+    ["https://site.mil.ar/", "site"],
     ["https://wiki.internal", "wiki"],
     ["http://localhost:5173", "localhost"],
     ["http://192.168.1.1", "192.168.1.1"],

@@ -129,9 +129,13 @@ function classifyPixel(r: number, g: number, b: number): { kind: PixelClass; hsl
  * Dominant chromatic color by **area**: vivid pixels are grouped into 24 hue
  * sectors (×3 lightness bands) and the largest group wins, so a small red dot
  * cannot outvote a large blue field. Falls back to the average neutral when
- * the image has no colored pixels; `null` when nothing is opaque.
+ * the image has no colored pixels; `null` when nothing is opaque. With
+ * `neutralOnly`, vivid pixels are ignored and only the neutral average is returned.
  */
-function pickDominantColor(data: ArrayLike<number>): string | null {
+function pickDominantColor(
+  data: ArrayLike<number>,
+  options: { neutralOnly?: boolean } = {},
+): string | null {
   type Bucket = { count: number; r: number; g: number; b: number };
   const vivid = new Map<number, Bucket>();
   const neutral: Bucket = { count: 0, r: 0, g: 0, b: 0 };
@@ -142,6 +146,7 @@ function pickDominantColor(data: ArrayLike<number>): string | null {
     const g = data[i + 1] ?? 0;
     const b = data[i + 2] ?? 0;
     const { kind, hsl } = classifyPixel(r, g, b);
+    if (kind === "vivid" && options.neutralOnly) continue;
     let bucket = neutral;
     if (kind === "vivid") {
       const key = Math.floor(hsl.h / 15) * 3 + Math.min(2, Math.floor(hsl.l * 3));
@@ -225,7 +230,7 @@ export function pickTileStyle(data: ArrayLike<number>): TileStyle | null {
     return { tone: "dark", color: rgbToHex({ r: level, g: level, b: level }) };
   }
   if (counts.grey > counts.dark + counts.light) {
-    const grey = pickDominantColor(data);
+    const grey = pickDominantColor(data, { neutralOnly: true });
     if (grey) return { tone: "color", color: normalizeTileColor(grey) };
   }
   return { tone: "light", color: LIGHT_TILE_COLOR };

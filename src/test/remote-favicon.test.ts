@@ -25,7 +25,13 @@ function imageResponse(size: number, options: ImageResponseOptions = {}): Respon
 
 function stubFetch(handler: (url: string, init?: RequestInit) => Response | Promise<Response>) {
   const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(
-    async (input, init) => handler(input, init),
+    async (input, init) => {
+      const response = await handler(input, init);
+      if (!response.url) {
+        Object.defineProperty(response, "url", { value: String(input), configurable: true });
+      }
+      return response;
+    },
   );
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
@@ -244,6 +250,88 @@ describe("fetchRemoteFavicon size and decoding checks", () => {
     expect(await fetchRemoteFavicon("example.com")).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(decoder).toHaveBeenCalledTimes(2);
+  });
+
+  it("cancels a chunked response once it exceeds the byte cap without a content-length", async () => {
+    let pulls = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        if (pulls > 100) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(new Uint8Array(64 * 1024).fill(1));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const oversized = new Response(body, {
+      status: 200,
+      headers: { "content-type": "image/png" },
+    });
+    const fetchMock = stubFetch((url) =>
+      url.startsWith("https://www.google.com/") ? oversized : imageResponse(128, { fill: 2 }),
+    );
+    const { decoder } = stubDecoder();
+
+    const result = await fetchRemoteFavicon("example.com");
+
+    expect(decodeDataUrl(result).binary.charCodeAt(0)).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(decoder).toHaveBeenCalledTimes(1);
+    expect(cancelled).toBe(true);
+    expect(pulls).toBeLessThan(10);
+  });
+});
+
+describe("fetchRemoteFavicon provider redirects", () => {
+  it("accepts Google's redirect to a gstatic host", async () => {
+    const redirected = imageResponse(128, { fill: 3 });
+    Object.defineProperty(redirected, "url", {
+      value: "https://encrypted-tbn0.gstatic.com/faviconV2?url=example.com",
+      configurable: true,
+    });
+    stubFetch(() => redirected);
+    stubDecoder();
+
+    const result = await fetchRemoteFavicon("example.com");
+
+    expect(decodeDataUrl(result).binary.charCodeAt(0)).toBe(3);
+  });
+
+  it("rejects a final response URL on a public host outside the favicon providers", async () => {
+    const redirected = imageResponse(128, { fill: 1 });
+    Object.defineProperty(redirected, "url", {
+      value: "https://cdn.example.com/favicon.png",
+      configurable: true,
+    });
+    const fetchMock = stubFetch((url) =>
+      url.startsWith("https://www.google.com/") ? redirected : imageResponse(128, { fill: 2 }),
+    );
+    const { decoder } = stubDecoder();
+
+    const result = await fetchRemoteFavicon("example.com");
+
+    expect(decodeDataUrl(result).binary.charCodeAt(0)).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(decoder).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a lookalike provider host suffix", async () => {
+    const redirected = imageResponse(128, { fill: 1 });
+    Object.defineProperty(redirected, "url", {
+      value: "https://www.google.com.evil.example/icon.png",
+      configurable: true,
+    });
+    const fetchMock = stubFetch(() => redirected);
+    const { decoder } = stubDecoder();
+
+    expect(await fetchRemoteFavicon("example.com")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(decoder).not.toHaveBeenCalled();
   });
 });
 

@@ -58,6 +58,59 @@ function contentLengthAllowed(response: Response): boolean {
   return Number.isSafeInteger(length) && length >= MIN_BYTES && length <= MAX_BYTES;
 }
 
+/** Final response URL after redirects must stay on one of the allowed favicon provider hosts. */
+function providerResponseAllowed(response: Response): boolean {
+  if (!response.url) return false;
+  try {
+    const url = new URL(response.url);
+    if (url.protocol !== "https:") return false;
+    const host = url.hostname.toLowerCase();
+    return (
+      host === "www.google.com" ||
+      host === "icons.duckduckgo.com" ||
+      host === "gstatic.com" ||
+      host.endsWith(".gstatic.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reads at most `MAX_BYTES` from the response stream, cancelling as soon as the cap is
+ * exceeded, so a chunked response without `Content-Length` cannot be buffered unboundedly.
+ */
+async function readBodyCapped(response: Response, type: string): Promise<Blob | null> {
+  const body = response.body;
+  if (!body) return new Blob([], { type });
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > MAX_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new Blob([bytes], { type });
+}
+
 /**
  * Fetches `host`'s favicon from the first source that has one; never sends private hosts.
  * With `minSize`, asks only Google for a large icon and returns it only when it really
@@ -90,10 +143,12 @@ export async function fetchRemoteFavicon(
       }
       if (!response.ok) continue;
       const type = responseImageType(response);
-      if (!type || !contentLengthAllowed(response)) continue;
-      const blob = await response.blob();
+      if (!type || !contentLengthAllowed(response) || !providerResponseAllowed(response)) {
+        continue;
+      }
+      const blob = await readBodyCapped(response, type);
       if (signal?.aborted) return null;
-      if (blob.size < MIN_BYTES || blob.size > MAX_BYTES) continue;
+      if (!blob || blob.size < MIN_BYTES || blob.size > MAX_BYTES) continue;
       const side = await shortestSide(blob, type);
       if (signal?.aborted) return null;
       if (!(side > 0)) continue;

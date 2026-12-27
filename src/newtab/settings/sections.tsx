@@ -14,7 +14,11 @@ import {
   Slider,
   Toggle,
 } from "#app/newtab/settings/controls";
-import { uploadWallpaper } from "#app/newtab/settings/wallpaper-upload";
+import {
+  beginWallpaperUpload,
+  supersedePendingWallpaperUploads,
+  uploadWallpaper,
+} from "#app/newtab/settings/wallpaper-upload";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { getPlatform } from "#app/platform/index";
@@ -451,28 +455,27 @@ export function BackgroundSection() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const theme = config.theme;
-  /** Bumped by every background choice, so a slow older upload cannot replace a newer one. */
-  const uploadSeq = useRef(0);
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
-    const seq = ++uploadSeq.current;
+    const isCurrent = beginWallpaperUpload();
     if (!file.type.startsWith("image/") || file.size > MAX_WALLPAPER_BYTES) {
       setError(t("background.fileError"));
       return;
     }
     setError(null);
-    const isCurrent = () => seq === uploadSeq.current;
     const result = await uploadWallpaper(file, isCurrent);
     if (!isCurrent()) return;
     if (result === "unreadable") setError(t("background.readError"));
+    else if (result === "too-large") setError(t("background.sizeError"));
     else if (result === "failed") setError(t("background.saveError"));
   };
 
   const chooseBackground = (
     value: Partial<Pick<TesseraConfig["theme"], "backgroundSource" | "backgroundColor">>,
   ) => {
-    uploadSeq.current += 1;
+    supersedePendingWallpaperUploads();
+    setError(null);
     patch("theme", value);
   };
 

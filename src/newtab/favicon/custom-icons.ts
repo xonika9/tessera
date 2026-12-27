@@ -83,9 +83,7 @@ export async function setCustomIcon(
 }
 
 export async function deleteCustomIcon(id: string): Promise<void> {
-  await withCrossPageLock(ASSETS_LOCK, () => getKeyValueStore().delete(iconKey(id))).catch(
-    () => undefined,
-  );
+  await withCrossPageLock(ASSETS_LOCK, () => getKeyValueStore().delete(iconKey(id)));
   reloadCustomIcon(id);
   broadcast({ type: "custom-icon-changed", id });
 }

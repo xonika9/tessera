@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { uploadWallpaper } from "#app/newtab/settings/wallpaper-upload";
+import { MAX_WALLPAPER_SIDE } from "#app/newtab/image";
+import {
+  beginWallpaperUpload,
+  supersedePendingWallpaperUploads,
+  uploadWallpaper,
+} from "#app/newtab/settings/wallpaper-upload";
 import { useConfigStore } from "#app/newtab/state/config-store";
 import { getPlatform } from "#app/platform/index";
 import { DEFAULT_CONFIG } from "#app/shared/config";
@@ -10,7 +15,10 @@ const mocks = vi.hoisted(() => ({
   decode: vi.fn<(file: Blob) => Promise<unknown>>(),
   broadcast: vi.fn(),
 }));
-vi.mock("#app/newtab/image", () => ({ decode: mocks.decode }));
+vi.mock("#app/newtab/image", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/newtab/image")>();
+  return { ...actual, decode: mocks.decode };
+});
 vi.mock("#app/shared/broadcast", () => ({ broadcast: mocks.broadcast }));
 
 const image = (name: string) => new File([name], name, { type: "image/png" });
@@ -89,5 +97,58 @@ describe("uploadWallpaper", () => {
     expect(await uploadWallpaper(image("bad.png"), () => true)).toBe("unreadable");
     expect(await storedImage()).toBeNull();
     expect(mocks.broadcast).not.toHaveBeenCalled();
+  });
+
+  it("rejects a wallpaper whose decoded side exceeds the pixel limit", async () => {
+    mocks.decode.mockResolvedValue({
+      naturalWidth: MAX_WALLPAPER_SIDE + 1,
+      naturalHeight: 100,
+    });
+    expect(await uploadWallpaper(image("huge.png"), () => true)).toBe("too-large");
+    expect(await storedImage()).toBeNull();
+    expect(theme()).toEqual(DEFAULT_CONFIG.theme);
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+  });
+
+  it("stops after writing the image when a newer choice arrives before the config save", async () => {
+    const kv = getKeyValueStore();
+    const originalSet = kv.set.bind(kv);
+    const set = vi.spyOn(kv, "set").mockImplementation(async (key, value) => {
+      await originalSet(key, value);
+      if (key === KV_KEYS.wallpaper) supersedePendingWallpaperUploads();
+    });
+    const isCurrent = beginWallpaperUpload();
+    try {
+      expect(await uploadWallpaper(image("old.png"), isCurrent)).toBe("superseded");
+    } finally {
+      set.mockRestore();
+    }
+    expect(await storedImage()).toBeNull();
+    expect(theme()).toEqual(DEFAULT_CONFIG.theme);
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+  });
+
+  it("keeps an older upload superseded across a section remount", async () => {
+    const gates = new Map<Blob, Deferred<unknown>>();
+    mocks.decode.mockImplementation((file) => {
+      const gate = deferred<unknown>();
+      gates.set(file, gate);
+      return gate.promise;
+    });
+    const older = image("older.png");
+    const newer = image("newer.png");
+    const firstCurrent = beginWallpaperUpload();
+    const first = uploadWallpaper(older, firstCurrent);
+    // Leaving the Background section and picking another background replaces the guard.
+    supersedePendingWallpaperUploads();
+    const secondCurrent = beginWallpaperUpload();
+    const second = uploadWallpaper(newer, secondCurrent);
+    gates.get(newer)?.resolve({});
+    expect(await second).toBe("saved");
+    gates.get(older)?.resolve({});
+    expect(await first).toBe("superseded");
+    expect(await storedImage()).toBe("newer.png");
+    expect(theme().backgroundFileName).toBe("newer.png");
+    expect(mocks.broadcast).toHaveBeenCalledOnce();
   });
 });

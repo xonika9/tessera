@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useT } from "#app/newtab/i18n";
+import { exceedsMaxSide, MAX_WALLPAPER_SIDE } from "#app/newtab/image";
 import { Button, Group, Hint, SectionTitle } from "#app/newtab/settings/controls";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
 import { useConfigStore } from "#app/newtab/state/config-store";
@@ -19,7 +20,7 @@ import { getKeyValueStore } from "#app/shared/kv";
 const MAX_ICON_SIDE = 4096;
 
 /** Decodes an image through a temporary object URL so unreadable bytes fail before restore. */
-async function validateImage(blob: Blob, label: string): Promise<void> {
+export async function validateImage(blob: Blob, label: string): Promise<void> {
   const url = URL.createObjectURL(blob);
   const image = new Image();
   try {
@@ -28,11 +29,9 @@ async function validateImage(blob: Blob, label: string): Promise<void> {
       image.onerror = () => reject(new Error("image could not be decoded"));
       image.src = url;
     });
-    if (
-      label !== "wallpaper" &&
-      Math.max(image.naturalWidth, image.naturalHeight) > MAX_ICON_SIDE
-    ) {
-      throw new BackupError("format", `${label}: image is larger than ${MAX_ICON_SIDE} px`);
+    const maxSide = label === "wallpaper" ? MAX_WALLPAPER_SIDE : MAX_ICON_SIDE;
+    if (exceedsMaxSide(image.naturalWidth, image.naturalHeight, maxSide)) {
+      throw new BackupError("format", `${label}: image is larger than ${maxSide} px`);
     }
   } finally {
     URL.revokeObjectURL(url);

@@ -7,6 +7,7 @@ import { dismissToast, useToastStore } from "#app/newtab/state/toast-store";
 import { createChromePlatform } from "#app/platform/chrome";
 import { getPlatform } from "#app/platform/index";
 import { createTranslator } from "#app/shared/i18n";
+import { isBookmarklet } from "#app/shared/url";
 
 const toast = () => useToastStore.getState().toast;
 
@@ -245,6 +246,26 @@ describe("chrome platform tabs adapter", () => {
 });
 
 describe("BookmarkTile href safety", () => {
+  it.each([
+    ["javascript:alert(1)"],
+    ["  JaVaScRiPt:alert(1)"],
+    ["java\tscript:alert(1)"],
+    ["java\nscript:alert(1)"],
+    ["java\rscript:alert(1)"],
+    ["\u0001javascript:alert(1)"],
+  ])("recognizes non-canonical bookmarklet %j", (url) => {
+    expect(isBookmarklet(url)).toBe(true);
+  });
+
+  it.each([
+    "https://example.com/?q=javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "mailto:user@example.com",
+    "about:blank",
+  ])("does not treat %s as a bookmarklet", (url) => {
+    expect(isBookmarklet(url)).toBe(false);
+  });
+
   it("omits href for javascript: bookmarklets and keeps href for normal URLs", () => {
     const bookmarkletHtml = renderToStaticMarkup(
       createElement(BookmarkTile, {

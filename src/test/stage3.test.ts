@@ -530,6 +530,28 @@ describe("asset lock", () => {
     expect(request).toHaveBeenCalledWith("tessera:assets:mock", expect.any(Function));
   });
 
+  it("reads wallpaper and icons for a backup under the assets lock", async () => {
+    vi.stubGlobal("navigator", {});
+    const store = createMemoryStore();
+    await store.set(KV_KEYS.wallpaper, png());
+    const gate = deferred<void>();
+    const holding = withCrossPageLock(ASSETS_LOCK, async () => {
+      await gate.promise;
+    });
+    let settled = false;
+    const backup = createBackup(DEFAULT_CONFIG, store, []).then((payload) => {
+      settled = true;
+      return payload;
+    });
+    await tick();
+    expect(settled).toBe(false);
+
+    gate.resolve();
+    await holding;
+    const payload = await backup;
+    expect(payload.backgroundDataUrl).toMatch(/^data:image\/png;base64,/);
+  });
+
   it("a rollback does not erase an icon saved while the restore was running", async () => {
     vi.stubGlobal("navigator", {});
     const kv = getKeyValueStore();

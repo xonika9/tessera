@@ -6,6 +6,12 @@ import { DEFAULT_THEME_ID } from "#app/shared/themes";
 z.config({ jitless: true });
 
 const IconSizeSchema = z.enum(["small", "medium", "large"]);
+/** Bounds for persisted identifiers and names so a crafted backup cannot carry huge strings. */
+const MAX_CONFIG_ID_LENGTH = 512;
+const MAX_THEME_ID_LENGTH = 128;
+const MAX_BACKGROUND_FILE_NAME_LENGTH = 1024;
+/** Generous cap on custom icons in one backup (normal backups have at most one per bookmark). */
+export const MAX_BACKUP_CUSTOM_ICONS = 5000;
 
 const HexColorSchema = z.string().transform((value, ctx) => {
   const normalized = normalizeHexColor(value);
@@ -73,7 +79,7 @@ export const TesseraConfigSchema = z.object({
   dock: z
     .object({
       enabled: z.boolean().default(true),
-      folderId: z.string().default("2"),
+      folderId: z.string().max(MAX_CONFIG_ID_LENGTH).default("2"),
       align: z.enum(["center", "left"]).default("center"),
       doubleClickOpensFolder: z.boolean().default(true),
       backgroundSource: z.enum(["theme", "color"]).default("theme"),
@@ -83,10 +89,10 @@ export const TesseraConfigSchema = z.object({
     .prefault({}),
   theme: z
     .object({
-      id: z.string().default(DEFAULT_THEME_ID),
+      id: z.string().max(MAX_THEME_ID_LENGTH).default(DEFAULT_THEME_ID),
       backgroundSource: BackgroundSourceSchema.default("theme"),
       backgroundColor: HexColorSchema.default("#5f6368"),
-      backgroundFileName: z.string().nullable().default(null),
+      backgroundFileName: z.string().max(MAX_BACKGROUND_FILE_NAME_LENGTH).nullable().default(null),
       filterActive: z.boolean().default(false),
       filterColor: HexColorSchema.default("#000000"),
       filterOpacity: z.number().min(0).max(1).default(0.25),
@@ -105,7 +111,7 @@ export const TesseraConfigSchema = z.object({
   popup: z
     .object({
       /** Folder that "Bookmark current tab" saves into (last used). */
-      folderId: z.string().default("1"),
+      folderId: z.string().max(MAX_CONFIG_ID_LENGTH).default("1"),
     })
     .prefault({}),
 });
@@ -113,6 +119,9 @@ export const TesseraConfigSchema = z.object({
 export type TesseraConfig = z.infer<typeof TesseraConfigSchema>;
 
 const IMAGE_DATA_URL = /^data:image\/[\w.+-]+;base64,/;
+
+const hasAtMostEntries = (record: Record<string, unknown>, max: number) =>
+  Object.keys(record).length <= max;
 
 export const BackupPayloadSchema = z.object({
   app: z.literal("tessera"),
@@ -126,12 +135,20 @@ export const BackupPayloadSchema = z.object({
   /** Custom tile images keyed by bookmark id, as base64 image data URLs. */
   customIcons: z
     .record(z.string(), z.string().regex(IMAGE_DATA_URL, "icons must be base64 image data URLs"))
+    .refine((icons) => hasAtMostEntries(icons, MAX_BACKUP_CUSTOM_ICONS), {
+      message: `too many custom icons (at most ${MAX_BACKUP_CUSTOM_ICONS})`,
+    })
     .optional(),
   /**
    * Bookmark URL of each custom icon (same keys as `customIcons`). Restore matches by
    * URL first, so icons survive a move to another browser where bookmark ids differ.
    */
-  customIconUrls: z.record(z.string(), z.string()).optional(),
+  customIconUrls: z
+    .record(z.string(), z.string())
+    .refine((urls) => hasAtMostEntries(urls, MAX_BACKUP_CUSTOM_ICONS), {
+      message: `too many custom icon URLs (at most ${MAX_BACKUP_CUSTOM_ICONS})`,
+    })
+    .optional(),
 });
 
 export type BackupPayload = z.infer<typeof BackupPayloadSchema>;

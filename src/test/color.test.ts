@@ -77,6 +77,11 @@ describe("pickTileStyle", () => {
     expect(pickTileStyle(data)?.tone).toBe("light");
   });
 
+  it("keeps a grey icon with a small vivid accent on a neutral tile", () => {
+    const data = image(32, (x, y) => (within(x, y, 26, 6, 3) ? [230, 30, 30] : [128, 128, 128]));
+    expect(pickTileStyle(data)).toEqual({ tone: "color", color: "#808080" });
+  });
+
   it("returns null when nothing is opaque", () => {
     expect(pickTileStyle(image(8, () => null))).toBeNull();
   });

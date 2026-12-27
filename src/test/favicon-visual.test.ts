@@ -332,4 +332,19 @@ describe("custom icon changes", () => {
       stop();
     }
   });
+
+  it("propagates a delete failure without announcing a change", async () => {
+    const messages: TesseraMessage[] = [];
+    const stop = onBroadcast((message) => messages.push(message));
+    const store = getKeyValueStore();
+    const deleteIcon = vi.spyOn(store, "delete").mockRejectedValueOnce(new Error("IDB failed"));
+    try {
+      await expect(deleteCustomIcon("42")).rejects.toThrow("IDB failed");
+      await flush();
+      expect(messages).toEqual([]);
+    } finally {
+      deleteIcon.mockRestore();
+      stop();
+    }
+  });
 });

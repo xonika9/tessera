@@ -120,6 +120,12 @@ export function createChromePlatform(): PlatformAdapters {
       });
       return contexts.find((context) => isRealSettingsDocument(context.documentUrl));
     };
+    const focusOpenContext = async (context: chrome.runtime.ExtensionContext) => {
+      await chrome.windows.update(context.windowId, { focused: true });
+      if (context.tabId !== undefined && context.tabId !== -1) {
+        await chrome.tabs.update(context.tabId, { active: true });
+      }
+    };
     let createdWindowId: number | undefined;
 
     const openNewWindow = async () => {
@@ -162,7 +168,7 @@ export function createChromePlatform(): PlatformAdapters {
       const open = await findOpen();
       if (open) {
         try {
-          await chrome.windows.update(open.windowId, { focused: true });
+          await focusOpenContext(open);
         } catch (error) {
           let current: Awaited<ReturnType<typeof findOpen>>;
           try {
@@ -170,14 +176,16 @@ export function createChromePlatform(): PlatformAdapters {
           } catch {
             throw error;
           }
-          // Still the same window: the focus failure is not a vanished window.
-          if (current?.windowId === open.windowId) throw error;
+          // Still the same tab: the focus failure is not a vanished window.
+          if (current && current.windowId === open.windowId && current.tabId === open.tabId) {
+            throw error;
+          }
           if (!current) {
             // The settings window closed between lookup and focus; create one below.
             await openNewWindow();
             continue;
           }
-          await chrome.windows.update(current.windowId, { focused: true });
+          await focusOpenContext(current);
         }
         applyLatestSettingsSection();
         continue;
