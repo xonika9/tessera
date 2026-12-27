@@ -13,8 +13,8 @@
     "verbatimModuleSyntax": true,
     "paths": {
       "#app/*": ["./src/*"]
-    },
-    "types": ["chrome", "node", "vite/client"]
+    }
   },
-  "include": ["src", "scripts", "tests", "vite.config.ts", "vitest.config.ts"]
+  "files": [],
+  "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }]
 }

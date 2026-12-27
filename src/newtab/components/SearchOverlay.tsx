@@ -211,7 +211,6 @@ function SearchPanel({ initialQuery, caret }: { initialQuery: string; caret: "se
   return (
     <Dialog open onOpenChange={onDismiss(closeSearch)}>
       <DialogContent
-        showCloseButton={false}
         overlayClassName="supports-backdrop-filter:backdrop-blur-none"
         data-testid="search-overlay"
         className="top-[72px] translate-y-0 overflow-hidden p-0 sm:max-w-xl"

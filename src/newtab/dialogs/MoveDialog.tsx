@@ -56,7 +56,6 @@ export function MoveDialog({ ids, onClose }: { ids: string[]; onClose: () => voi
   return (
     <Dialog open onOpenChange={onDismiss(onClose)}>
       <DialogContent
-        showCloseButton={false}
         data-testid="move-dialog"
         className="top-[72px] translate-y-0 overflow-hidden p-0 sm:max-w-md"
       >

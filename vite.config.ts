@@ -9,7 +9,7 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         newtab: resolve(import.meta.dirname, "newtab.html"),
         popup: resolve(import.meta.dirname, "popup.html"),

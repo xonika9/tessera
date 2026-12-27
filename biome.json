@@ -17,17 +17,69 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "preset": "recommended"
+      "preset": "recommended",
+      "style": {
+        "noRestrictedGlobals": {
+          "level": "error",
+          "options": {
+            "deniedGlobals": {
+              "chrome": "Use src/platform/ adapters instead of calling chrome.* directly."
+            }
+          }
+        }
+      },
+      "suspicious": {
+        "noImportCycles": "error"
+      }
     }
   },
   "overrides": [
     {
-      "includes": ["src/components/ui/**"],
+      "includes": ["src/platform/**", "src/test/**", "tests/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../**"],
+                    "message": "Use #app/* package imports instead of parent-directory relative imports."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/components/ui/input-group.tsx"],
       "linter": {
         "rules": {
           "a11y": {
             "useSemanticElements": "off",
-            "useKeyWithClickEvents": "off",
+            "useKeyWithClickEvents": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/components/ui/label.tsx"],
+      "linter": {
+        "rules": {
+          "a11y": {
             "noLabelWithoutControl": "off"
           }
         }

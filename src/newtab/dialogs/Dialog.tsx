@@ -68,7 +68,6 @@ export function Dialog({
   return (
     <DialogRoot open onOpenChange={onDismiss(onClose)}>
       <DialogContent
-        showCloseButton={false}
         initialFocus={resolveInitialFocus}
         data-testid={testId}
         className="sm:max-w-md"
