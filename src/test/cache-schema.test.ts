@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CACHE_SCHEMA_VERSION,
   createMemoryStore,
+  createOnDemandCache,
   createPrefixSnapshot,
   ensureCacheSchema,
   getKeyValueStore,
@@ -186,6 +187,90 @@ describe("createPrefixSnapshot", () => {
 
     trusting.invalidate(key("late"));
     await expect(trusting.get(key("late"))).resolves.toBe("late-value");
+  });
+});
+
+describe("createOnDemandCache", () => {
+  const key = (id: string) => `${KV_KEYS.iconPrefix}${id}`;
+
+  it("reads only requested keys in one batch and never scans the prefix", async () => {
+    const kv = getKeyValueStore();
+    const puts = Array.from(
+      { length: 1000 },
+      (_, i) => [key(String(i)), `value-${i}`] as [string, string],
+    );
+    await kv.replace({ deletePrefixes: [KV_KEYS.iconPrefix], puts });
+    const getMany = vi.spyOn(kv, "getMany");
+    const entries = vi.spyOn(kv, "entries");
+    const cache = createOnDemandCache<string>({ maxEntries: 100 });
+
+    const values = await Promise.all([cache.get(key("7")), cache.get(key("42"))]);
+    expect(values).toEqual(["value-7", "value-42"]);
+    expect(entries).not.toHaveBeenCalled();
+    expect(getMany).toHaveBeenCalledTimes(1);
+    expect(getMany).toHaveBeenCalledWith([key("7"), key("42")]);
+  });
+
+  it("keeps at most maxEntries loaded values and evicts the least recently used", async () => {
+    const kv = getKeyValueStore();
+    await kv.replace({
+      deletePrefixes: [KV_KEYS.iconPrefix],
+      puts: [
+        [key("a"), "a-value"],
+        [key("b"), "b-value"],
+        [key("c"), "c-value"],
+      ],
+    });
+    const getMany = vi.spyOn(kv, "getMany");
+    const cache = createOnDemandCache<string>({ maxEntries: 2 });
+
+    await cache.get(key("a"));
+    await cache.get(key("b"));
+    await cache.get(key("a")); // touch "a", so "b" becomes the oldest entry
+    await cache.get(key("c")); // evicts "b"
+    const callsAfterLoad = getMany.mock.calls.length;
+
+    await cache.get(key("a"));
+    await cache.get(key("c"));
+    expect(getMany).toHaveBeenCalledTimes(callsAfterLoad);
+
+    await cache.get(key("b"));
+    expect(getMany).toHaveBeenCalledTimes(callsAfterLoad + 1);
+  });
+
+  it("re-reads after invalidate and reset, and returns fresh values after in-flight invalidation", async () => {
+    const kv = getKeyValueStore();
+    await kv.set(key("a"), "old");
+    const cache = createOnDemandCache<string>({ maxEntries: 10 });
+
+    expect(await cache.get(key("a"))).toBe("old");
+    await kv.set(key("a"), "new");
+    expect(await cache.get(key("a"))).toBe("old");
+    cache.invalidate(key("a"));
+    expect(await cache.get(key("a"))).toBe("new");
+
+    await kv.set(key("a"), "newer");
+    cache.reset();
+    expect(await cache.get(key("a"))).toBe("newer");
+    cache.invalidate(key("a"));
+
+    const delayed = deferred<(string | undefined)[]>();
+    vi.spyOn(kv, "getMany").mockReturnValueOnce(delayed.promise);
+    await kv.set(key("a"), "fresh");
+    const pending = cache.get(key("a"));
+    await kv.set(key("a"), "fresher");
+    cache.invalidate(key("a"));
+    delayed.resolve(["fresh"]);
+    await expect(pending).resolves.toBe("fresher");
+  });
+
+  it("falls back to direct reads when a batched read fails", async () => {
+    const kv = getKeyValueStore();
+    await kv.set(key("a"), "stored-a");
+    vi.spyOn(kv, "getMany").mockRejectedValueOnce(new Error("batch read failed"));
+    const cache = createOnDemandCache<string>({ maxEntries: 10 });
+
+    await expect(cache.get(key("a"))).resolves.toBe("stored-a");
   });
 });
 

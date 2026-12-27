@@ -7,6 +7,7 @@ import {
   fetchRemoteLimited,
   forgetFaviconHost,
   forgetFaviconMemory,
+  resolveFaviconPreview,
   resolveFaviconVisual,
   startFaviconConfigSync,
 } from "#app/newtab/favicon/favicon-visual";
@@ -15,7 +16,7 @@ import { getPlatform } from "#app/platform/index";
 import { fetchRemoteFavicon } from "#app/platform/remote-favicon";
 import { onBroadcast, type TesseraMessage } from "#app/shared/broadcast";
 import { TesseraConfigSchema } from "#app/shared/config";
-import { getKeyValueStore, KV_KEYS } from "#app/shared/kv";
+import { CACHE_SCHEMA_VERSION, getKeyValueStore, KV_KEYS } from "#app/shared/kv";
 import { type Deferred, deferred } from "#app/test/helpers";
 
 const ICON_URL =
@@ -281,6 +282,90 @@ describe("favicon lookup across page loads", () => {
     forgetFaviconMemory();
     expect((await resolveFaviconVisual(PAGE)).faviconUrl).toBe(LOCAL_ICON);
     expect(remote).toHaveBeenCalledTimes(1);
+  });
+
+  it("preview lookup uses local and cached icons without online requests", async () => {
+    const remote = stubRemote(async () => null);
+    localIcon = LOCAL_ICON;
+    expect((await resolveFaviconPreview(PAGE)).faviconUrl).toBe(LOCAL_ICON);
+
+    const uncached = "https://preview-miss.example/";
+    expect((await resolveFaviconPreview(uncached)).faviconUrl).toBeNull();
+
+    const cachedHost = "cached-preview.example";
+    await getKeyValueStore().set(`${KV_KEYS.faviconPrefix}${cachedHost}`, {
+      v: CACHE_SCHEMA_VERSION,
+      color: "#123456",
+      tone: "color",
+      hasFavicon: true,
+      onlineTried: true,
+      fullBleed: false,
+      remoteFavicon: REMOTE_ICON,
+    });
+    expect((await resolveFaviconPreview(`https://${cachedHost}/`)).faviconUrl).toBe(REMOTE_ICON);
+    expect(remote).not.toHaveBeenCalled();
+  });
+});
+
+describe("stored favicon cache", () => {
+  it("reads only the requested hosts instead of the whole cache", async () => {
+    const kv = getKeyValueStore();
+    const puts = Array.from({ length: 1000 }, (_, index) => [
+      `${KV_KEYS.faviconPrefix}host-${index}.example`,
+      {
+        v: CACHE_SCHEMA_VERSION,
+        color: "#123456",
+        tone: "color",
+        hasFavicon: true,
+        onlineTried: true,
+        fullBleed: false,
+        remoteFavicon: ICON_URL,
+      },
+    ]) as [string, unknown][];
+    await kv.replace({ deletePrefixes: [KV_KEYS.faviconPrefix], puts });
+    const getMany = vi.spyOn(kv, "getMany");
+    const entries = vi.spyOn(kv, "entries");
+    const remote = vi.fn(async () => null);
+    getPlatform().favicon.fetchRemoteFavicon = remote;
+
+    const [first, second] = await Promise.all([
+      resolveFaviconVisual("https://host-7.example/article"),
+      resolveFaviconVisual("https://host-42.example/"),
+    ]);
+    expect(first).toMatchObject({ color: "#123456", faviconUrl: ICON_URL });
+    expect(second).toMatchObject({ color: "#123456", faviconUrl: ICON_URL });
+    expect(entries).not.toHaveBeenCalled();
+    expect(getMany).toHaveBeenCalledTimes(1);
+    expect(getMany).toHaveBeenCalledWith([
+      `${KV_KEYS.faviconPrefix}host-7.example`,
+      `${KV_KEYS.faviconPrefix}host-42.example`,
+    ]);
+    expect(remote).not.toHaveBeenCalled();
+  });
+
+  it("reads a refreshed entry again after host invalidation", async () => {
+    const kv = getKeyValueStore();
+    const host = "refresh-cache.example";
+    const cacheKey = `${KV_KEYS.faviconPrefix}${host}`;
+    const pageUrl = `https://${host}/`;
+    const cached = (remoteFavicon: string) => ({
+      v: CACHE_SCHEMA_VERSION,
+      color: "#123456",
+      tone: "color" as const,
+      hasFavicon: true,
+      onlineTried: true,
+      fullBleed: false,
+      remoteFavicon,
+    });
+    const updatedIcon = "data:image/png;base64,dXBkYXRlZA==";
+    await kv.set(cacheKey, cached(ICON_URL));
+    expect((await resolveFaviconVisual(pageUrl)).faviconUrl).toBe(ICON_URL);
+
+    await kv.set(cacheKey, cached(updatedIcon));
+    expect((await resolveFaviconVisual(pageUrl)).faviconUrl).toBe(ICON_URL);
+
+    forgetFaviconHost(host);
+    expect((await resolveFaviconVisual(pageUrl)).faviconUrl).toBe(updatedIcon);
   });
 });
 

@@ -17,6 +17,8 @@ export interface ReplaceChange {
 
 export interface KeyValueStore {
   get<T>(key: string): Promise<T | undefined>;
+  /** Reads several keys, using one read transaction when the backend supports it. */
+  getMany<T>(keys: readonly string[]): Promise<(T | undefined)[]>;
   set<T>(key: string, value: T): Promise<void>;
   delete(key: string): Promise<void>;
   deleteByPrefix(prefix: string): Promise<void>;
@@ -56,6 +58,9 @@ export function createMemoryStore(): KeyValueStore {
   return {
     async get<T>(key: string) {
       return map.get(key) as T | undefined;
+    },
+    async getMany<T>(keys: readonly string[]) {
+      return keys.map((key) => map.get(key) as T | undefined);
     },
     async set(key, value) {
       map.set(key, value);
@@ -142,6 +147,11 @@ function createIdbStore(): KeyValueStore {
     async get<T>(key: string) {
       return (await read((s) => s.get(key))) as T | undefined;
     },
+    async getMany<T>(keys: readonly string[]) {
+      if (keys.length === 0) return [];
+      const store = (await open()).transaction(STORE, "readonly").objectStore(STORE);
+      return (await Promise.all(keys.map((key) => promisify(store.get(key))))) as (T | undefined)[];
+    },
     async set(key, value) {
       await write((s) => {
         s.put(value, key);
@@ -222,7 +232,7 @@ export const KV_KEYS = {
  * `ensureCacheSchema` drops the stale entries, so users never need "Clear cache".
  * User data (wallpaper, custom icons) is never touched.
  */
-export const CACHE_SCHEMA_VERSION = 6;
+export const CACHE_SCHEMA_VERSION = 7;
 
 export async function ensureCacheSchema(
   kv: KeyValueStore,
@@ -275,6 +285,127 @@ export function createPrefixSnapshot<T>(prefix: string, options: { missingMeansA
       snapshot = null;
       generation += 1;
       changed.clear();
+    },
+  };
+}
+
+export interface OnDemandCacheOptions {
+  /** Maximum number of loaded values kept in memory (least recently used are evicted first). */
+  maxEntries?: number;
+}
+
+/**
+ * Bounded per-key cache for large IndexedDB values. It reads only the keys callers ask for,
+ * batching reads made in the same microtask into one `getMany` transaction, and keeps
+ * misses out of memory so a value written by another page is still seen on the next read.
+ */
+export function createOnDemandCache<T>(options: OnDemandCacheOptions = {}) {
+  const maxEntries = Math.max(1, options.maxEntries ?? 256);
+  const loaded = new Map<string, T>();
+  const invalidated = new Map<string, number>();
+  let epoch = 0;
+
+  interface Waiter {
+    key: string;
+    epoch: number;
+    keyVersion: number;
+    resolve: (value: T | undefined) => void;
+    reject: (error: unknown) => void;
+  }
+  let queue: Waiter[] = [];
+  let scheduled = false;
+
+  const versionOf = (key: string) => invalidated.get(key) ?? 0;
+  const remember = (key: string, value: T) => {
+    loaded.delete(key);
+    loaded.set(key, value);
+    while (loaded.size > maxEntries) {
+      const oldest = loaded.keys().next().value;
+      if (oldest === undefined) break;
+      loaded.delete(oldest);
+    }
+  };
+  const isCurrent = (waiter: Waiter) =>
+    epoch === waiter.epoch && versionOf(waiter.key) === waiter.keyVersion;
+  const readDirect = (waiter: Waiter) => {
+    getKeyValueStore()
+      .get<T>(waiter.key)
+      .then(
+        (value) => waiter.resolve(value),
+        (error) => waiter.reject(error),
+      );
+  };
+
+  const flush = async () => {
+    scheduled = false;
+    const batch = queue;
+    queue = [];
+    if (batch.length === 0) return;
+    const keys = [...new Set(batch.map((waiter) => waiter.key))];
+    let values: (T | undefined)[] | null = null;
+    try {
+      values = await getKeyValueStore().getMany<T>(keys);
+    } catch {
+      // Fall back to direct reads so a transient batch failure does not fail every tile.
+      values = null;
+    }
+    if (!values) {
+      for (const waiter of batch) {
+        if (!isCurrent(waiter)) {
+          readDirect(waiter);
+          continue;
+        }
+        getKeyValueStore()
+          .get<T>(waiter.key)
+          .then(
+            (value) => {
+              if (value !== undefined && isCurrent(waiter)) remember(waiter.key, value);
+              waiter.resolve(value);
+            },
+            (error) => waiter.reject(error),
+          );
+      }
+      return;
+    }
+    const byKey = new Map(keys.map((key, index) => [key, values?.[index]]));
+    for (const waiter of batch) {
+      if (!isCurrent(waiter)) {
+        // The key changed while the batch read was pending: return the fresh stored value
+        // without caching it, so the next read still sees newer writes.
+        readDirect(waiter);
+        continue;
+      }
+      const value = byKey.get(waiter.key);
+      if (value !== undefined) remember(waiter.key, value);
+      waiter.resolve(value);
+    }
+  };
+
+  return {
+    async get(key: string): Promise<T | undefined> {
+      if (loaded.has(key)) {
+        const value = loaded.get(key) as T;
+        remember(key, value);
+        return value;
+      }
+      return new Promise<T | undefined>((resolve, reject) => {
+        queue.push({ key, epoch, keyVersion: versionOf(key), resolve, reject });
+        if (!scheduled) {
+          scheduled = true;
+          queueMicrotask(() => void flush());
+        }
+      });
+    },
+    /** `key` was written or deleted: forget the loaded value and invalidate in-flight reads. */
+    invalidate(key: string) {
+      loaded.delete(key);
+      invalidated.set(key, versionOf(key) + 1);
+    },
+    /** Forget every loaded value and invalidate in-flight reads. */
+    reset() {
+      loaded.clear();
+      invalidated.clear();
+      epoch += 1;
     },
   };
 }

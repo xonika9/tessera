@@ -100,8 +100,14 @@ test("real chrome.* adapter: placeholder favicons use the online fallback, priva
     await expect(example.locator("img")).toHaveAttribute("src", /^data:image\/svg\+xml/);
     await expect(main.locator(".tile-stem", { hasText: "localhost" })).toBeVisible();
     await expect(main.locator(".mini-letter")).toHaveText("e");
-    expect(requested.some((url) => url.includes("example.org"))).toBe(true);
+    // The folder preview shows the local fallback without asking online services.
+    expect(requested.some((url) => url.includes("example.org"))).toBe(false);
     expect(requested.filter((url) => url.includes("localhost"))).toEqual([]);
+
+    await main.getByRole("button", { name: "Stuff" }).click();
+    await waitForTiles(page);
+    await expect(main.locator(".tile-stem", { hasText: "example" })).toBeVisible();
+    expect(requested.some((url) => url.includes("example.org"))).toBe(true);
   } finally {
     await context.close();
   }

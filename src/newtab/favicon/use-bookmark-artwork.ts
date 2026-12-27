@@ -1,6 +1,7 @@
 import { useCustomIcon } from "#app/newtab/favicon/custom-icons";
 import {
   type FaviconLayout,
+  type FaviconLookupOptions,
   faviconLayout,
   useFaviconVisual,
 } from "#app/newtab/favicon/favicon-visual";
@@ -13,9 +14,10 @@ export function useBookmarkArtwork(
   id: string,
   url: string,
   style: Parameters<typeof faviconLayout>[1],
+  options?: FaviconLookupOptions,
 ) {
   const custom = useCustomIcon(id);
-  const visual = useFaviconVisual(url, custom.status === "absent");
+  const visual = useFaviconVisual(url, custom.status === "absent", options);
   const layout: FaviconLayout | undefined = visual?.faviconUrl
     ? faviconLayout(visual, style)
     : undefined;

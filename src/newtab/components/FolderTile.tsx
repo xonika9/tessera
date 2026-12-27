@@ -25,9 +25,11 @@ function miniBackground(visual: FaviconVisual | null, layout: FaviconLayout | un
   return visual?.color ?? "var(--tile-placeholder)";
 }
 
+const PREVIEW_LOOKUP = { allowRemote: false } as const;
+
 function MiniBookmark({ id, url }: { id: string; url: string }) {
   const miniStyle = useConfigStore((s) => s.config.icons.miniStyle);
-  const { custom, visual, layout } = useBookmarkArtwork(id, url, miniStyle);
+  const { custom, visual, layout } = useBookmarkArtwork(id, url, miniStyle, PREVIEW_LOOKUP);
   if (custom.status === "present") {
     return (
       <span className="mini-cell mini-custom">
