@@ -7,13 +7,29 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Highlights
 
-- Long bookmark titles no longer overflow dialog cards or push the dialog footer past the box; multi-item delete lists now keep their bullets and truncate cleanly inside the dialog.
-
 ### Install / update
 
 ### Compatibility
 
 ### Breaking changes
+
+## 26.12.30.1 - 2026-12-30
+
+### Highlights
+
+- Long bookmark titles no longer overflow dialog cards or push the dialog footer past the box; multi-item delete lists now keep their bullets and truncate cleanly inside the dialog.
+
+### Install / update
+
+- Download `tessera-v26.12.30.1-mv3.zip` from the GitHub release, unzip it over the folder of the previous version, and press "Reload" on the extension card in `chrome://extensions`; settings, wallpaper, and custom icons stay in the browser profile.
+
+### Compatibility
+
+- Same as 26.12.27.1; permissions are unchanged.
+
+### Breaking changes
+
+- None.
 
 ## 26.12.27.1 - 2026-12-27
 
