@@ -70,6 +70,83 @@ test.describe("delete confirmation and undo", () => {
     await expect(toast()).toContainText("Undone");
   });
 
+  test("long bookmark titles stay inside the delete dialog for single and multi-item selections", async () => {
+    const firstLong =
+      "Marlin Apartments London Bridge - Empire Square, London - updated prices 2027";
+    const secondLong =
+      "COZY ONE BEDROOM APARTMENT IN THE HEART OF LONDON - Flats for Rent in London, England, United Kingdom - Airbnb";
+
+    const renameBookmark = async (current: string, next: string) => {
+      await tile(current).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Edit…" }).click();
+      const edit = page.getByTestId("bookmark-dialog");
+      await edit.locator('input[name="title"]').fill(next);
+      await edit.getByRole("button", { name: "Save" }).click();
+      await expect(edit).toHaveCount(0);
+    };
+
+    await renameBookmark("Spotify", firstLong);
+    await renameBookmark("Kaggle", secondLong);
+    await page.keyboard.press("Escape");
+    await expect(main().locator("[data-selected]")).toHaveCount(0);
+
+    // Multi-item delete dialog: list items and footer stay within the dialog box.
+    await tile(firstLong).click({ modifiers: ["Shift"] });
+    await tile(secondLong).click({ modifiers: ["Shift"] });
+    await page.keyboard.press("Delete");
+    const confirm = page.getByTestId("delete-dialog");
+    await expect(confirm).toBeVisible();
+
+    const assertContained = async () => {
+      // Read all boxes in one frame so the dialog's zoom-in animation cannot skew comparisons.
+      const metrics = await confirm.evaluate((dialog) => {
+        const form = dialog.querySelector("form");
+        const footer = dialog.querySelector('[data-slot="dialog-footer"]');
+        const title = dialog.querySelector('[data-slot="dialog-title"]');
+        if (!form || !footer || !title) throw new Error("dialog parts missing");
+        const dialogRect = dialog.getBoundingClientRect();
+        const formRect = form.getBoundingClientRect();
+        const footerRect = footer.getBoundingClientRect();
+        const titleRect = title.getBoundingClientRect();
+        const items = [...dialog.querySelectorAll("li")].map((li) => ({
+          right: li.getBoundingClientRect().right,
+          display: getComputedStyle(li).display,
+        }));
+        return {
+          dialogWidth: dialog.clientWidth,
+          dialogRight: dialogRect.right,
+          formRight: formRect.right,
+          footerRight: footerRect.right,
+          titleRight: titleRect.right,
+          items,
+        };
+      });
+      expect(metrics.dialogWidth).toBeLessThanOrEqual(460);
+      expect(metrics.formRight).toBeLessThanOrEqual(metrics.dialogRight + 1);
+      expect(metrics.footerRight).toBeLessThanOrEqual(metrics.dialogRight + 1);
+      expect(metrics.titleRight).toBeLessThanOrEqual(metrics.dialogRight + 1);
+      return metrics;
+    };
+
+    const multi = await assertContained();
+    expect(multi.items).toHaveLength(2);
+    for (const item of multi.items) {
+      expect(item.right).toBeLessThanOrEqual(multi.dialogRight + 1);
+      expect(item.display).toBe("list-item");
+    }
+
+    await page.keyboard.press("Escape");
+    await expect(confirm).toHaveCount(0);
+
+    // Single-item delete dialog: long title truncates inside the dialog box.
+    await page.keyboard.press("Escape");
+    await tile(secondLong).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete…" }).click();
+    await expect(confirm).toBeVisible();
+    await assertContained();
+    await page.keyboard.press("Escape");
+  });
+
   test("⌘Z / Ctrl+Z undoes a delete and a drag-move", async () => {
     const before = await tileTitles();
     await tile("GitHub").click({ modifiers: ["Shift"] });

@@ -38,10 +38,10 @@ export function DeleteDialog({ ids, onClose }: { ids: string[]; onClose: () => v
       testId="delete-dialog"
     >
       {nodes.length > 1 && (
-        <ul className="flex list-disc flex-col gap-1 pl-5 text-muted-foreground">
+        <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
           {nodes.slice(0, 6).map((n) => (
-            <li key={n.id} className="truncate">
-              {displayNodeTitle(n, untitledTitle)}
+            <li key={n.id}>
+              <span className="block truncate">{displayNodeTitle(n, untitledTitle)}</span>
             </li>
           ))}
           {nodes.length > 6 && <li>{t("delete.more", { count: nodes.length - 6 })}</li>}

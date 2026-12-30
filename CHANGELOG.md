@@ -7,6 +7,8 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Highlights
 
+- Long bookmark titles no longer overflow dialog cards or push the dialog footer past the box; multi-item delete lists now keep their bullets and truncate cleanly inside the dialog.
+
 ### Install / update
 
 ### Compatibility

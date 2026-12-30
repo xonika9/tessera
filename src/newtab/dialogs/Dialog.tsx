@@ -72,7 +72,7 @@ export function Dialog({
         data-testid={testId}
         className="sm:max-w-md"
       >
-        <form ref={formRef} className="flex flex-col gap-4" onSubmit={handleSubmit}>
+        <form ref={formRef} className="flex min-w-0 flex-col gap-4" onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle className="truncate">{title}</DialogTitle>
           </DialogHeader>
