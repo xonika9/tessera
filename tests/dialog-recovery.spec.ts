@@ -98,6 +98,64 @@ test("deleting the folder behind FolderDialog clears it and restores focus", asy
   await expect(page.getByTestId("search-button")).toBeFocused();
 });
 
+test("deleting the bookmark behind MoveDialog clears it and restores focus", async () => {
+  const { targetId, other } = await seedTwoBookmarks();
+  await tileByLabel(page, "Vanishing target").focus();
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Move to…" }).click();
+  const dialog = page.getByTestId("move-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Move “Vanishing target” to…");
+
+  await other.evaluate((id) => chrome.bookmarks.remove(id), targetId);
+  await expect(dialog).toHaveCount(0);
+  await expect(tileByLabel(page, "Vanishing target")).toHaveCount(0);
+  await expect(page.getByTestId("search-button")).toBeFocused();
+});
+
+test("deleting the bookmark behind DeleteDialog clears it and restores focus", async () => {
+  const { targetId, other } = await seedTwoBookmarks();
+  await tileByLabel(page, "Vanishing target").focus();
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  const dialog = page.getByTestId("delete-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Delete “Vanishing target”?");
+
+  await other.evaluate((id) => chrome.bookmarks.remove(id), targetId);
+  await expect(dialog).toHaveCount(0);
+  await expect(tileByLabel(page, "Vanishing target")).toHaveCount(0);
+  await expect(page.getByTestId("search-button")).toBeFocused();
+});
+
+test("deleting one of two targets behind MoveDialog updates title and keeps parent excluded", async () => {
+  const { targetId, other } = await seedTwoBookmarks();
+  const barTitle = await page.evaluate(async () => {
+    const [root] = await chrome.bookmarks.getTree();
+    return root?.children?.[0]?.title ?? "";
+  });
+  expect(barTitle).not.toBe("");
+
+  await tileByLabel(page, "Vanishing target").click({ modifiers: ["Shift"] });
+  await tileByLabel(page, "Keep target").click({ modifiers: ["Shift"] });
+  await expect(page.getByTestId("main").locator("[data-selected]")).toHaveCount(2);
+
+  await tileByLabel(page, "Vanishing target").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to…" }).click();
+  const dialog = page.getByTestId("move-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Move 2 items to…");
+  await expect(dialog.getByRole("option").first()).toBeVisible();
+  await expect(dialog.getByRole("option", { name: barTitle, exact: true })).toHaveCount(0);
+
+  await other.evaluate((id) => chrome.bookmarks.remove(id), targetId);
+  await expect(tileByLabel(page, "Vanishing target")).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Move “Keep target” to…");
+  await expect(dialog.getByRole("option").first()).toBeVisible();
+  await expect(dialog.getByRole("option", { name: barTitle, exact: true })).toHaveCount(0);
+});
+
 test("switching rapidly to another dialog keeps the new dialog open", async () => {
   const { targetId, other } = await seedTwoBookmarks();
   const dialog = await openIconDialog(page, "Vanishing target");

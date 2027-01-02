@@ -31,13 +31,13 @@ function ActiveDialog({ dialog, onClose }: { dialog: DialogState; onClose: () =>
         />
       );
     case "delete":
-      return <Preloadable entry={deleteDialogEntry} ids={dialog.ids} onClose={onClose} />;
+      return <Preloadable entry={deleteDialogEntry} dialog={dialog} onClose={onClose} />;
     case "icon":
       return (
         <Preloadable entry={iconDialogEntry} key={dialog.id} dialog={dialog} onClose={onClose} />
       );
     case "move":
-      return <Preloadable entry={moveDialogEntry} ids={dialog.ids} onClose={onClose} />;
+      return <Preloadable entry={moveDialogEntry} dialog={dialog} onClose={onClose} />;
     case "shortcuts":
       return <Preloadable entry={shortcutsDialogEntry} onClose={onClose} />;
     case "open-many":

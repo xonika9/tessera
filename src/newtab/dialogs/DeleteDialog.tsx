@@ -1,23 +1,35 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { deleteNodes } from "#app/newtab/actions";
 import { Dialog } from "#app/newtab/dialogs/Dialog";
+import { restoreFocus } from "#app/newtab/focus";
 import { useT } from "#app/newtab/i18n";
 import { snapshotDeleted } from "#app/newtab/state/bookmark-history";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
+import { type DialogState, useUiStore } from "#app/newtab/state/ui-store";
 import { countBookmarks, displayNodeTitle, isFolder } from "#app/shared/tree";
 
-export function DeleteDialog({ ids, onClose }: { ids: string[]; onClose: () => void }) {
+type Props = { dialog: Extract<DialogState, { kind: "delete" }>; onClose: () => void };
+
+export function DeleteDialog({ dialog, onClose }: Props) {
+  const { ids } = dialog;
   const index = useBookmarksStore((s) => s.index);
+  const closeDialogIf = useUiStore((s) => s.closeDialogIf);
+  const opener = useRef(document.activeElement);
   const nodes = snapshotDeleted(index, ids).map((item) => item.node);
   const first = nodes[0];
   const folders = nodes.filter(isFolder);
   const nested = folders.reduce((sum, f) => sum + countBookmarks(f), 0);
+  const missing = nodes.length === 0;
 
   const t = useT();
+  // All target items were deleted or moved away in another window: close this dialog instance
+  // (not a newer one) and put focus somewhere usable.
   useEffect(() => {
-    if (nodes.length === 0) onClose();
-  }, [nodes.length, onClose]);
-  if (nodes.length === 0) return null;
+    if (!missing) return;
+    closeDialogIf(dialog);
+    restoreFocus(opener.current, '[data-testid="search-button"], [data-node-id]');
+  }, [missing, dialog, closeDialogIf]);
+  if (missing) return null;
 
   const untitledTitle = t("folder.untitled");
   const title =
