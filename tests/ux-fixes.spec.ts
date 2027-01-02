@@ -3,10 +3,6 @@ import { setMockConfig, mockTest as test, tileByLabel } from "./helpers";
 
 let page: Page;
 
-test.beforeEach(async ({ mockNewTab }) => {
-  ({ page } = mockNewTab);
-});
-
 const main = () => page.getByTestId("main");
 const tile = (name: string) => tileByLabel(page, name);
 const dockTile = (name: string) => tileByLabel(page, name, "dock");
@@ -16,6 +12,10 @@ const tileTitles = () => main().locator(".tile-label").allInnerTexts();
 const opened = () => page.evaluate(() => window.__tesseraOpenedTabs ?? []);
 
 test.describe("delete confirmation and undo", () => {
+  test.beforeEach(({ mockNewTab }) => {
+    ({ page } = mockNewTab);
+  });
+
   test("the delete dialog starts on Cancel, so Enter does not delete", async () => {
     await tile("Development").click({ modifiers: ["Shift"] });
     await page.keyboard.press("Backspace");
@@ -180,6 +180,10 @@ test.describe("delete confirmation and undo", () => {
 });
 
 test.describe("partial move failure", () => {
+  test.beforeEach(({ mockNewTab }) => {
+    ({ page } = mockNewTab);
+  });
+
   test("a cut-paste failing mid-way keeps one working Undo toast and the rest cut", async () => {
     const pageErrors: Error[] = [];
     page.on("pageerror", (error) => pageErrors.push(error));
@@ -216,59 +220,32 @@ test.describe("partial move failure", () => {
   });
 });
 
+const copyToast = async () => {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async () => {} },
+    });
+  });
+  await tile("Reading list").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Copy" }).click();
+  await expect(toast()).toContainText("Copied 3 links");
+};
+
+const boxOf = async (locator: ReturnType<typeof toast>) => {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error("element not visible");
+  return box;
+};
+
 test.describe("toast placement and dismissal", () => {
+  test.beforeEach(({ mockNewTab }) => {
+    ({ page } = mockNewTab);
+  });
+
   test("the live region is mounted before the first toast", async () => {
     await expect(toast()).toHaveCount(0);
     await expect(page.locator('[role="status"][aria-live="polite"]')).toHaveCount(1);
-  });
-
-  const copyToast = async () => {
-    await page.evaluate(() => {
-      Object.defineProperty(navigator, "clipboard", {
-        configurable: true,
-        value: { writeText: async () => {} },
-      });
-    });
-    await tile("Reading list").click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Copy" }).click();
-    await expect(toast()).toContainText("Copied 3 links");
-  };
-
-  const boxOf = async (locator: ReturnType<typeof toast>) => {
-    const box = await locator.boundingBox();
-    if (!box) throw new Error("element not visible");
-    return box;
-  };
-
-  test("hover and focus pause independently, whichever ends first", async () => {
-    const start = new Date("2026-01-01T00:00:00Z");
-    await page.clock.install({ time: start });
-    await page.clock.pauseAt(start);
-    const dismissButton = toast().getByRole("button", { name: "Dismiss" });
-
-    await copyToast();
-    await toast().hover();
-    await dismissButton.focus();
-    await page.mouse.move(2, 2);
-    await page.clock.fastForward(5000);
-    await expect(toast()).toBeVisible();
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.clock.fastForward(1000);
-    await expect(toast()).toBeVisible();
-    await page.clock.fastForward(2000);
-    await expect(toast()).toHaveCount(0);
-
-    await copyToast();
-    await dismissButton.focus();
-    await toast().hover();
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.clock.fastForward(5000);
-    await expect(toast()).toBeVisible();
-    await page.mouse.move(2, 2);
-    await page.clock.fastForward(1000);
-    await expect(toast()).toBeVisible();
-    await page.clock.fastForward(2000);
-    await expect(toast()).toHaveCount(0);
   });
 
   test("toast stays above large dock icons", async () => {
@@ -311,7 +288,49 @@ test.describe("toast placement and dismissal", () => {
   });
 });
 
+// `page.clock` is context-scoped in Playwright and cannot be uninstalled, so keep this isolated.
+test.describe("toast placement and dismissal (isolated clock)", () => {
+  test.beforeEach(({ isolatedMockNewTab }) => {
+    ({ page } = isolatedMockNewTab);
+  });
+
+  test("hover and focus pause independently, whichever ends first", async () => {
+    const start = new Date("2026-01-01T00:00:00Z");
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(start);
+    const dismissButton = toast().getByRole("button", { name: "Dismiss" });
+
+    await copyToast();
+    await toast().hover();
+    await dismissButton.focus();
+    await page.mouse.move(2, 2);
+    await page.clock.fastForward(5000);
+    await expect(toast()).toBeVisible();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.clock.fastForward(1000);
+    await expect(toast()).toBeVisible();
+    await page.clock.fastForward(2000);
+    await expect(toast()).toHaveCount(0);
+
+    await copyToast();
+    await dismissButton.focus();
+    await toast().hover();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.clock.fastForward(5000);
+    await expect(toast()).toBeVisible();
+    await page.mouse.move(2, 2);
+    await page.clock.fastForward(1000);
+    await expect(toast()).toBeVisible();
+    await page.clock.fastForward(2000);
+    await expect(toast()).toHaveCount(0);
+  });
+});
+
 test.describe("copy and clipboard", () => {
+  test.beforeEach(({ mockNewTab }) => {
+    ({ page } = mockNewTab);
+  });
+
   test("Copy writes the links to the system clipboard and says so", async () => {
     await page.evaluate(() => {
       const written: string[] = [];
@@ -395,6 +414,10 @@ test.describe("copy and clipboard", () => {
 });
 
 test.describe("menus", () => {
+  test.beforeEach(({ mockNewTab }) => {
+    ({ page } = mockNewTab);
+  });
+
   test("Open all counts nested bookmarks and asks before opening more than 15", async () => {
     await tile("Development").click({ button: "right" });
     await expect(menu().getByRole("menuitem", { name: "Open all bookmarks (17)" })).toBeVisible();

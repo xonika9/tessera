@@ -77,7 +77,16 @@ async function resetMockContext(state: MockWorkerState): Promise<void> {
       .filter((p) => p !== state.resetPage && !p.isClosed())
       .map(async (p) => {
         await p.unrouteAll({ behavior: "ignoreErrors" }).catch(() => undefined);
-        await p.close();
+        await p.close().catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          if (
+            p.isClosed() ||
+            /target (?:page, context or browser has been )?closed/i.test(message)
+          ) {
+            return;
+          }
+          throw error;
+        });
       }),
   );
 
@@ -126,7 +135,8 @@ async function resetMockContext(state: MockWorkerState): Promise<void> {
  * Playwright test fixture that shares one persistent Chromium extension context per worker
  * for `?mock=1` tests while isolating each test with a fresh page and reset mock storage.
  * Use `isolatedMockNewTab` inside mixed specs for tests that touch real `chrome.*` APIs,
- * browser-profile state, or `context.addInitScript`.
+ * browser-profile state, `context.addInitScript`, or `page.clock` (Playwright's clock is
+ * context-scoped and installs an init script with no uninstall).
  */
 export const mockTest = base.extend<
   { mockNewTab: MockNewTabFixture; isolatedMockNewTab: MockNewTabFixture },
@@ -140,11 +150,11 @@ export const mockTest = base.extend<
         DEFAULT_LOCALE,
         DEFAULT_DEVICE_SCALE_FACTOR,
       );
-      const resetUrl = `chrome-extension://${launched.extensionId}/manifest.json`;
-      const resetPage = launched.context.pages()[0] ?? (await launched.context.newPage());
-      await resetPage.goto(resetUrl);
-      const state: MockWorkerState = { ...launched, resetPage, resetUrl };
       try {
+        const resetUrl = `chrome-extension://${launched.extensionId}/manifest.json`;
+        const resetPage = launched.context.pages()[0] ?? (await launched.context.newPage());
+        await resetPage.goto(resetUrl);
+        const state: MockWorkerState = { ...launched, resetPage, resetUrl };
         await use(state);
       } finally {
         await launched.context.close();
