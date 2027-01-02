@@ -24,7 +24,7 @@
   - Centered responsive grid controlled by `Layout` settings (`maxColumns`, `columnGap`, `rowGap`).
   - **Bookmark tiles:** rounded square styled from the favicon (via MV3 `/_favicon/`; Chrome's blocky nearest-neighbor upscale — always on Retina screens — is shrunk back to the real 16/32 px so the page scales it smoothly and its true size decides whether it may fill a tile, a high-resolution online icon when available, online fallback, pixel analysis + `IndexedDB` cache). `Icons → Icon look`: `Large ones fill` (default) — a large icon (≥ 64 px or vector) on its own opaque plate fills the whole tile like an app icon, with the plate color behind its rounded corners; every other favicon sits at 60% on a white tile; `On white` — every favicon on a white tile. Folder previews have the same choice plus `Always fill`. Clean domain-text tile on a host-derived color when no favicon exists; 2-line centered label underneath with ellipsis.
   - **Folder tiles:** configurable `3x3` (or `2x2`) mini-grid preview of child favicons and nested folders (folder-colored disc with a white folder glyph) on a translucent background (`folderBackgroundColor` + `folderBackgroundOpacity`), or plain folder icon when preview is disabled. Folders with up to four children use a centered `2x2` preview (one child: a single centered cell) whatever the setting. An empty folder shows `This folder is empty`, `Drag bookmarks here`, and an `Add bookmark` button; the whole area stays a drop target.
-  - **Interactions:** click to open, `Cmd/Ctrl+Click` or middle-click to open in background tab, `Esc` to go up/close overlays, multi-select (`Shift+Click` toggles a tile, or marquee; `Shift`+marquee extends), drag-and-drop to reorder tiles and drop tiles _into_ folders.
+  - **Interactions:** click to open, `Cmd/Ctrl+Click` or middle-click to open in background tab, `Esc` to go up/close overlays, multi-select (`Shift+Click` toggles a tile, or marquee; `Cmd/Ctrl/Shift`+marquee extends), drag-and-drop to reorder tiles and drop tiles _into_ folders.
   - **Keyboard** (also listed in the `?` sheet and the empty-area menu's `Keyboard shortcuts`; modifiers are `⌘` on macOS, `Ctrl` elsewhere):
     - Search: `/` or `⌘K` / `Ctrl+K`; typing any printable character opens search with it typed (not with `⌘`/`Ctrl`/`Alt` held, not during IME composition, not in dialogs); `?` opens the shortcuts sheet.
     - The grid and the dock are one Tab stop each (roving tabindex). Arrow keys move by the grid's real columns (no wrap; `Down` from a shorter last row lands on the last tile), `Home`/`End` go to the row's ends (`⌘`/`Ctrl` for the first/last tile). `Enter` opens (`⌘Enter` in a background tab), `Space` / `Shift+Space` selects, `Shift+F10` or the Menu key opens the tile's context menu.
@@ -63,7 +63,7 @@ When several tiles are selected, opening (from either a folder or a bookmark til
 
 - **Favorites:**
   - `Layout`: sliders with live values for `Max number of columns`, `Column gap`, `Row gap`.
-  - `Icons`: `Size` (`Small` / `Medium` / `Large`), `Preview folder contents` toggle + `Grid 3x3` / `2x2` + `Background` color + `Opacity` slider, `Clear cache` button.
+  - `Icons`: `Size` (`Small` / `Medium` / `Large`), `Preview folder contents` toggle + `Grid 3x3` / `2x2` + `Background` color + `Opacity` slider, `Icon look` (`Tiles`: `Large ones fill` / `On white`; `In folders`: `Large ones fill` / `On white` / `Always fill`), `Load sharp and missing favicons online` toggle, `Clear cache` button.
   - `Dock`: `Show dock`, `Folder` picker, `Alignment` (`Centered` / `Left`), `Double-click on dock opens folder`, `Background` (`From theme` vs `Color` + `Opacity`).
 - **Theme:**
   - Visual theme gallery: 9 built-in CSS-variable themes (Default White, Default Dark, Graphite, Midnight, Ocean, Forest, Sunset, Lavender, Mint) that differ in tile shape (`square` / `rounded` / `circle`), text contrast, folder previews, top bar, and dock — not only in background color.
@@ -71,6 +71,8 @@ When several tiles are selected, opening (from either a folder or a bookmark til
   - `Background`: `From theme` / `From file` / `Color` + `Text color` (`Auto` / `Light` / `Dark`, stored as `theme.textColorMode`; `Auto`, the default, keeps the theme's text on its own background and picks light or dark text from the brightness of an uploaded image or solid color; configs saved with the earlier `theme` value are read as `Auto`) + optional `Filter` (`Filter active`, `Color`, `Opacity`, blend mode).
 - **Search:**
   - Bookmark search overlay and basic behavior toggles.
+- **Language:**
+  - `Interface language`: `Automatic` (browser UI language) / `English` / `Русский`.
 - **Backup:**
   - `Backup` (export validated JSON including settings + optional base64 wallpaper & custom icons, each icon tagged with its bookmark URL) and `Restore` (Zod-validated import; custom icons are matched by normalized bookmark URL, so they survive a move to another browser where bookmark ids differ, falling back to the id for older backups).
 

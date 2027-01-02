@@ -10,6 +10,6 @@ Thanks for considering a contribution to Tessera!
 
 ## Before Opening a Pull Request
 
-- Run `bun run verify` (`typecheck`, `lint`, `test`, `build`).
+- Run `bun run verify` (`typecheck`, `lint`, `dead-code`, `test`, `build`).
 - For UI or manifest changes, also run `bun run test:e2e`.
 - Keep all code and assets clean-room and MIT-compatible.
