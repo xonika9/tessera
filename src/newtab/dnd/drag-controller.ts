@@ -38,6 +38,13 @@ const AUTO_SCROLL_MIN_SPEED = 120;
 let suppressClick = false;
 let suppressClickTimer: number | undefined;
 let stopWaitingForRelease: (() => void) | null = null;
+let activeSessionCleanup: (() => void) | null = null;
+let isMarqueeActive: () => boolean = () => false;
+
+/** Registers a marquee-active check without creating an import cycle with `marquee.ts`. */
+export function registerMarqueeActiveCheck(check: () => boolean) {
+  isMarqueeActive = check;
+}
 
 function clearSuppressTimer() {
   if (suppressClickTimer === undefined) return;
@@ -69,16 +76,27 @@ function suppressClickUntilAfterUp() {
   suppressClickTimer = window.setTimeout(clearClickSuppression, 0);
 }
 
+function isForeignPointerCancel(ev: PointerEvent, pointerId: number): boolean {
+  // Synthetic `new PointerEvent("pointercancel")` defaults to `pointerId === 0`; treat it as wildcard.
+  if (ev.pointerId === 0 && !ev.isTrusted) return false;
+  return ev.pointerId !== pointerId;
+}
+
 /**
  * After Escape cancels an active drag the pointer button is still down. Suppress the click its
  * release may fire, but clear that suppression if the gesture ends via pointercancel or blur.
  */
-function suppressClickOnNextRelease() {
+function suppressClickOnNextRelease(pointerId: number) {
   cancelPendingReleaseSuppression();
   suppressClick = true;
-  const onPointerUp = () => {
+  const onPointerUp = (ev: PointerEvent) => {
+    if (ev.pointerId !== pointerId) return;
     stopWaiting();
     suppressClickUntilAfterUp();
+  };
+  const onPointerCancel = (ev: PointerEvent) => {
+    if (isForeignPointerCancel(ev, pointerId)) return;
+    onAbort();
   };
   const onAbort = () => {
     stopWaiting();
@@ -86,13 +104,13 @@ function suppressClickOnNextRelease() {
   };
   const stopWaiting = () => {
     window.removeEventListener("pointerup", onPointerUp);
-    window.removeEventListener("pointercancel", onAbort);
+    window.removeEventListener("pointercancel", onPointerCancel);
     window.removeEventListener("blur", onAbort);
     stopWaitingForRelease = null;
   };
   stopWaitingForRelease = stopWaiting;
   window.addEventListener("pointerup", onPointerUp);
-  window.addEventListener("pointercancel", onAbort);
+  window.addEventListener("pointercancel", onPointerCancel);
   window.addEventListener("blur", onAbort);
 }
 
@@ -282,7 +300,10 @@ function autoScrollSpeed(main: HTMLElement, y: number): number {
 /** Wire to `onPointerDown` of a tile; turns into a drag after a few pixels of movement. */
 export function beginTilePointer(event: ReactPointerEvent, nodeId: string) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+  if (useDragStore.getState().active || isMarqueeActive()) return;
+  activeSessionCleanup?.();
   cancelPendingReleaseSuppression();
+  const pointerId = event.pointerId;
   const startX = event.clientX;
   const startY = event.clientY;
   let dragging = false;
@@ -349,7 +370,12 @@ export function beginTilePointer(event: ReactPointerEvent, nodeId: string) {
   };
 
   const onMove = (ev: PointerEvent) => {
+    if (ev.pointerId !== pointerId) return;
     if (!dragging) {
+      if (isMarqueeActive()) {
+        cleanup();
+        return;
+      }
       if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < DRAG_THRESHOLD) return;
       dragging = true;
       const selected = visibleSelection();
@@ -372,16 +398,18 @@ export function beginTilePointer(event: ReactPointerEvent, nodeId: string) {
   };
 
   const cleanup = () => {
+    if (activeSessionCleanup === cleanup) activeSessionCleanup = null;
     stopAutoScroll();
     cancelFrame();
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
-    window.removeEventListener("pointercancel", onCancel);
+    window.removeEventListener("pointercancel", onPointerCancel);
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("blur", onCancel);
   };
 
   const onUp = (ev: PointerEvent) => {
+    if (ev.pointerId !== pointerId) return;
     cleanup();
     if (!dragging) return;
     suppressClickUntilAfterUp();
@@ -398,17 +426,23 @@ export function beginTilePointer(event: ReactPointerEvent, nodeId: string) {
     if (dragging) finish();
   };
 
+  const onPointerCancel = (ev: PointerEvent) => {
+    if (isForeignPointerCancel(ev, pointerId)) return;
+    onCancel();
+  };
+
   const onKey = (ev: KeyboardEvent) => {
     if (ev.key !== "Escape" || !dragging) return;
     ev.preventDefault();
     ev.stopPropagation();
     onCancel();
-    suppressClickOnNextRelease();
+    suppressClickOnNextRelease(pointerId);
   };
 
+  activeSessionCleanup = cleanup;
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
-  window.addEventListener("pointercancel", onCancel);
+  window.addEventListener("pointercancel", onPointerCancel);
   window.addEventListener("keydown", onKey, true);
   window.addEventListener("blur", onCancel);
 }

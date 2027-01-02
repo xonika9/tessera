@@ -159,20 +159,23 @@ describe("lazy overlay keyboard buffering", () => {
 });
 
 describe("resolveEditShortcut", () => {
-  it("matches Latin A/X/C/V by character or physical key under Ctrl and Meta", () => {
+  it("matches Latin A/X/C/V/Z by character or physical key under Ctrl and Meta", () => {
     expect(resolveEditShortcut(press("a", { ctrlKey: true }))).toBe("selectAll");
     expect(resolveEditShortcut(press("x", { metaKey: true, code: "KeyX" }))).toBe("cut");
     expect(resolveEditShortcut(press("C", { ctrlKey: true, code: "KeyC" }))).toBe("copy");
     expect(resolveEditShortcut(press("v", { metaKey: true, code: "KeyV" }))).toBe("paste");
+    expect(resolveEditShortcut(press("z", { metaKey: true, code: "KeyZ" }))).toBe("undo");
+    expect(resolveEditShortcut(press("Z", { ctrlKey: true, code: "KeyZ" }))).toBe("undo");
     expect(resolveEditShortcut(press("c", { ctrlKey: true, code: "KeyJ" }))).toBe("copy");
   });
 
-  it("matches Russian ф, ч, с, м by physical key under Ctrl and Meta", () => {
+  it("matches Russian ф, ч, с, м, я by physical key under Ctrl and Meta", () => {
     const cases: [string, string, EditShortcutAction][] = [
       ["ф", "KeyA", "selectAll"],
       ["ч", "KeyX", "cut"],
       ["с", "KeyC", "copy"],
       ["м", "KeyV", "paste"],
+      ["я", "KeyZ", "undo"],
     ];
     for (const [key, code, action] of cases) {
       expect(resolveEditShortcut(press(key, { ctrlKey: true, code })), key).toBe(action);
@@ -191,8 +194,14 @@ describe("resolveEditShortcut", () => {
       press("a", { ctrlKey: true, metaKey: true }),
       press("ф", { ctrlKey: true, code: "KeyA", isComposing: true }),
       press("a", { ctrlKey: true, keyCode: 229 }),
+      press("z", { metaKey: true, altKey: true, code: "KeyZ" }),
+      press("z", { ctrlKey: true, altKey: true, code: "KeyZ" }),
+      press("z", { ctrlKey: true, metaKey: true, code: "KeyZ" }),
+      press("z", { metaKey: true, shiftKey: true, code: "KeyZ" }),
+      press("z", { metaKey: true, code: "KeyZ", isComposing: true }),
+      press("z", { metaKey: true, code: "KeyZ", keyCode: 229 }),
       press("a"),
-      press("z", { ctrlKey: true, code: "KeyZ" }),
+      press("b", { ctrlKey: true, code: "KeyB" }),
     ]) {
       expect(resolveEditShortcut(event), event.key).toBeNull();
     }

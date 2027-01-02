@@ -1,5 +1,6 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { create } from "zustand";
+import { registerMarqueeActiveCheck, useDragStore } from "#app/newtab/dnd/drag-controller";
 import { useUiStore } from "#app/newtab/state/ui-store";
 
 export interface MarqueeRect {
@@ -10,6 +11,10 @@ export interface MarqueeRect {
 }
 
 export const useMarqueeStore = create<{ rect: MarqueeRect | null }>(() => ({ rect: null }));
+
+let activeMarqueeAbort: (() => void) | null = null;
+
+registerMarqueeActiveCheck(() => useMarqueeStore.getState().rect !== null);
 
 const INTERACTIVE_SELECTOR =
   'button, input, textarea, select, option, a[href], summary, [role="button"], [contenteditable="true"]';
@@ -26,12 +31,16 @@ const intersects = (a: MarqueeRect, b: MarqueeRect) =>
  */
 export function beginMarquee(event: ReactPointerEvent<HTMLElement>) {
   if (event.button !== 0) return;
+  if (useDragStore.getState().active || useMarqueeStore.getState().rect !== null) return;
   const target = event.target as Element;
   if (target.closest("[data-node-id]") || target.closest(INTERACTIVE_SELECTOR)) return;
   const container = event.currentTarget;
   const containerRect = container.getBoundingClientRect();
   const onScrollbar = event.clientX >= containerRect.left + container.clientWidth;
   if (onScrollbar) return;
+
+  activeMarqueeAbort?.();
+  const pointerId = event.pointerId;
 
   const ui = useUiStore.getState();
   const initialSelection = ui.selection.ids;
@@ -96,8 +105,14 @@ export function beginMarquee(event: ReactPointerEvent<HTMLElement>) {
   };
 
   const onMove = (ev: PointerEvent) => {
-    if (done) return;
-    if (!moved && Math.hypot(ev.clientX - startClient.x, ev.clientY - startClient.y) < 4) return;
+    if (done || ev.pointerId !== pointerId) return;
+    if (!moved) {
+      if (useDragStore.getState().active) {
+        abortPending();
+        return;
+      }
+      if (Math.hypot(ev.clientX - startClient.x, ev.clientY - startClient.y) < 4) return;
+    }
     moved = true;
     pointer = { x: ev.clientX, y: ev.clientY };
     update();
@@ -108,12 +123,19 @@ export function beginMarquee(event: ReactPointerEvent<HTMLElement>) {
   };
 
   function detach() {
+    if (activeMarqueeAbort === abortPending) activeMarqueeAbort = null;
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
-    window.removeEventListener("pointercancel", cancel);
+    window.removeEventListener("pointercancel", onPointerCancel);
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("blur", cancel);
     container.removeEventListener("scroll", onScroll);
+  }
+
+  function abortPending() {
+    if (done) return;
+    done = true;
+    detach();
   }
 
   function cancel() {
@@ -124,6 +146,12 @@ export function beginMarquee(event: ReactPointerEvent<HTMLElement>) {
     ui.select([...initialSelection]);
   }
 
+  function onPointerCancel(ev: PointerEvent) {
+    // Synthetic `new PointerEvent("pointercancel")` defaults to `pointerId === 0`; treat it as wildcard.
+    if (ev.pointerId !== pointerId && !(ev.pointerId === 0 && !ev.isTrusted)) return;
+    cancel();
+  }
+
   function onKey(ev: KeyboardEvent) {
     if (ev.key !== "Escape" || done) return;
     ev.preventDefault();
@@ -131,17 +159,18 @@ export function beginMarquee(event: ReactPointerEvent<HTMLElement>) {
     cancel();
   }
 
-  function onUp() {
-    if (done) return;
+  function onUp(ev: PointerEvent) {
+    if (done || ev.pointerId !== pointerId) return;
     done = true;
     detach();
     if (moved) useMarqueeStore.setState({ rect: null });
     else if (!additive) ui.clearSelection();
   }
 
+  activeMarqueeAbort = abortPending;
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
-  window.addEventListener("pointercancel", cancel);
+  window.addEventListener("pointercancel", onPointerCancel);
   window.addEventListener("keydown", onKey, true);
   window.addEventListener("blur", cancel);
   container.addEventListener("scroll", onScroll, { passive: true });

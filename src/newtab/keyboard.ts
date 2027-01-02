@@ -101,13 +101,14 @@ export function resolveGlobalKey(
   return null;
 }
 
-export type EditShortcutAction = "selectAll" | "cut" | "copy" | "paste";
+export type EditShortcutAction = "selectAll" | "cut" | "copy" | "paste" | "undo";
 
 const EDIT_SHORTCUT_KEYS: Record<string, EditShortcutAction> = {
   a: "selectAll",
   x: "cut",
   c: "copy",
   v: "paste",
+  z: "undo",
 };
 
 const EDIT_SHORTCUT_CODES: Record<string, EditShortcutAction> = {
@@ -115,6 +116,7 @@ const EDIT_SHORTCUT_CODES: Record<string, EditShortcutAction> = {
   KeyX: "cut",
   KeyC: "copy",
   KeyV: "paste",
+  KeyZ: "undo",
 };
 
 function lookupEditShortcut(event: KeyLike): EditShortcutAction | null {
@@ -126,8 +128,8 @@ function lookupEditShortcut(event: KeyLike): EditShortcutAction | null {
 }
 
 /**
- * `⌘`/`Ctrl` + A/X/C/V by the character typed or the physical key, so the shortcuts keep
- * working on non-Latin layouts (Russian `ф`, `ч`, `с`, `м`). Rejects extra modifiers
+ * `⌘`/`Ctrl` + A/X/C/V/Z by the character typed or the physical key, so the shortcuts keep
+ * working on non-Latin layouts (Russian `ф`, `ч`, `с`, `м`, `я`). Rejects extra modifiers
  * (`Alt`, `Shift`), both Ctrl and Meta together, and IME composition.
  */
 export function resolveEditShortcut(event: KeyLike): EditShortcutAction | null {

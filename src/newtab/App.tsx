@@ -8,6 +8,7 @@ import { DragGhost, Marquee } from "#app/newtab/components/Overlays";
 import { Toaster } from "#app/newtab/components/Toaster";
 import { TopBar } from "#app/newtab/components/TopBar";
 import { DialogHost } from "#app/newtab/dialogs/DialogHost";
+import { useDragStore } from "#app/newtab/dnd/drag-controller";
 import { reloadAllCustomIcons, reloadCustomIcon } from "#app/newtab/favicon/custom-icons";
 import {
   forgetFaviconHost,
@@ -28,7 +29,7 @@ import {
   preloadInteractionChunks,
   searchOverlayEntry,
 } from "#app/newtab/lazy-components";
-import { beginMarquee } from "#app/newtab/marquee";
+import { beginMarquee, useMarqueeStore } from "#app/newtab/marquee";
 import { openContextMenu } from "#app/newtab/menus";
 import {
   retryBookmarksSync,
@@ -81,7 +82,7 @@ function focusedTileId(): string | null {
 }
 
 /** Global shortcuts; menus, dialogs, and search handle their own keys while open. */
-function handleKeyDown(event: KeyboardEvent) {
+export function handleKeyDown(event: KeyboardEvent) {
   if (event.defaultPrevented) return;
   const ui = useUiStore.getState();
   const overlay: OverlayKind | null =
@@ -108,11 +109,11 @@ function handleKeyDown(event: KeyboardEvent) {
     return;
   }
   if (hasOverlay() || isEditable(event.target)) return;
+  if (useDragStore.getState().active || useMarqueeStore.getState().rect !== null) return;
   // Search and other global shortcuts must not act before config and bookmarks load.
   if (!useConfigStore.getState().loaded || !useBookmarksStore.getState().loaded) return;
   const bookmarks = useBookmarksStore.getState();
   const folderId = bookmarks.path[bookmarks.path.length - 1];
-  const mod = event.metaKey || event.ctrlKey;
 
   const global = resolveGlobalKey(event, {
     searchEnabled: useConfigStore.getState().config.search.enabled,
@@ -149,8 +150,7 @@ function handleKeyDown(event: KeyboardEvent) {
   } else if (shortcut === "paste" && folderId && ui.clipboard) {
     event.preventDefault();
     void paste(folderId);
-  } else if (mod && !event.shiftKey && (event.key.toLowerCase() === "z" || event.code === "KeyZ")) {
-    // `event.code` keeps it working on non-Latin layouts (Russian "я").
+  } else if (shortcut === "undo") {
     event.preventDefault();
     void undoLast();
   }
