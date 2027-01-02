@@ -171,6 +171,7 @@ function publicHostFromUrl(url: URL): string | null {
   if (url.username || url.password) return null;
   const host = url.hostname.toLowerCase().replace(/\.$/, "");
   if (!host.includes(".")) return null;
+  if (host.startsWith(".") || host.endsWith(".") || host.includes("..")) return null;
   // Any IP literal (IPv4 or bracketed IPv6) stays local; public IPs rarely have favicons worth fetching.
   if (host.startsWith("[") || /^[\d.]+$/.test(host)) return null;
   if (hasPrivateSuffix(host)) return null;

@@ -76,6 +76,7 @@ describe("getPublicHost", () => {
     ["https://www.example.org/foo", "www.example.org"],
     ["https://mytest.com", "mytest.com"],
     ["https://test.example.com", "test.example.com"],
+    ["https://example.com./", "example.com"],
   ])("allows public host %s", (url, host) => {
     expect(getPublicHost(url)).toBe(host);
   });
@@ -118,9 +119,22 @@ describe("getPublicHost", () => {
     "https://SHARP.TEST/",
     "https://Hidden.Onion/",
     "https://wiki.invalid./",
+    "https://printer.local./",
     "https://a.b.example.test./",
     "https://www.example./",
   ])("blocks reserved host %s case-insensitively and despite a trailing dot", (url) => {
+    expect(getPublicHost(url)).toBeNull();
+  });
+
+  it.each([
+    "https://foo.local..",
+    "https://foo.internal..",
+    "https://foo.onion..",
+    "https://foo.test..",
+    "http://example.com../",
+    "https://.example.com/",
+    "https://a..b.com/",
+  ])("rejects malformed host %s with empty labels", (url) => {
     expect(getPublicHost(url)).toBeNull();
   });
 });
