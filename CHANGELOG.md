@@ -7,18 +7,34 @@ Record user-facing changes under `Unreleased`; a release moves them into a new d
 
 ### Highlights
 
-- Serialized bookmark mutations (`paste`, `deleteNodes`, `dropNodes`, `moveNodes`) with Undo on a shared queue, reading the latest bookmark tree before applying edits so overlapping actions never interleave.
-- Enforced custom icon dimension and pixel limits (up to 4,096 px per side and 16,777,216 px total) before full raster decode, and reused `probeImage` during backup image validation; updated `background.sizeError` (English and Russian) to mention the 67 MP total pixel limit.
-- Hardened navigation, dialogs, and cross-page state: guarded pending async `history.back()` steps and validated `popstate` entries before updating the history stack; handled `openSettings` follow-up section races and vanished-window recovery; serialized recent-bookmark saves under a cross-page lock (`RECENTS_LOCK`) and deferred out-of-order sync reads; recovered `MoveDialog` and `DeleteDialog` on external deletions (filtering to surviving items in `MoveDialog`) via a shared `useCloseIfMissing` hook across dialogs that restores focus without closing newer dialogs.
-- Hardened input and theme edge cases: guarded drag-and-drop and marquee pointer sessions by `pointerId` and against overlapping gestures, blocked global shortcuts during active drags or marquees, routed `Cmd/Ctrl+Z` undo through `resolveEditShortcut`, cleared stale cached backdrop text tone when a wallpaper is missing or unreadable, and rejected malformed hostnames with empty labels (leading/trailing dots or `..`) in `getPublicHost`.
-- Improved storage performance: coalesced cold-load favicon cache IndexedDB writes into batched updates (skipping stale generations) and batched `readCustomIcons` with `store.getMany` (deduplicating IDs with per-key fallback).
-- Aligned documentation and CI step naming (`CONTRIBUTING.md`, `SECURITY.md`, `docs/SPEC.md`, `.github/workflows/validate.yml`) with `dead-code` checks and current Settings wording, and sped up mock-only Playwright E2E specs with a worker-scoped Chromium context, isolated `page.clock` test, and hardened teardown.
-
 ### Install / update
 
 ### Compatibility
 
 ### Breaking changes
+
+## 27.1.2.1 - 2027-01-02
+
+### Highlights
+
+- Serialized bookmark mutations (`paste`, `deleteNodes`, `dropNodes`, `moveNodes`) with Undo on a shared queue, reading the latest bookmark tree before applying edits so overlapping actions never interleave.
+- Enforced custom icon dimension and pixel limits (up to 4,096 px per side and 16,777,216 px total) before full raster decode, and reused `probeImage` during backup image validation; updated `background.sizeError` (English and Russian) to mention the 67 MP total pixel limit.
+- Hardened navigation, dialogs, and cross-page state: guarded pending async `history.back()` steps and validated `popstate` entries before updating the history stack; handled `openSettings` follow-up section races and vanished-window recovery; serialized recent-bookmark saves under a cross-page lock (`RECENTS_LOCK`) and deferred out-of-order sync reads; recovered `MoveDialog` and `DeleteDialog` on external deletions (filtering to surviving items in `MoveDialog`) via a shared `useCloseIfMissing` hook across dialogs that restores focus without closing newer dialogs.
+- Hardened input and theme edge cases: guarded drag-and-drop and marquee pointer sessions by `pointerId` and against overlapping gestures, blocked global shortcuts during active drags or marquees, routed `Cmd/Ctrl+Z` undo through `resolveEditShortcut`, cleared stale cached backdrop text tone when a wallpaper is missing or unreadable, and rejected malformed hostnames with empty labels (leading/trailing dots or `..`) in `getPublicHost`.
+- Improved storage performance: coalesced cold-load favicon cache IndexedDB writes into batched updates (skipping stale generations) and batched `readCustomIcons` with `store.getMany` (deduplicating IDs with per-key fallback).
+- Aligned documentation and CI step naming (`CONTRIBUTING.md`, `SECURITY.md`, `docs/SPEC.md`, `.github/workflows/validate.yml`) with `dead-code` checks and current Settings wording, moved build-only `shadcn` into `devDependencies`, and sped up mock-only Playwright E2E specs with a worker-scoped Chromium context, isolated `page.clock` test, and hardened teardown.
+
+### Install / update
+
+- Download `tessera-v27.1.2.1-mv3.zip` from the GitHub release, unzip it over the folder of the previous version, and press "Reload" on the extension card in `chrome://extensions`; settings, wallpaper, and custom icons stay in the browser profile.
+
+### Compatibility
+
+- Same as 26.12.30.1; permissions are unchanged.
+
+### Breaking changes
+
+- None.
 
 ## 26.12.30.1 - 2026-12-30
 
