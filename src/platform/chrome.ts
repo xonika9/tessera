@@ -127,6 +127,7 @@ export function createChromePlatform(): PlatformAdapters {
       }
     };
     let createdWindowId: number | undefined;
+    let createdTabId: number | undefined;
 
     const openNewWindow = async () => {
       const section = latestSettingsSection;
@@ -154,6 +155,7 @@ export function createChromePlatform(): PlatformAdapters {
       }
       settingsApplied = applied;
       createdWindowId = created?.id;
+      createdTabId = created?.tabs?.[0]?.id;
       if (createdWindowId === undefined && settingsApplied < settingsRequested) {
         applyLatestSettingsSection();
       }
@@ -161,9 +163,43 @@ export function createChromePlatform(): PlatformAdapters {
 
     while (settingsApplied < settingsRequested) {
       if (createdWindowId !== undefined) {
-        await chrome.windows.update(createdWindowId, { focused: true });
-        applyLatestSettingsSection();
-        continue;
+        const windowId = createdWindowId;
+        const tabId = createdTabId;
+        try {
+          await chrome.windows.update(windowId, { focused: true });
+          const section = latestSettingsSection;
+          const applied = settingsRequested;
+          if (section && tabId !== undefined && tabId !== -1) {
+            await chrome.tabs.update(tabId, { url: `${base}#${section}` });
+          }
+          if (section) broadcast({ type: "settings-section", section });
+          settingsApplied = applied;
+          continue;
+        } catch (error) {
+          let current: Awaited<ReturnType<typeof findOpen>>;
+          try {
+            current = await findOpen();
+          } catch {
+            throw error;
+          }
+          const sameWindow =
+            current &&
+            current.windowId === windowId &&
+            (tabId === undefined || tabId === -1 || current.tabId === tabId);
+          if (sameWindow) {
+            throw error;
+          }
+          createdWindowId = undefined;
+          createdTabId = undefined;
+          if (!current) {
+            // The newly created window closed before follow-up focus/navigation; create a fresh one.
+            await openNewWindow();
+            continue;
+          }
+          await focusOpenContext(current);
+          applyLatestSettingsSection();
+          continue;
+        }
       }
       const open = await findOpen();
       if (open) {

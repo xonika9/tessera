@@ -15,7 +15,9 @@ const settingsContext = (windowId: number, tabId = windowId + 100) =>
 interface ChromeHandlers {
   getContexts: () => Promise<chrome.runtime.ExtensionContext[]>;
   update?: (windowId: number, info: chrome.windows.UpdateInfo) => Promise<unknown>;
-  create?: (info: chrome.windows.CreateData) => Promise<{ id?: number }>;
+  create?: (
+    info: chrome.windows.CreateData,
+  ) => Promise<{ id?: number; tabs?: Array<{ id?: number }> }>;
   getLastFocused?: (query?: chrome.windows.QueryOptions) => Promise<Partial<chrome.windows.Window>>;
   tabsUpdate?: (tabId: number, info: chrome.tabs.UpdateProperties) => Promise<unknown>;
 }
@@ -310,5 +312,105 @@ describe("openSettings", () => {
       height: SETTINGS_WINDOW.height,
       focused: true,
     });
+  });
+
+  it("updates the created tab URL when a follow-up section arrives while windows.create is in flight", async () => {
+    const createStarted = deferred<void>();
+    const createGate = deferred<{ id?: number; tabs?: Array<{ id?: number }> }>();
+    const { broadcasts, create, update, tabsUpdate } = installChrome({
+      getContexts: async () => [],
+      create: async () => {
+        createStarted.resolve();
+        return createGate.promise;
+      },
+    });
+    const platform = createChromePlatform();
+
+    const first = platform.tabs.openSettings("layout");
+    await createStarted.promise;
+    const second = platform.tabs.openSettings("backup");
+    createGate.resolve({ id: 42, tabs: [{ id: 142 }] });
+    await Promise.all([first, second]);
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ url: `${BASE}#layout` }));
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(42, { focused: true });
+    expect(tabsUpdate).toHaveBeenCalledTimes(1);
+    expect(tabsUpdate).toHaveBeenCalledWith(142, { url: `${BASE}#backup` });
+    expect(broadcasts).toEqual([{ type: "settings-section", section: "backup" }]);
+  });
+
+  it("recreates the settings window when the newly created window closes before follow-up focus", async () => {
+    const createStarted = deferred<void>();
+    const createGate = deferred<{ id?: number; tabs?: Array<{ id?: number }> }>();
+    let createCalls = 0;
+    const { getContexts, create, update, tabsUpdate } = installChrome({
+      getContexts: async () => [],
+      create: async () => {
+        createCalls += 1;
+        if (createCalls === 1) {
+          createStarted.resolve();
+          return createGate.promise;
+        }
+        return { id: 43, tabs: [{ id: 143 }] };
+      },
+      update: async (windowId) => {
+        if (windowId === 42) throw new Error("No window with id: 42.");
+        return {};
+      },
+    });
+    const platform = createChromePlatform();
+
+    const first = platform.tabs.openSettings("layout");
+    await createStarted.promise;
+    const second = platform.tabs.openSettings("backup");
+    createGate.resolve({ id: 42, tabs: [{ id: 142 }] });
+    await Promise.all([first, second]);
+
+    expect(getContexts).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(42, { focused: true });
+    expect(tabsUpdate).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenNthCalledWith(1, expect.objectContaining({ url: `${BASE}#layout` }));
+    expect(create).toHaveBeenNthCalledWith(2, expect.objectContaining({ url: `${BASE}#backup` }));
+  });
+
+  it("recreates the settings window when the newly created tab vanishes before follow-up navigation", async () => {
+    const createStarted = deferred<void>();
+    const createGate = deferred<{ id?: number; tabs?: Array<{ id?: number }> }>();
+    let createCalls = 0;
+    const { getContexts, create, update, tabsUpdate } = installChrome({
+      getContexts: async () => [],
+      create: async () => {
+        createCalls += 1;
+        if (createCalls === 1) {
+          createStarted.resolve();
+          return createGate.promise;
+        }
+        return { id: 43, tabs: [{ id: 143 }] };
+      },
+      tabsUpdate: async (tabId) => {
+        if (tabId === 142) throw new Error("No tab with id: 142.");
+        return {};
+      },
+    });
+    const platform = createChromePlatform();
+
+    const first = platform.tabs.openSettings("layout");
+    await createStarted.promise;
+    const second = platform.tabs.openSettings("backup");
+    createGate.resolve({ id: 42, tabs: [{ id: 142 }] });
+    await Promise.all([first, second]);
+
+    expect(getContexts).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(42, { focused: true });
+    expect(tabsUpdate).toHaveBeenCalledTimes(1);
+    expect(tabsUpdate).toHaveBeenCalledWith(142, { url: `${BASE}#backup` });
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenNthCalledWith(1, expect.objectContaining({ url: `${BASE}#layout` }));
+    expect(create).toHaveBeenNthCalledWith(2, expect.objectContaining({ url: `${BASE}#backup` }));
   });
 });
