@@ -16,16 +16,17 @@ const sameRoute = (a: string[] | undefined, b: string[]) =>
 const isPath = (value: unknown): value is string[] =>
   Array.isArray(value) && Array.from(value).every((id) => typeof id === "string");
 
-/** The entry this page left in `history.state` before a reload or a visit to another site. */
-function savedEntry(): Partial<HistoryEntry> {
-  const saved = history.state as {
+/** Parses a history state entry left by this page, dropping malformed fields. */
+function parseEntry(raw: unknown): Partial<HistoryEntry> {
+  if (!raw || typeof raw !== "object") return {};
+  const saved = raw as {
     tesseraPath?: unknown;
     tesseraIndex?: unknown;
     tesseraTrail?: unknown;
-  } | null;
-  const path = saved?.tesseraPath;
-  const index = saved?.tesseraIndex;
-  const trail = saved?.tesseraTrail;
+  };
+  const path = saved.tesseraPath;
+  const index = saved.tesseraIndex;
+  const trail = saved.tesseraTrail;
   return {
     tesseraPath: isPath(path) ? path : undefined,
     tesseraIndex:
@@ -54,8 +55,21 @@ export function startHistorySync(): () => void {
   let position = 0;
   /** Set while a path change comes from Back/Forward (or a step back we triggered). */
   let applyingHistoryStep = false;
+  /** True while an async `history.back()` we triggered is waiting for its `popstate`. */
+  let pendingBack = false;
+
+  const applyPath = (path: string[]) => {
+    if (sameRoute(useBookmarksStore.getState().path, path)) return;
+    applyingHistoryStep = true;
+    try {
+      useBookmarksStore.setState({ path });
+    } finally {
+      applyingHistoryStep = false;
+    }
+  };
 
   const record = (path: string[], mode: "push" | "replace") => {
+    pendingBack = false;
     if (mode === "push") {
       stack = [...stack.slice(0, position + 1), path];
       position = stack.length - 1;
@@ -76,7 +90,7 @@ export function startHistorySync(): () => void {
 
   const start = () => {
     const state = useBookmarksStore.getState();
-    const saved = savedEntry();
+    const saved = parseEntry(history.state);
     // A root folder has no hash, so after a reload only the saved entry knows which one it was.
     const restored =
       saved.tesseraPath && !folderFromHash(state.index)
@@ -90,9 +104,7 @@ export function startHistorySync(): () => void {
         ? saved.tesseraTrail.map((item) => [...item])
         : [];
     record(path, "replace");
-    if (sameRoute(state.path, path)) return;
-    applyingHistoryStep = true;
-    useBookmarksStore.setState({ path });
+    applyPath(path);
   };
 
   const stopStore = useBookmarksStore.subscribe((state, prev) => {
@@ -102,10 +114,7 @@ export function startHistorySync(): () => void {
       return;
     }
     if (sameRoute(prev.path, state.path)) return;
-    if (applyingHistoryStep) {
-      applyingHistoryStep = false;
-      return;
-    }
+    if (applyingHistoryStep) return;
     // A bookmarks reload (new index) only repairs the path: no new history step.
     if (state.index !== prev.index) {
       record(state.path, "replace");
@@ -113,39 +122,44 @@ export function startHistorySync(): () => void {
     }
     if (position > 0 && sameRoute(stack[position - 1], state.path)) {
       // Undo the store change and let Back apply it, so history stays a clean stack.
-      applyingHistoryStep = true;
-      useBookmarksStore.setState({ path: prev.path });
-      history.back();
+      applyPath(prev.path);
+      if (pendingBack) return;
+      pendingBack = true;
+      try {
+        history.back();
+      } catch (error) {
+        pendingBack = false;
+        throw error;
+      }
       return;
     }
     record(state.path, "push");
   });
 
   const onPopState = (event: PopStateEvent) => {
-    const entry = event.state as Partial<HistoryEntry> | null;
-    if (!entry?.tesseraPath || entry.tesseraIndex === undefined) return;
-    position = entry.tesseraIndex;
-    if (
-      Array.isArray(entry.tesseraTrail) &&
-      entry.tesseraTrail.length === position + 1 &&
-      Array.from(entry.tesseraTrail).every(isPath)
-    ) {
-      stack = entry.tesseraTrail.map((item) => [...item]);
-    }
+    pendingBack = false;
+    const entry = parseEntry(event.state);
+    if (!entry.tesseraPath || entry.tesseraIndex === undefined) return;
     const state = useBookmarksStore.getState();
+    if (!state.loaded) return;
     // The folder may have been moved or deleted since: rebuild its current trail.
     const path = currentPathTo(state.index, entry.tesseraPath);
     if (!path) return;
+    position = entry.tesseraIndex;
+    if (entry.tesseraTrail && entry.tesseraTrail.length === position + 1) {
+      stack = entry.tesseraTrail.map((item) => [...item]);
+    }
     // Keep this history entry and its URL in sync with the resolved trail without
     // adding a step (deepest surviving ancestor, or the moved folder's new path).
     record(path, "replace");
-    applyingHistoryStep = !sameRoute(state.path, path);
-    useBookmarksStore.setState({ path });
+    applyPath(path);
   };
   window.addEventListener("popstate", onPopState);
 
   if (useBookmarksStore.getState().loaded) start();
   return () => {
+    pendingBack = false;
+    applyingHistoryStep = false;
     stopStore();
     window.removeEventListener("popstate", onPopState);
   };
