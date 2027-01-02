@@ -57,14 +57,24 @@ async function downscale(file: Blob): Promise<Blob> {
  * IndexedDB directly: the tiles' snapshot may be older than what is about to be deleted.
  */
 export async function readCustomIcons(ids: string[]): Promise<Map<string, Blob>> {
+  const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length === 0) return new Map();
   const store = getKeyValueStore();
   const found = new Map<string, Blob>();
-  await Promise.all(
-    ids.map(async (id) => {
-      const blob = await store.get<Blob>(iconKey(id)).catch(() => undefined);
+  try {
+    const blobs = await store.getMany<Blob>(uniqueIds.map(iconKey));
+    uniqueIds.forEach((id, i) => {
+      const blob = blobs[i];
       if (blob) found.set(id, blob);
-    }),
-  );
+    });
+  } catch {
+    await Promise.all(
+      uniqueIds.map(async (id) => {
+        const blob = await store.get<Blob>(iconKey(id)).catch(() => undefined);
+        if (blob) found.set(id, blob);
+      }),
+    );
+  }
   return found;
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MAX_ICON_EDGE, setCustomIcon } from "#app/newtab/favicon/custom-icons";
+import { MAX_ICON_EDGE, readCustomIcons, setCustomIcon } from "#app/newtab/favicon/custom-icons";
 import {
   decode,
   exceedsMaxPixels,
@@ -171,5 +171,79 @@ describe("custom icon dimension limits", () => {
     expect(drawnCanvas).toEqual({ width: MAX_ICON_EDGE, height: MAX_ICON_EDGE });
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:icon-test");
     expect(await getKeyValueStore().get<Blob>(`${KV_KEYS.iconPrefix}1-1`)).toBeInstanceOf(Blob);
+  });
+});
+
+describe("readCustomIcons", () => {
+  const ids = ["read-1", "read-2", "read-3"];
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    const store = getKeyValueStore();
+    await Promise.all(ids.map((id) => store.delete(`${KV_KEYS.iconPrefix}${id}`)));
+  });
+
+  it("batches reads with a single getMany call, deduplicates ids, and omits missing entries", async () => {
+    const store = getKeyValueStore();
+    const blob1 = new Blob(["one"], { type: "image/png" });
+    const blob3 = new Blob(["three"], { type: "image/png" });
+    await store.set(`${KV_KEYS.iconPrefix}read-1`, blob1);
+    await store.set(`${KV_KEYS.iconPrefix}read-3`, blob3);
+
+    const getMany = vi.spyOn(store, "getMany");
+    const get = vi.spyOn(store, "get");
+
+    const result = await readCustomIcons(["read-1", "read-2", "read-1", "read-3", "read-2"]);
+
+    expect(getMany).toHaveBeenCalledTimes(1);
+    expect(getMany).toHaveBeenCalledWith([
+      `${KV_KEYS.iconPrefix}read-1`,
+      `${KV_KEYS.iconPrefix}read-2`,
+      `${KV_KEYS.iconPrefix}read-3`,
+    ]);
+    expect(get).not.toHaveBeenCalled();
+    expect(result).toEqual(
+      new Map([
+        ["read-1", blob1],
+        ["read-3", blob3],
+      ]),
+    );
+  });
+
+  it("falls back to per-key reads when getMany rejects and ignores failing keys", async () => {
+    const store = getKeyValueStore();
+    const blob1 = new Blob(["one"], { type: "image/png" });
+    const blob3 = new Blob(["three"], { type: "image/png" });
+    await store.set(`${KV_KEYS.iconPrefix}read-1`, blob1);
+    await store.set(`${KV_KEYS.iconPrefix}read-3`, blob3);
+
+    vi.spyOn(store, "getMany").mockRejectedValueOnce(new Error("batch read failed"));
+    const originalGet = store.get.bind(store);
+    const get = vi.spyOn(store, "get").mockImplementation(async (key) => {
+      if (key === `${KV_KEYS.iconPrefix}read-2`) throw new Error("entry unreadable");
+      return originalGet(key);
+    });
+
+    const result = await readCustomIcons(["read-1", "read-2", "read-3", "read-1"]);
+
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(result).toEqual(
+      new Map([
+        ["read-1", blob1],
+        ["read-3", blob3],
+      ]),
+    );
+  });
+
+  it("returns an empty map for empty ids without reading the store", async () => {
+    const store = getKeyValueStore();
+    const getMany = vi.spyOn(store, "getMany");
+    const get = vi.spyOn(store, "get");
+
+    const result = await readCustomIcons([]);
+
+    expect(result).toEqual(new Map());
+    expect(getMany).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
   });
 });
