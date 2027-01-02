@@ -253,7 +253,8 @@ const en = {
   "background.noFile": "No file selected",
   "background.fileError": "Choose an image file up to 20 MB",
   "background.readError": "This image could not be read. Choose another file.",
-  "background.sizeError": "This image is too large. Choose an image up to 16384 px on each side.",
+  "background.sizeError":
+    "This image is too large. Choose an image up to 16,384 px per side and 67 MP total.",
   "background.saveError": "Could not save the image. Please try again.",
   "background.filter": "Filter",
   "background.filterActive": "Filter active",
@@ -568,7 +569,7 @@ const ru: Record<MessageKey, Message> = {
   "background.fileError": "Выберите картинку размером до 20 МБ",
   "background.readError": "Не удалось прочитать картинку. Выберите другой файл.",
   "background.sizeError":
-    "Картинка слишком большая. Выберите картинку до 16 384 пикселей по стороне.",
+    "Картинка слишком большая. Выберите картинку до 16 384 пикселей по стороне и до 67 Мп.",
   "background.saveError": "Не удалось сохранить картинку. Попробуйте ещё раз.",
   "background.filter": "Фильтр",
   "background.filterActive": "Включить фильтр",
