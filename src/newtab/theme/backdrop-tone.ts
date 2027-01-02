@@ -151,6 +151,14 @@ function writeCachedTone(key: string, tone: TextTone) {
   }
 }
 
+function clearCachedTone() {
+  try {
+    localStorage.removeItem(storageKey());
+  } catch {
+    // Storage may be unavailable; the cache is only an optimization.
+  }
+}
+
 function useViewport() {
   const [viewport, setViewport] = useState(() => ({
     width: window.innerWidth,
@@ -235,6 +243,7 @@ export function useBackdropTone(): TextTone | null {
     });
     setMeasured((prev) => (prev?.key === key && prev.tone === tone ? prev : { key, tone }));
     if (tone) writeCachedTone(key, tone);
+    else clearCachedTone();
   }, [
     active,
     themeId,
@@ -252,6 +261,6 @@ export function useBackdropTone(): TextTone | null {
   ]);
 
   if (!active) return null;
-  if (measured?.key === key && measured.tone) return measured.tone;
+  if (measured?.key === key) return measured.tone;
   return readStartupToneSync(key);
 }
