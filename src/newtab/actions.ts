@@ -105,8 +105,43 @@ function recordUndo(message: string, entry: UndoEntry) {
   });
 }
 
-/** Serializes undos so a rapid second one waits for the first bookmark write to finish. */
-let undoTail: Promise<unknown> = Promise.resolve();
+/**
+ * Serializes bookmark mutations (`paste`, `deleteNodes`, `dropNodes`, `moveNodes`) and `undoLast`
+ * on a single FIFO queue so overlapping actions never interleave bookmark writes or undo entries.
+ * When idle, the operation runs synchronously up to its first `await` so callers (like `paste`)
+ * capture current UI state (e.g. clipboard) before returning.
+ */
+let mutationTail: Promise<void> | null = null;
+
+function enqueueMutation<T>(run: () => Promise<T>): Promise<T> {
+  const prev = mutationTail;
+  let result: Promise<T>;
+  if (prev === null) {
+    try {
+      result = run();
+    } catch (error) {
+      result = Promise.reject(error);
+    }
+  } else {
+    result = prev.then(run);
+  }
+  let tail: Promise<void>;
+  const clear = () => {
+    if (mutationTail === tail) mutationTail = null;
+  };
+  tail = result.then(clear, clear);
+  mutationTail = tail;
+  return result;
+}
+
+/** Reads the latest bookmark tree, falling back to the synced store snapshot if reload fails. */
+async function currentIndex(bookmarks: BookmarksAdapter): Promise<NodeIndex> {
+  try {
+    return indexTree(await bookmarks.getTree());
+  } catch {
+    return useBookmarksStore.getState().index;
+  }
+}
 
 async function runUndoLast(): Promise<boolean> {
   const entry = popUndo();
@@ -134,12 +169,7 @@ async function runUndoLast(): Promise<boolean> {
 
 /** Reverts the most recent recorded edit (`⌘Z` / `Ctrl+Z` and the toast's Undo button). */
 export function undoLast(): Promise<boolean> {
-  const result = undoTail.then(runUndoLast);
-  undoTail = result.then(
-    () => undefined,
-    () => undefined,
-  );
-  return result;
+  return enqueueMutation(runUndoLast);
 }
 
 const rebound = (ids: ReadonlyMap<string, string>, id: string) => ids.get(id) ?? id;
@@ -303,11 +333,11 @@ async function removePastedCopies(
 /** Root id of each pasted copy → old id → new id for everything in that copy. */
 type PastedCopies = ReadonlyMap<string, ReadonlyMap<string, string>>;
 
-export async function paste(parentId: string, afterId?: string) {
+async function runPaste(parentId: string, afterId?: string) {
   const { clipboard, setClipboard } = useUiStore.getState();
   if (!clipboard) return;
   const { bookmarks } = getPlatform();
-  const { index } = useBookmarksStore.getState();
+  const index = await currentIndex(bookmarks);
   const ids = topLevelIds(index, clipboard.ids);
   if (ids.length === 0) return;
   const before = clipboard.mode === "cut" ? snapshotPositions(index, ids) : [];
@@ -377,9 +407,15 @@ export async function paste(parentId: string, afterId?: string) {
   }
 }
 
-export async function deleteNodes(ids: string[]) {
+export function paste(parentId: string, afterId?: string): Promise<void> {
+  return enqueueMutation(() => runPaste(parentId, afterId));
+}
+
+async function runDeleteNodes(ids: string[]) {
   const { bookmarks } = getPlatform();
-  const roots = snapshotDeleted(useBookmarksStore.getState().index, ids);
+  const index = await currentIndex(bookmarks);
+  const roots = snapshotDeleted(index, ids);
+  if (roots.length === 0) return;
   // Read before the delete starts; Undo is registered right after the delete, without waiting.
   const iconsRead = readCustomIcons(deletedNodeIds(roots));
   const deleted: DeletedItem[] = [];
@@ -482,6 +518,10 @@ export async function deleteNodes(ids: string[]) {
   }
 }
 
+export function deleteNodes(ids: string[]): Promise<void> {
+  return enqueueMutation(() => runDeleteNodes(ids));
+}
+
 export type DropTarget =
   | { kind: "into"; folderId: string }
   | { kind: "reorder"; parentId: string; overId: string | null; side: "before" | "after" };
@@ -493,18 +533,19 @@ export function isValidDrop(ids: string[], target: DropTarget): boolean {
 }
 
 async function performDrop(ids: string[], target: DropTarget): Promise<Set<string>> {
-  if (!isValidDrop(ids, target)) return new Set();
-  const { index } = useBookmarksStore.getState();
+  const index = await currentIndex(getPlatform().bookmarks);
+  const folderId = target.kind === "into" ? target.folderId : target.parentId;
   const selected = topLevelIds(index, ids);
+  if (selected.length === 0 || !canMoveInto(index, selected, folderId)) return new Set();
   if (target.kind === "into") {
-    const moving = selected.filter((id) => node(id)?.parentId !== target.folderId);
+    const moving = selected.filter((id) => index.get(id)?.parentId !== target.folderId);
     return moveWithUndo(
       index,
       moving,
       moving.map((id) => ({ id, destination: { parentId: target.folderId } })),
     );
   }
-  const parent = node(target.parentId);
+  const parent = index.get(target.parentId);
   const children = (parent?.children ?? []).map((c: BookmarkNode) => c.id);
   const anchor =
     target.overId === null ? null : anchorFor(children, selected, target.overId, target.side);
@@ -516,16 +557,22 @@ async function performDrop(ids: string[], target: DropTarget): Promise<Set<strin
 }
 
 /** Moves dragged nodes into a folder (appended) or to a slot next to another tile. */
-export async function dropNodes(ids: string[], target: DropTarget) {
-  await performDrop(ids, target);
+export function dropNodes(ids: string[], target: DropTarget): Promise<void> {
+  return enqueueMutation(async () => {
+    await performDrop(ids, target);
+  });
 }
 
-/** "Move to…": appends the nodes to a folder and drops the moved ids from the selection. */
-export async function moveNodes(ids: string[], folderId: string) {
+async function runMoveNodes(ids: string[], folderId: string) {
   const moved = await performDrop(ids, { kind: "into", folderId });
   if (moved.size === 0) return;
   const ui = useUiStore.getState();
   const remaining = ui.selection.ids.filter((id) => !moved.has(id));
   if (remaining.length === 0) ui.clearSelection();
   else if (remaining.length !== ui.selection.ids.length) ui.select(remaining);
+}
+
+/** "Move to…": appends the nodes to a folder and drops the moved ids from the selection. */
+export function moveNodes(ids: string[], folderId: string): Promise<void> {
+  return enqueueMutation(() => runMoveNodes(ids, folderId));
 }

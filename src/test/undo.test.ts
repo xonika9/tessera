@@ -1278,6 +1278,240 @@ describe("actions with undo and toast", () => {
     updateSpy.mockRestore();
   });
 
+  it("serializes overlapping cut-paste calls so only one move batch and one undo entry run", async () => {
+    await synced();
+    const index = await fresh();
+    const beforeRoot = titles(index, "1");
+    const reading = byTitle(index, "Reading list").id;
+    const beforeReading = titles(index, reading);
+    const ids = ["X", "VK"].map((t) => byTitle(index, t).id);
+    useUiStore.getState().setClipboard({ mode: "cut", ids });
+
+    const adapter = bookmarks();
+    const realMove = adapter.move.bind(adapter);
+    const firstGate = deferred<void>();
+    let moveCalls = 0;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const moveSpy = vi.spyOn(adapter, "move").mockImplementation(async (id, destination) => {
+      moveCalls += 1;
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      try {
+        if (moveCalls === 1) await firstGate.promise;
+        return await realMove(id, destination);
+      } finally {
+        inFlight -= 1;
+      }
+    });
+
+    const first = paste(reading);
+    const second = paste(reading);
+    try {
+      await vi.waitFor(() => expect(moveSpy).toHaveBeenCalledTimes(1));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(moveSpy).toHaveBeenCalledTimes(1);
+      expect(maxInFlight).toBe(1);
+    } finally {
+      firstGate.resolve();
+      await Promise.all([first, second]);
+      moveSpy.mockRestore();
+    }
+
+    expect(moveCalls).toBe(2);
+    expect(maxInFlight).toBe(1);
+    expect(undoDepth()).toBe(1);
+    expect(useUiStore.getState().clipboard).toBeNull();
+    expect(titles(await fresh(), reading)).toEqual([...beforeReading, "X", "VK"]);
+
+    expect(await undoLast()).toBe(true);
+    const restored = await fresh();
+    expect(titles(restored, "1")).toEqual(beforeRoot);
+    expect(titles(restored, reading)).toEqual(beforeReading);
+    expect(undoDepth()).toBe(0);
+  });
+
+  it("waits for an in-flight delete before undoing so the delete is reverted first", async () => {
+    await synced();
+    const index = await fresh();
+    const dev = byTitle(index, "Development");
+    const kick = byTitle(index, "Kick");
+    await bookmarks().update(kick.id, { title: "Kick 2", url: kick.url });
+    recordEdit(kick.id, { title: kick.title, url: kick.url }, "Kick 2");
+    await synced();
+    const beforeDeleteRoot = titles(await fresh(), "1");
+
+    const adapter = bookmarks();
+    const realRemove = adapter.removeTree.bind(adapter);
+    const removeGate = deferred<void>();
+    const removeSpy = vi.spyOn(adapter, "removeTree").mockImplementation(async (id) => {
+      await removeGate.promise;
+      return realRemove(id);
+    });
+    const updateSpy = vi.spyOn(adapter, "update");
+
+    const deleting = deleteNodes([dev.id]);
+    let undoing: Promise<boolean> | undefined;
+    try {
+      await vi.waitFor(() => expect(removeSpy).toHaveBeenCalledTimes(1));
+      undoing = undoLast();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(updateSpy).not.toHaveBeenCalled();
+    } finally {
+      removeGate.resolve();
+      const results = await Promise.all([deleting, undoing]);
+      removeSpy.mockRestore();
+      updateSpy.mockRestore();
+      if (undoing) expect(results).toEqual([undefined, true]);
+    }
+
+    const afterFirstUndo = await fresh();
+    expect(titles(afterFirstUndo, "1")).toEqual(beforeDeleteRoot);
+    expect(afterFirstUndo.get(kick.id)?.title).toBe("Kick 2");
+    expect(undoDepth()).toBe(1);
+
+    expect(await undoLast()).toBe(true);
+    expect((await fresh()).get(kick.id)?.title).toBe("Kick");
+    expect(undoDepth()).toBe(0);
+  });
+
+  it("waits for in-flight dropNodes, moveNodes, and paste before undoing", async () => {
+    await synced();
+    const index = await fresh();
+    const news = byTitle(index, "News").id;
+    const beforeNews = titles(index, news);
+    const personal = byTitle(index, "Personal").id;
+    const beforePersonal = titles(index, personal);
+    const figma = byTitle(index, "Figma").id;
+    const notion = byTitle(index, "Notion").id;
+    const x = byTitle(index, "X").id;
+    const vk = byTitle(index, "VK").id;
+    const kick = byTitle(index, "Kick");
+    await bookmarks().update(kick.id, { title: "Kick 2", url: kick.url });
+    recordEdit(kick.id, { title: kick.title, url: kick.url }, "Kick 2");
+    await synced();
+    const afterEditRoot = titles(await fresh(), "1");
+
+    const adapter = bookmarks();
+    const realMove = adapter.move.bind(adapter);
+    const realCreate = adapter.create.bind(adapter);
+
+    const cases: Array<{
+      method: "move" | "create";
+      run: () => Promise<void>;
+    }> = [
+      { method: "move", run: () => dropNodes([figma], { kind: "into", folderId: news }) },
+      { method: "move", run: () => moveNodes([notion], personal) },
+      {
+        method: "move",
+        run: () => {
+          useUiStore.getState().setClipboard({ mode: "cut", ids: [x] });
+          return paste(news);
+        },
+      },
+      {
+        method: "create",
+        run: () => {
+          useUiStore.getState().setClipboard({ mode: "copy", ids: [vk] });
+          return paste(news);
+        },
+      },
+    ];
+
+    for (const { method, run } of cases) {
+      const gate = deferred<void>();
+      const opSpy =
+        method === "move"
+          ? vi.spyOn(adapter, "move").mockImplementation(async (id, destination) => {
+              await gate.promise;
+              return realMove(id, destination);
+            })
+          : vi.spyOn(adapter, "create").mockImplementation(async (input) => {
+              await gate.promise;
+              return realCreate(input);
+            });
+      const updateSpy = vi.spyOn(adapter, "update");
+
+      const mutating = run();
+      let undoing: Promise<boolean> | undefined;
+      try {
+        await vi.waitFor(() => expect(opSpy).toHaveBeenCalledTimes(1));
+        undoing = undoLast();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(updateSpy).not.toHaveBeenCalled();
+      } finally {
+        gate.resolve();
+        const results = await Promise.all([mutating, undoing]);
+        opSpy.mockRestore();
+        updateSpy.mockRestore();
+        if (undoing) expect(results).toEqual([undefined, true]);
+      }
+
+      const after = await fresh();
+      expect(titles(after, "1")).toEqual(afterEditRoot);
+      expect(titles(after, news)).toEqual(beforeNews);
+      expect(titles(after, personal)).toEqual(beforePersonal);
+      expect(after.get(kick.id)?.title).toBe("Kick 2");
+      expect(undoDepth()).toBe(1);
+    }
+
+    expect(await undoLast()).toBe(true);
+    expect((await fresh()).get(kick.id)?.title).toBe("Kick");
+    expect(undoDepth()).toBe(0);
+  });
+
+  it("serializes overlapping deleteNodes and dropNodes with fresh tree state", async () => {
+    await synced();
+    const index = await fresh();
+    const beforeRoot = titles(index, "1");
+    const news = byTitle(index, "News").id;
+    const beforeNews = titles(index, news);
+    const dev = byTitle(index, "Development").id;
+    const figma = byTitle(index, "Figma").id;
+
+    const adapter = bookmarks();
+    const realRemove = adapter.removeTree.bind(adapter);
+    const realMove = adapter.move.bind(adapter);
+    const removeGate = deferred<void>();
+    const order: string[] = [];
+    const removeSpy = vi.spyOn(adapter, "removeTree").mockImplementation(async (id) => {
+      order.push("remove:start");
+      await removeGate.promise;
+      const result = await realRemove(id);
+      order.push("remove:end");
+      return result;
+    });
+    const moveSpy = vi.spyOn(adapter, "move").mockImplementation(async (id, destination) => {
+      order.push("move:start");
+      const result = await realMove(id, destination);
+      order.push("move:end");
+      return result;
+    });
+
+    const deleting = deleteNodes([dev]);
+    let dropping: Promise<void> | undefined;
+    try {
+      await vi.waitFor(() => expect(removeSpy).toHaveBeenCalledTimes(1));
+      dropping = dropNodes([figma], { kind: "into", folderId: news });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(moveSpy).not.toHaveBeenCalled();
+    } finally {
+      removeGate.resolve();
+      await Promise.all([deleting, dropping]);
+      removeSpy.mockRestore();
+      moveSpy.mockRestore();
+    }
+
+    expect(order).toEqual(["remove:start", "remove:end", "move:start", "move:end"]);
+    expect(undoDepth()).toBe(2);
+
+    expect(await undoLast()).toBe(true);
+    expect(titles(await fresh(), news)).toEqual(beforeNews);
+    expect(await undoLast()).toBe(true);
+    expect(titles(await fresh(), "1")).toEqual(beforeRoot);
+    expect(undoDepth()).toBe(0);
+  });
+
   it("undoes a move after the moved bookmark was deleted and restored with a new id", async () => {
     await synced();
     const index = await fresh();
