@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MAX_WALLPAPER_PIXELS, MAX_WALLPAPER_SIDE } from "#app/newtab/image";
+import { MAX_ICON_SIDE, MAX_WALLPAPER_PIXELS, MAX_WALLPAPER_SIDE } from "#app/newtab/image";
 import { validateImage } from "#app/newtab/settings/BackupSection";
 import type { BookmarkNode } from "#app/platform/types";
 import {
@@ -253,12 +253,23 @@ describe("restored image dimensions", () => {
     expect(FakeImage.decodeCalls).toBe(0);
   });
 
-  it("keeps the 4096 px limit for custom icons", async () => {
+  it("keeps the 4096 px limit for custom icons without a full decode", async () => {
     install();
-    dimensions = { width: 4097, height: 100 };
+    dimensions = { width: MAX_ICON_SIDE + 1, height: 100 };
     await expect(validateImage(new Blob([]), "customIcons.1-1")).rejects.toMatchObject({
       name: "BackupError",
-      detail: "customIcons.1-1: image is larger than 4096 px",
+      kind: "format",
+      detail: `customIcons.1-1: image is larger than ${MAX_ICON_SIDE} px`,
     });
+    expect(FakeImage.decodeCalls).toBe(0);
+  });
+
+  it("accepts valid custom icons and intrinsic-less SVGs without a full decode", async () => {
+    install();
+    dimensions = { width: MAX_ICON_SIDE, height: MAX_ICON_SIDE };
+    await expect(validateImage(new Blob([]), "customIcons.1-1")).resolves.toBeUndefined();
+    dimensions = { width: 0, height: 0 };
+    await expect(validateImage(new Blob([]), "customIcons.1-2")).resolves.toBeUndefined();
+    expect(FakeImage.decodeCalls).toBe(0);
   });
 });

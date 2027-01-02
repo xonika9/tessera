@@ -3,8 +3,11 @@ import { useT } from "#app/newtab/i18n";
 import {
   exceedsMaxPixels,
   exceedsMaxSide,
+  MAX_ICON_PIXELS,
+  MAX_ICON_SIDE,
   MAX_WALLPAPER_PIXELS,
   MAX_WALLPAPER_SIDE,
+  probeImage,
 } from "#app/newtab/image";
 import { Button, Group, Hint, SectionTitle } from "#app/newtab/settings/controls";
 import { supersedePendingWallpaperUploads } from "#app/newtab/settings/wallpaper-upload";
@@ -23,29 +26,16 @@ import {
 import { errorDetail } from "#app/shared/errors";
 import { getKeyValueStore } from "#app/shared/kv";
 
-/** A small file can still decode to a huge bitmap; stored icons are at most 192 px. */
-const MAX_ICON_SIDE = 4096;
-
-/** Decodes an image through a temporary object URL so unreadable bytes fail before restore. */
+/** Probes an image through a temporary object URL so unreadable or oversized bytes fail before restore. */
 export async function validateImage(blob: Blob, label: string): Promise<void> {
-  const url = URL.createObjectURL(blob);
-  const image = new Image();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve();
-      image.onerror = () => reject(new Error("image could not be decoded"));
-      image.src = url;
-    });
-    const maxSide = label === "wallpaper" ? MAX_WALLPAPER_SIDE : MAX_ICON_SIDE;
-    if (exceedsMaxSide(image.naturalWidth, image.naturalHeight, maxSide)) {
-      throw new BackupError("format", `${label}: image is larger than ${maxSide} px`);
-    }
-    const maxPixels = label === "wallpaper" ? MAX_WALLPAPER_PIXELS : MAX_ICON_SIDE ** 2;
-    if (exceedsMaxPixels(image.naturalWidth, image.naturalHeight, maxPixels)) {
-      throw new BackupError("format", `${label}: image is larger than ${maxPixels} pixels`);
-    }
-  } finally {
-    URL.revokeObjectURL(url);
+  const image = await probeImage(blob);
+  const maxSide = label === "wallpaper" ? MAX_WALLPAPER_SIDE : MAX_ICON_SIDE;
+  if (exceedsMaxSide(image.naturalWidth, image.naturalHeight, maxSide)) {
+    throw new BackupError("format", `${label}: image is larger than ${maxSide} px`);
+  }
+  const maxPixels = label === "wallpaper" ? MAX_WALLPAPER_PIXELS : MAX_ICON_PIXELS;
+  if (exceedsMaxPixels(image.naturalWidth, image.naturalHeight, maxPixels)) {
+    throw new BackupError("format", `${label}: image is larger than ${maxPixels} pixels`);
   }
 }
 

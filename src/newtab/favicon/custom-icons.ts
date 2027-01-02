@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { decode, drawScaled } from "#app/newtab/image";
+import { decode, drawScaled, MAX_ICON_PIXELS, MAX_ICON_SIDE } from "#app/newtab/image";
 import { type StoredBlobState, useStoredBlobUrl } from "#app/newtab/use-stored-blob-url";
 import { broadcast } from "#app/shared/broadcast";
 import { createPrefixSnapshot, getKeyValueStore, KV_KEYS } from "#app/shared/kv";
@@ -48,7 +48,8 @@ export function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob> {
 }
 
 async function downscale(file: Blob): Promise<Blob> {
-  return canvasToPng(drawScaled(await decode(file), MAX_ICON_EDGE));
+  const img = await decode(file, { maxSide: MAX_ICON_SIDE, maxPixels: MAX_ICON_PIXELS });
+  return canvasToPng(drawScaled(img, MAX_ICON_EDGE));
 }
 
 /**
