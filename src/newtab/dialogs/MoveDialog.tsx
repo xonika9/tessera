@@ -1,5 +1,5 @@
 import { Folder } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Command,
   CommandEmpty,
@@ -10,11 +10,11 @@ import {
 } from "#app/components/ui/command";
 import { Dialog, DialogContent, DialogTitle } from "#app/components/ui/dialog";
 import { moveNodes } from "#app/newtab/actions";
+import { useCloseIfMissing } from "#app/newtab/dialogs/Dialog";
 import { canMoveInto } from "#app/newtab/dnd/plan";
-import { restoreFocus } from "#app/newtab/focus";
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
-import { type DialogState, onDismiss, useUiStore } from "#app/newtab/state/ui-store";
+import { type DialogState, onDismiss } from "#app/newtab/state/ui-store";
 import { displayNodeTitle, folderTrail, listFolders } from "#app/shared/tree";
 
 type Props = { dialog: Extract<DialogState, { kind: "move" }>; onClose: () => void };
@@ -25,9 +25,7 @@ export function MoveDialog({ dialog, onClose }: Props) {
   const t = useT();
   const tree = useBookmarksStore((s) => s.tree);
   const index = useBookmarksStore((s) => s.index);
-  const closeDialogIf = useUiStore((s) => s.closeDialogIf);
   const [query, setQuery] = useState("");
-  const opener = useRef(document.activeElement);
   const untitledTitle = t("folder.untitled");
 
   const survivingNodes = useMemo(
@@ -41,13 +39,7 @@ export function MoveDialog({ dialog, onClose }: Props) {
   const survivingIds = useMemo(() => survivingNodes.map((node) => node.id), [survivingNodes]);
   const missing = survivingIds.length === 0;
 
-  // All target items were deleted or moved away in another window: close this dialog instance
-  // (not a newer one) and put focus somewhere usable.
-  useEffect(() => {
-    if (!missing) return;
-    closeDialogIf(dialog);
-    restoreFocus(opener.current, '[data-testid="search-button"], [data-node-id]');
-  }, [missing, dialog, closeDialogIf]);
+  useCloseIfMissing(dialog, missing);
 
   const title = useMemo(() => {
     const first = survivingNodes[0];

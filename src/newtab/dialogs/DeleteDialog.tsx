@@ -1,11 +1,9 @@
-import { useEffect, useRef } from "react";
 import { deleteNodes } from "#app/newtab/actions";
-import { Dialog } from "#app/newtab/dialogs/Dialog";
-import { restoreFocus } from "#app/newtab/focus";
+import { Dialog, useCloseIfMissing } from "#app/newtab/dialogs/Dialog";
 import { useT } from "#app/newtab/i18n";
 import { snapshotDeleted } from "#app/newtab/state/bookmark-history";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
-import { type DialogState, useUiStore } from "#app/newtab/state/ui-store";
+import type { DialogState } from "#app/newtab/state/ui-store";
 import { countBookmarks, displayNodeTitle, isFolder } from "#app/shared/tree";
 
 type Props = { dialog: Extract<DialogState, { kind: "delete" }>; onClose: () => void };
@@ -13,8 +11,6 @@ type Props = { dialog: Extract<DialogState, { kind: "delete" }>; onClose: () => 
 export function DeleteDialog({ dialog, onClose }: Props) {
   const { ids } = dialog;
   const index = useBookmarksStore((s) => s.index);
-  const closeDialogIf = useUiStore((s) => s.closeDialogIf);
-  const opener = useRef(document.activeElement);
   const nodes = snapshotDeleted(index, ids).map((item) => item.node);
   const first = nodes[0];
   const folders = nodes.filter(isFolder);
@@ -22,13 +18,7 @@ export function DeleteDialog({ dialog, onClose }: Props) {
   const missing = nodes.length === 0;
 
   const t = useT();
-  // All target items were deleted or moved away in another window: close this dialog instance
-  // (not a newer one) and put focus somewhere usable.
-  useEffect(() => {
-    if (!missing) return;
-    closeDialogIf(dialog);
-    restoreFocus(opener.current, '[data-testid="search-button"], [data-node-id]');
-  }, [missing, dialog, closeDialogIf]);
+  useCloseIfMissing(dialog, missing);
   if (missing) return null;
 
   const untitledTitle = t("folder.untitled");

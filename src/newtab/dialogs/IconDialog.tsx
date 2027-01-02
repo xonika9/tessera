@@ -1,11 +1,11 @@
 import { ImageUp, RotateCcw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "#app/components/ui/button";
 import { ColorInput } from "#app/components/ui/color-input";
 import { Input } from "#app/components/ui/input";
 import { Label } from "#app/components/ui/label";
 import { BookmarkIcon } from "#app/newtab/components/BookmarkTile";
-import { Dialog } from "#app/newtab/dialogs/Dialog";
+import { Dialog, useCloseIfMissing } from "#app/newtab/dialogs/Dialog";
 import { deleteCustomIcon, setCustomIcon, useCustomIcon } from "#app/newtab/favicon/custom-icons";
 import { refreshFaviconVisual, useFaviconVisual } from "#app/newtab/favicon/favicon-visual";
 import {
@@ -14,10 +14,9 @@ import {
   type Glyph,
   renderGlyphIcon,
 } from "#app/newtab/favicon/glyph-icon";
-import { restoreFocus } from "#app/newtab/focus";
 import { useT } from "#app/newtab/i18n";
 import { useBookmarksStore } from "#app/newtab/state/bookmarks-store";
-import { type DialogState, useUiStore } from "#app/newtab/state/ui-store";
+import type { DialogState } from "#app/newtab/state/ui-store";
 import { initialGrapheme } from "#app/shared/text";
 import { getDomainStem } from "#app/shared/url";
 
@@ -32,7 +31,6 @@ export function IconDialog({
 }) {
   const { id } = dialog;
   const node = useBookmarksStore((s) => s.index.get(id));
-  const closeDialogIf = useUiStore((s) => s.closeDialogIf);
   const custom = useCustomIcon(id);
   const fileRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +41,6 @@ export function IconDialog({
   /** Icon writes run one after another, so the last pick (or Reset) is what stays. */
   const lastIconWrite = useRef<Promise<void>>(Promise.resolve());
   const designSeq = useRef(0);
-  const opener = useRef(document.activeElement);
   const t = useT();
   const enqueueIconWrite = (write: () => Promise<void>) => {
     const next = lastIconWrite.current.catch(() => undefined).then(write);
@@ -51,13 +48,7 @@ export function IconDialog({
     return next;
   };
   const missing = !node?.url;
-  // The bookmark was deleted elsewhere: close this dialog instance (not a newer one) and put
-  // focus somewhere usable instead of leaving keyboard shortcuts blocked on a stale overlay.
-  useEffect(() => {
-    if (!missing) return;
-    closeDialogIf(dialog);
-    restoreFocus(opener.current, '[data-testid="search-button"], [data-node-id]');
-  }, [missing, dialog, closeDialogIf]);
+  useCloseIfMissing(dialog, missing);
 
   if (!node?.url) return null;
   const url = node.url;

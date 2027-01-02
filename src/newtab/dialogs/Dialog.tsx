@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useId, useRef } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef } from "react";
 import { Button } from "#app/components/ui/button";
 import {
   DialogContent,
@@ -8,8 +8,9 @@ import {
   DialogTitle,
 } from "#app/components/ui/dialog";
 import { Label } from "#app/components/ui/label";
+import { restoreFocus } from "#app/newtab/focus";
 import { useT } from "#app/newtab/i18n";
-import { onDismiss } from "#app/newtab/state/ui-store";
+import { type DialogState, onDismiss, useUiStore } from "#app/newtab/state/ui-store";
 import { useExclusive } from "#app/newtab/use-exclusive";
 
 interface DialogProps {
@@ -91,6 +92,20 @@ export function Dialog({
       </DialogContent>
     </DialogRoot>
   );
+}
+
+/**
+ * Closes `dialog` (leaving any newer dialog alone) and restores focus to the element that opened
+ * it when its backing bookmark or folder disappears externally.
+ */
+export function useCloseIfMissing(dialog: DialogState, missing: boolean): void {
+  const closeDialogIf = useUiStore((s) => s.closeDialogIf);
+  const opener = useRef(document.activeElement);
+  useEffect(() => {
+    if (!missing) return;
+    closeDialogIf(dialog);
+    restoreFocus(opener.current, '[data-testid="search-button"], [data-node-id]');
+  }, [missing, dialog, closeDialogIf]);
 }
 
 /** Label + control + inline error; `children` receives the generated control id. */
