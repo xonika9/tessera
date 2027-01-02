@@ -4,12 +4,10 @@ import {
   expect,
   type Locator,
   type Page,
-  test,
   type Worker,
 } from "@playwright/test";
 import {
   clearKv,
-  launchMockNewTab,
   MOCK_DB_NAME,
   nextFrames,
   openRealPopupForTab,
@@ -20,6 +18,7 @@ import {
   seedWallpaper,
   setMockConfig,
   solidPng,
+  mockTest as test,
   tileByLabel,
   waitForTiles,
 } from "./helpers";
@@ -29,13 +28,8 @@ let page: Page;
 let extensionId: string;
 let serviceWorker: Worker;
 
-test.beforeEach(async () => {
-  ({ context, page, extensionId, serviceWorker } = await launchMockNewTab());
-});
-
-test.afterEach(async () => {
+test.afterEach(() => {
   settingsPage = null;
-  await context.close();
 });
 
 let settingsPage: Page | null = null;
@@ -108,7 +102,10 @@ const BLUE_SVG = Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#2196f3"/></svg>',
 );
 
-test("settings open in a separate window that switches sections and closes with Escape", async () => {
+test("settings open in a separate window that switches sections and closes with Escape", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await openSettings();
   for (const section of [
     "layout",
@@ -145,7 +142,8 @@ test("settings open in a separate window that switches sections and closes with 
   await closed;
 });
 
-test("Layout sliders update the grid live and persist", async () => {
+test("Layout sliders update the grid live and persist", async ({ mockNewTab }) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await openSettings("layout");
   await slide("slider-maxColumns", 5);
   await slide("slider-columnGap", 20);
@@ -158,7 +156,10 @@ test("Layout sliders update the grid live and persist", async () => {
   await expect.poll(gridStyle).toEqual({ columns: 5, columnGap: "20px", rowGap: "40px" });
 });
 
-test("A failed settings save rolls back and shows a localized error", async () => {
+test("A failed settings save rolls back and shows a localized error", async ({
+  isolatedMockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = isolatedMockNewTab);
   await context.addInitScript(() => {
     const scope = window as unknown as { __unhandledRejections?: string[] };
     scope.__unhandledRejections = [];
@@ -211,7 +212,8 @@ test("A failed settings save rolls back and shows a localized error", async () =
   expect(await unhandled(page)).toBe(0);
 });
 
-test("Icons size, folder preview mode, and clear cache", async () => {
+test("Icons size, folder preview mode, and clear cache", async ({ mockNewTab }) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await openSettings("icons");
   await settings().getByRole("tab", { name: "Large", exact: true }).click();
   await expect(settings().getByRole("tab", { name: "Large", exact: true })).toHaveAttribute(
@@ -239,7 +241,8 @@ test("Icons size, folder preview mode, and clear cache", async () => {
   await expect(tile("GitHub").locator(".tile-icon img")).toBeVisible();
 });
 
-test("Dock settings: hide, change folder, alignment, custom background", async () => {
+test("Dock settings: hide, change folder, alignment, custom background", async ({ mockNewTab }) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   const dock = page.getByTestId("dock");
   await openSettings("dock");
   await settings().getByRole("switch", { name: "Show dock" }).click();
@@ -276,7 +279,8 @@ test("Dock settings: hide, change folder, alignment, custom background", async (
   await expect(main()).toHaveAttribute("data-folder-id", "1");
 });
 
-test("Theme gallery, background sources, and filter apply live", async () => {
+test("Theme gallery, background sources, and filter apply live", async ({ mockNewTab }) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await openSettings("theme");
   await settings().locator('.theme-card[data-theme-id="ocean"]').click();
   await expect(settings().locator('.theme-card[data-theme-id="ocean"]')).toHaveAttribute(
@@ -309,7 +313,10 @@ test("Theme gallery, background sources, and filter apply live", async () => {
   await expect(page.locator(".background-image")).toHaveAttribute("data-source", "theme");
 });
 
-test("Icon shape: tile shape, corner radius, and folder icon shape override the theme", async () => {
+test("Icon shape: tile shape, corner radius, and folder icon shape override the theme", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await openSettings("theme");
   const icon = tile("GitHub").locator(".tile-icon");
   const glyph = tile("Development").locator(".mini-folder-disc").first();
@@ -332,7 +339,10 @@ test("Icon shape: tile shape, corner radius, and folder icon shape override the 
   await expect(icon).toHaveCSS("border-radius", themeRadius);
 });
 
-test("Text color is Auto by default: dark on a light wallpaper, and can be forced light or dark", async () => {
+test("Text color is Auto by default: dark on a light wallpaper, and can be forced light or dark", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await openSettings("background");
   await expect(
     settings().getByTestId("text-color-mode").getByRole("tab", { name: "Auto" }),
@@ -364,7 +374,10 @@ test("Text color is Auto by default: dark on a light wallpaper, and can be force
   await expect.poll(() => rootVar("--theme-text-color")).toBe("#202124");
 });
 
-test("A corrupted wallpaper upload keeps the current background and a same-name SVG retry succeeds", async () => {
+test("A corrupted wallpaper upload keeps the current background and a same-name SVG retry succeeds", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await openSettings("background");
   const input = () => settings().getByTestId("wallpaper-input");
   const name = settings().getByTestId("wallpaper-name");
@@ -402,7 +415,10 @@ test("A corrupted wallpaper upload keeps the current background and a same-name 
   await expect(background).toHaveCSS("background-image", /^url\("blob:/);
 });
 
-test("A wallpaper write failure keeps the current background and shows an error", async () => {
+test("A wallpaper write failure keeps the current background and shows an error", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await openSettings("background");
   const input = settings().getByTestId("wallpaper-input");
   const name = settings().getByTestId("wallpaper-name");
@@ -443,7 +459,10 @@ test("A wallpaper write failure keeps the current background and shows an error"
   expect(await kvBytes(page, "wallpaper")).toEqual([...BLUE_SVG]);
 });
 
-test("A wallpaper read failure leaves the page usable with no unhandled rejections", async () => {
+test("A wallpaper read failure leaves the page usable with no unhandled rejections", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await openSettings("background");
@@ -511,7 +530,8 @@ test("A wallpaper read failure leaves the page usable with no unhandled rejectio
   expect(pageErrors).toEqual([]);
 });
 
-test("Search toggles hide the search entry points", async () => {
+test("Search toggles hide the search entry points", async ({ mockNewTab }) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await openSettings("search");
   await settings().getByRole("switch", { name: "Enable bookmark search" }).click();
   await page.keyboard.press("Escape");
@@ -520,7 +540,8 @@ test("Search toggles hide the search entry points", async () => {
   await expect(page.getByRole("menuitem", { name: "Search" })).toHaveCount(0);
 });
 
-test("Language switch localizes menus, dialogs, and settings", async () => {
+test("Language switch localizes menus, dialogs, and settings", async ({ mockNewTab }) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await openSettings("language");
   await settings().getByRole("tab", { name: "Русский" }).click();
   await expect(settings().locator(".settings-title")).toHaveText("Настройки");
@@ -541,7 +562,10 @@ test("Language switch localizes menus, dialogs, and settings", async () => {
   await expect(settings().locator(".settings-title")).toHaveText("Settings");
 });
 
-test("New Tab title follows the interface language while Settings keeps its own", async () => {
+test("New Tab title follows the interface language while Settings keeps its own", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await expect.poll(() => page.title()).toBe("New Tab");
 
   await openSettings("language");
@@ -558,7 +582,8 @@ test("New Tab title follows the interface language while Settings keeps its own"
   await expect(win()).toHaveTitle("Tessera — Settings");
 });
 
-test("Clear cache reports a failure and recovers on the next try", async () => {
+test("Clear cache reports a failure and recovers on the next try", async ({ mockNewTab }) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await openSettings("icons");
   await win().evaluate(() => {
     const w = window as Window & { __originalDelete?: typeof IDBObjectStore.prototype.delete };
@@ -583,7 +608,8 @@ test("Clear cache reports a failure and recovers on the next try", async () => {
   await expect(settings().getByRole("alert")).toHaveCount(0);
 });
 
-test("Hiding the dock in Settings drops its tiles from the selection", async () => {
+test("Hiding the dock in Settings drops its tiles from the selection", async ({ mockNewTab }) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await tileByLabel(page, "Mail", "dock").click({ modifiers: ["Shift"] });
   await tile("GitHub").click({ modifiers: ["Shift"] });
   await expect(page.locator("[data-selected]")).toHaveCount(2);
@@ -598,7 +624,8 @@ test("Hiding the dock in Settings drops its tiles from the selection", async () 
   await expect(tile("GitHub")).toHaveAttribute("data-selected", "true");
 });
 
-test("The popup shows an error when Settings cannot be opened", async () => {
+test("The popup shows an error when Settings cannot be opened", async ({ mockNewTab }) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await page.goto(`chrome-extension://${extensionId}/popup.html?mock=1`);
   await page.evaluate(() => {
     window.open = () => {
@@ -609,7 +636,10 @@ test("The popup shows an error when Settings cannot be opened", async () => {
   await expect(page.getByRole("alert")).toHaveText("Couldn't open the page. Please try again.");
 });
 
-test("Backup downloads config, wallpaper, and icons; Restore brings them back", async () => {
+test("Backup downloads config, wallpaper, and icons; Restore brings them back", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await tile("GitHub").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Icon…" }).click();
   await page
@@ -652,7 +682,10 @@ test("Backup downloads config, wallpaper, and icons; Restore brings them back", 
   await expect(tile("GitHub").locator(".tile-icon--custom")).toBeVisible();
 });
 
-test("Restore rejects truncated PNG wallpaper and icon without touching current assets", async () => {
+test("Restore rejects truncated PNG wallpaper and icon without touching current assets", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   const png = solidPng(4, [255, 0, 0]);
   const pngBase64 = png.toString("base64");
   const truncated = png.subarray(0, 24).toString("base64");
@@ -713,7 +746,10 @@ test("Restore rejects truncated PNG wallpaper and icon without touching current 
   expect(await kvSnapshot(page, Object.keys(existing))).toEqual(existing);
 });
 
-test("Restore rejects an icon whose decoded dimensions exceed 4096 px without touching current assets", async () => {
+test("Restore rejects an icon whose decoded dimensions exceed 4096 px without touching current assets", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   const png = solidPng(4, [255, 0, 0]);
   const existing = {
     wallpaper: { type: "image/png", bytes: [...png] },
@@ -753,7 +789,10 @@ test("Restore rejects an icon whose decoded dimensions exceed 4096 px without to
   expect(await kvSnapshot(page, Object.keys(existing))).toEqual(existing);
 });
 
-test("Restore rejects files larger than 64 MB before parsing without touching current assets", async () => {
+test("Restore rejects files larger than 64 MB before parsing without touching current assets", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   const png = solidPng(4, [255, 0, 0]);
   const existing = {
     wallpaper: { type: "image/png", bytes: [...png] },
@@ -782,7 +821,8 @@ test("Restore rejects files larger than 64 MB before parsing without touching cu
   expect(await kvSnapshot(page, Object.keys(existing))).toEqual(existing);
 });
 
-test("Backup round-trips PNG icons and SVGs with MIME parameters", async () => {
+test("Backup round-trips PNG icons and SVGs with MIME parameters", async ({ mockNewTab }) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   const png = solidPng(4, [255, 0, 0]);
   await tile("GitHub").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Icon…" }).click();
@@ -829,7 +869,10 @@ test("Backup round-trips PNG icons and SVGs with MIME parameters", async () => {
   });
 });
 
-test("Backup and Restore share a busy lock and ignore overlapping actions", async () => {
+test("Backup and Restore share a busy lock and ignore overlapping actions", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await openSettings("background");
   await settings()
     .getByTestId("wallpaper-input")
@@ -906,7 +949,10 @@ test("Backup and Restore share a busy lock and ignore overlapping actions", asyn
   await expect(restoreButton).toBeEnabled();
 });
 
-test("Backup export failure shows a localized error, downloads nothing, and retry succeeds", async () => {
+test("Backup export failure shows a localized error, downloads nothing, and retry succeeds", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await openSettings("background");
   await settings()
     .getByTestId("wallpaper-input")
@@ -952,7 +998,8 @@ test("Backup export failure shows a localized error, downloads nothing, and retr
   expect(downloads).toBe(1);
 });
 
-test("Restore rejects broken files with a readable error", async () => {
+test("Restore rejects broken files with a readable error", async ({ mockNewTab }) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await openSettings("backup");
   const input = settings().getByTestId("restore-input");
   await input.setInputFiles({
@@ -1032,7 +1079,8 @@ function uploadRestoreFile() {
     });
 }
 
-test("Restore aborts atomically when writing the second icon fails", async () => {
+test("Restore aborts atomically when writing the second icon fails", async ({ mockNewTab }) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await prepareRestoreTest();
   await win().evaluate(() => {
     const originalPut = IDBObjectStore.prototype.put;
@@ -1064,7 +1112,10 @@ test("Restore aborts atomically when writing the second icon fails", async () =>
   );
 });
 
-test("Restore keeps old images when config save fails, reports rollback failure, then succeeds later", async () => {
+test("Restore keeps old images when config save fails, reports rollback failure, then succeeds later", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   await prepareRestoreTest();
   const status = settings().getByTestId("backup-status");
 
@@ -1140,7 +1191,10 @@ test("Restore keeps old images when config save fails, reports rollback failure,
   await expect.poll(async () => (await gridStyle()).columns).toBe(4);
 });
 
-test("toolbar popup bookmarks the active tab into the chosen folder and opens settings", async () => {
+test("toolbar popup bookmarks the active tab into the chosen folder and opens settings", async ({
+  isolatedMockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = isolatedMockNewTab);
   await routeTestArticle(context);
   for (const p of context.pages()) if (p !== page) await p.close();
   await page.goto("https://tessera.test/article");
@@ -1231,7 +1285,10 @@ async function broadcastTypes(page: Page): Promise<string[]> {
   });
 }
 
-test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from real data", async () => {
+test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from real data", async ({
+  isolatedMockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = isolatedMockNewTab);
   const origin = `chrome-extension://${extensionId}`;
   const mockPage2 = await context.newPage();
   await mockPage2.goto(`${origin}/newtab.html?mock=1`);
@@ -1371,7 +1428,10 @@ test("mock mode isolates IndexedDB, broadcasts, and backdrop tone cache from rea
   await mockSettings.close();
 });
 
-test("toolbar popup rejects non-bookmarkable and missing active tabs without showing the form", async () => {
+test("toolbar popup rejects non-bookmarkable and missing active tabs without showing the form", async ({
+  isolatedMockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = isolatedMockNewTab);
   const popup = await openRealPopupForTab(context, serviceWorker, {
     title: "Extensions",
     url: "chrome://extensions/",
@@ -1394,7 +1454,10 @@ test("toolbar popup rejects non-bookmarkable and missing active tabs without sho
   }
 });
 
-test("toolbar popup Open New Tab opens the extension page and closes the popup", async () => {
+test("toolbar popup Open New Tab opens the extension page and closes the popup", async ({
+  isolatedMockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = isolatedMockNewTab);
   const popup = await openRealPopupForTab(context, serviceWorker, {
     title: "Tessera",
     url: "https://tessera.test/",
@@ -1408,7 +1471,8 @@ test("toolbar popup Open New Tab opens the extension page and closes the popup",
   await expect(newTab.getByTestId("main")).toBeVisible();
 });
 
-test("double-clicking popup Open New Tab opens only one page", async () => {
+test("double-clicking popup Open New Tab opens only one page", async ({ isolatedMockNewTab }) => {
+  ({ context, page, extensionId, serviceWorker } = isolatedMockNewTab);
   const popup = await openRealPopupForTab(context, serviceWorker, {
     title: "Tessera",
     url: "https://tessera.test/",
@@ -1443,7 +1507,10 @@ test("double-clicking popup Open New Tab opens only one page", async () => {
   });
 });
 
-test("popup double-submit creates one bookmark and warns when saving the folder fails", async () => {
+test("popup double-submit creates one bookmark and warns when saving the folder fails", async ({
+  isolatedMockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = isolatedMockNewTab);
   const url = "https://tessera.test/double-submit";
   await routeTestArticle(context, "Double submit article");
   for (const p of context.pages()) if (p !== page) await p.close();
@@ -1485,7 +1552,10 @@ test("popup double-submit creates one bookmark and warns when saving the folder 
   expect(count).toBe(1);
 });
 
-test("popup keeps the form usable after bookmark creation fails", async () => {
+test("popup keeps the form usable after bookmark creation fails", async ({
+  isolatedMockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = isolatedMockNewTab);
   const url = "https://tessera.test/retry";
   await routeTestArticle(context, "Retry article");
   for (const p of context.pages()) if (p !== page) await p.close();
@@ -1541,7 +1611,10 @@ async function openMockPopup(
   return popup;
 }
 
-test("popup retries folder loading without losing a typed title and falls back to a valid folder", async () => {
+test("popup retries folder loading without losing a typed title and falls back to a valid folder", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   const popup = await openMockPopup({
     config: { popup: { folderId: "missing-folder" } },
     fail: { getTree: 1 },
@@ -1572,7 +1645,10 @@ test("popup retries folder loading without losing a typed title and falls back t
   });
 });
 
-test("popup handles a failed active-tab lookup and keeps menu actions usable", async () => {
+test("popup handles a failed active-tab lookup and keeps menu actions usable", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId, serviceWorker } = mockNewTab);
   const popup = await openMockPopup({ fail: { getActive: 1 } });
   const pageErrors: string[] = [];
   popup.on("pageerror", (error) => pageErrors.push(error.message));

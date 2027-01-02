@@ -1,15 +1,11 @@
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { launchMockNewTab, setMockConfig, tileByLabel, waitForTiles } from "./helpers";
+import { type BrowserContext, expect, type Page } from "@playwright/test";
+import { setMockConfig, mockTest as test, tileByLabel, waitForTiles } from "./helpers";
 
 let context: BrowserContext;
 let page: Page;
 
-test.beforeEach(async () => {
-  ({ context, page } = await launchMockNewTab());
-});
-
-test.afterEach(async () => {
-  await context.close();
+test.beforeEach(async ({ mockNewTab }) => {
+  ({ context, page } = mockNewTab);
 });
 
 const main = () => page.getByTestId("main");

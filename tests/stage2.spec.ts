@@ -1,23 +1,15 @@
-import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Locator, type Page } from "@playwright/test";
 import {
   createBarBookmarks,
-  launchMockNewTab,
   nextFrames,
   setMockConfig,
+  mockTest as test,
   tileByLabel,
   waitForTiles,
 } from "./helpers";
 
 let context: BrowserContext;
 let page: Page;
-
-test.beforeEach(async () => {
-  ({ context, page } = await launchMockNewTab());
-});
-
-test.afterEach(async () => {
-  await context.close();
-});
 
 const main = () => page.getByTestId("main");
 const tile = (name: string) => tileByLabel(page, name);
@@ -138,6 +130,10 @@ async function syntheticDrag(from: Locator, to: { x: number; y: number }) {
 }
 
 test.describe("context menus", () => {
+  test.beforeEach(({ mockNewTab }) => {
+    ({ context, page } = mockNewTab);
+  });
+
   test("empty area menu follows the spec and shows Paste only with a clipboard", async () => {
     await rightClickEmpty();
     await expect(menuItems()).toHaveText([
@@ -298,6 +294,10 @@ test.describe("context menus", () => {
 });
 
 test.describe("dialogs", () => {
+  test.beforeEach(({ mockNewTab }) => {
+    ({ context, page } = mockNewTab);
+  });
+
   test("add, edit, and delete a bookmark", async () => {
     await rightClickEmpty();
     await page.getByRole("menuitem", { name: "Add bookmark" }).click();
@@ -530,6 +530,10 @@ test.describe("dialogs", () => {
 });
 
 test.describe("clipboard and selection", () => {
+  test.beforeEach(({ mockNewTab }) => {
+    ({ context, page } = mockNewTab);
+  });
+
   test("Cut on a bookmark, Paste into another folder", async () => {
     await tile("GitHub").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Cut" }).click();
@@ -589,33 +593,6 @@ test.describe("clipboard and selection", () => {
     await expect(main().locator("[data-selected]")).toHaveCount(3);
     await main().click({ position: { x: 700, y: 600 } });
     await expect(main().locator("[data-selected]")).toHaveCount(0);
-  });
-
-  test("external deletion prunes cut entries that leave the tree", async () => {
-    const extensionId = new URL(page.url()).host;
-    const [alphaId, betaId] = await createBarBookmarks(page, [
-      { title: "External Alpha", url: "https://alpha.example/" },
-      { title: "External Beta", url: "https://beta.example/" },
-    ]);
-    await page.goto(`chrome-extension://${extensionId}/newtab.html`);
-    await waitForTiles(page);
-    await tile("External Alpha").click({ modifiers: ["Shift"] });
-    await tile("External Beta").click({ modifiers: ["Shift"] });
-    await page.keyboard.press("ControlOrMeta+x");
-    const chip = page.getByTestId("cut-indicator");
-    await expect(chip).toContainText("Cut: 2");
-
-    await page.evaluate(async (id) => {
-      await chrome.bookmarks.removeTree(id);
-    }, alphaId);
-    await expect(tile("External Alpha")).toHaveCount(0);
-    await expect(chip).toContainText("Cut: 1");
-
-    await page.evaluate(async (id) => {
-      await chrome.bookmarks.removeTree(id);
-    }, betaId);
-    await expect(tile("External Beta")).toHaveCount(0);
-    await expect(chip).toHaveCount(0);
   });
 
   async function verifyMarqueeDuringScroll(additive: boolean) {
@@ -730,7 +707,44 @@ test.describe("clipboard and selection", () => {
   });
 });
 
+test.describe("clipboard and selection (real profile)", () => {
+  test.beforeEach(({ isolatedMockNewTab }) => {
+    ({ context, page } = isolatedMockNewTab);
+  });
+
+  test("external deletion prunes cut entries that leave the tree", async () => {
+    const extensionId = new URL(page.url()).host;
+    const [alphaId, betaId] = await createBarBookmarks(page, [
+      { title: "External Alpha", url: "https://alpha.example/" },
+      { title: "External Beta", url: "https://beta.example/" },
+    ]);
+    await page.goto(`chrome-extension://${extensionId}/newtab.html`);
+    await waitForTiles(page);
+    await tile("External Alpha").click({ modifiers: ["Shift"] });
+    await tile("External Beta").click({ modifiers: ["Shift"] });
+    await page.keyboard.press("ControlOrMeta+x");
+    const chip = page.getByTestId("cut-indicator");
+    await expect(chip).toContainText("Cut: 2");
+
+    await page.evaluate(async (id) => {
+      await chrome.bookmarks.removeTree(id);
+    }, alphaId);
+    await expect(tile("External Alpha")).toHaveCount(0);
+    await expect(chip).toContainText("Cut: 1");
+
+    await page.evaluate(async (id) => {
+      await chrome.bookmarks.removeTree(id);
+    }, betaId);
+    await expect(tile("External Beta")).toHaveCount(0);
+    await expect(chip).toHaveCount(0);
+  });
+});
+
 test.describe("drag and drop", () => {
+  test.beforeEach(({ mockNewTab }) => {
+    ({ context, page } = mockNewTab);
+  });
+
   async function openThreeRowFolder() {
     await setMockConfig(page, { layout: { maxColumns: 4, columnGap: 46, rowGap: 120 } });
     await tile("Development").click();
@@ -1228,6 +1242,10 @@ test.describe("drag and drop", () => {
 });
 
 test.describe("search", () => {
+  test.beforeEach(({ mockNewTab }) => {
+    ({ context, page } = mockNewTab);
+  });
+
   test("filters the whole tree, navigates with arrows, opens with Enter", async () => {
     await page.getByTestId("search-button").click();
     const overlay = page.getByTestId("search-overlay");

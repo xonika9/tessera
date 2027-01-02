@@ -1,6 +1,13 @@
 import { resolve } from "node:path";
 import { deflateSync } from "node:zlib";
-import { type BrowserContext, chromium, expect, type Page, type Worker } from "@playwright/test";
+import {
+  type BrowserContext,
+  test as base,
+  chromium,
+  expect,
+  type Page,
+  type Worker,
+} from "@playwright/test";
 
 const distPath = resolve(import.meta.dirname, "../dist");
 
@@ -39,6 +46,140 @@ export async function launchMockNewTab() {
   await waitForTiles(page);
   return { ...launched, page };
 }
+
+export interface MockNewTabFixture {
+  context: BrowserContext;
+  extensionId: string;
+  serviceWorker: Worker;
+  page: Page;
+}
+
+interface MockWorkerState {
+  context: BrowserContext;
+  extensionId: string;
+  serviceWorker: Worker;
+  resetPage: Page;
+  resetUrl: string;
+}
+
+const DEFAULT_VIEWPORT = { width: 1440, height: 900 };
+const DEFAULT_LOCALE = "en-US";
+const DEFAULT_DEVICE_SCALE_FACTOR = 1;
+
+async function resetMockContext(state: MockWorkerState): Promise<void> {
+  const { context, resetUrl } = state;
+
+  // Close every page/popup opened by the previous test before clearing storage so no
+  // renderer holds an open IndexedDB connection, timer, listener, or BroadcastChannel.
+  const openPages = context.pages();
+  await Promise.all(
+    openPages
+      .filter((p) => p !== state.resetPage && !p.isClosed())
+      .map(async (p) => {
+        await p.unrouteAll({ behavior: "ignoreErrors" }).catch(() => undefined);
+        await p.close();
+      }),
+  );
+
+  await context.unrouteAll({ behavior: "ignoreErrors" });
+  await context.clearPermissions();
+  await context.clearCookies();
+
+  if (state.resetPage.isClosed()) {
+    state.resetPage = await context.newPage();
+    await state.resetPage.goto(resetUrl);
+  } else if (state.resetPage.url() !== resetUrl) {
+    await state.resetPage.goto(resetUrl);
+  }
+
+  await state.resetPage.evaluate(async (dbName) => {
+    localStorage.clear();
+    sessionStorage.clear();
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(dbName);
+      let blocked = false;
+      const timer = setTimeout(() => {
+        reject(
+          new Error(
+            blocked
+              ? `Deleting IndexedDB "${dbName}" was blocked`
+              : `Timed out deleting IndexedDB "${dbName}"`,
+          ),
+        );
+      }, 5_000);
+      request.onblocked = () => {
+        blocked = true;
+      };
+      request.onerror = () => {
+        clearTimeout(timer);
+        reject(request.error ?? new Error(`Failed to delete IndexedDB "${dbName}"`));
+      };
+      request.onsuccess = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+  }, MOCK_DB_NAME);
+}
+
+/**
+ * Playwright test fixture that shares one persistent Chromium extension context per worker
+ * for `?mock=1` tests while isolating each test with a fresh page and reset mock storage.
+ * Use `isolatedMockNewTab` inside mixed specs for tests that touch real `chrome.*` APIs,
+ * browser-profile state, or `context.addInitScript`.
+ */
+export const mockTest = base.extend<
+  { mockNewTab: MockNewTabFixture; isolatedMockNewTab: MockNewTabFixture },
+  { mockWorker: MockWorkerState }
+>({
+  mockWorker: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright requires destructuring the first fixture arg
+    async ({}, use) => {
+      const launched = await launchExtension(
+        DEFAULT_VIEWPORT,
+        DEFAULT_LOCALE,
+        DEFAULT_DEVICE_SCALE_FACTOR,
+      );
+      const resetUrl = `chrome-extension://${launched.extensionId}/manifest.json`;
+      const resetPage = launched.context.pages()[0] ?? (await launched.context.newPage());
+      await resetPage.goto(resetUrl);
+      const state: MockWorkerState = { ...launched, resetPage, resetUrl };
+      try {
+        await use(state);
+      } finally {
+        await launched.context.close();
+      }
+    },
+    { scope: "worker" },
+  ],
+  mockNewTab: async ({ mockWorker }, use) => {
+    const page = await mockWorker.context.newPage();
+    try {
+      await page.goto(`chrome-extension://${mockWorker.extensionId}/newtab.html?mock=1`);
+      await waitForTiles(page);
+      await use({
+        context: mockWorker.context,
+        extensionId: mockWorker.extensionId,
+        serviceWorker: mockWorker.serviceWorker,
+        page,
+      });
+    } finally {
+      await resetMockContext(mockWorker);
+    }
+  },
+  isolatedMockNewTab: async (
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright requires destructuring the first fixture arg
+    {},
+    use,
+  ) => {
+    const launched = await launchMockNewTab();
+    try {
+      await use(launched);
+    } finally {
+      await launched.context.close();
+    }
+  },
+});
 
 export async function waitForTiles(page: Page) {
   await page.waitForSelector('[data-testid="bookmark-tile"], [data-testid="empty-folder"]');

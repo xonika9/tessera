@@ -1,9 +1,9 @@
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page } from "@playwright/test";
 import {
   deleteKvPrefix,
-  launchMockNewTab,
   MOCK_DB_NAME,
   setMockConfig,
+  mockTest as test,
   waitForTiles,
 } from "./helpers";
 
@@ -11,18 +11,11 @@ let context: BrowserContext;
 let page: Page;
 let extensionId: string;
 
-test.beforeEach(async () => {
-  ({ context, page, extensionId } = await launchMockNewTab());
-});
-
-test.afterEach(async () => {
-  await context.close();
-});
-
 const grid = () => page.getByTestId("main");
 const dock = () => page.getByTestId("dock");
 
-test("renders the root grid, favicons, text fallbacks, and the dock", async () => {
+test("renders the root grid, favicons, text fallbacks, and the dock", async ({ mockNewTab }) => {
+  ({ context, page, extensionId } = mockNewTab);
   await expect(grid().getByTestId("bookmark-tile")).toHaveCount(25);
   await expect(grid().locator(".tile-favicon").first()).toBeVisible();
   await expect(grid().locator(".tile-stem", { hasText: "localhost" })).toBeVisible();
@@ -31,7 +24,8 @@ test("renders the root grid, favicons, text fallbacks, and the dock", async () =
   await expect(dock().getByTestId("bookmark-tile")).toHaveCount(7);
 });
 
-test("folder navigation with breadcrumbs and Escape", async () => {
+test("folder navigation with breadcrumbs and Escape", async ({ mockNewTab }) => {
+  ({ context, page, extensionId } = mockNewTab);
   await grid().getByRole("button", { name: "Development" }).click();
   await grid().getByRole("button", { name: "Frontend" }).click();
   const crumbs = page.getByTestId("breadcrumbs");
@@ -49,7 +43,10 @@ test("folder navigation with breadcrumbs and Escape", async () => {
   await expect(grid().getByTestId("bookmark-tile")).toHaveCount(25);
 });
 
-test("browser Back/Forward (and the trackpad swipe) move between folders, not away from the page", async () => {
+test("browser Back/Forward (and the trackpad swipe) move between folders, not away from the page", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId } = mockNewTab);
   const folderId = () => grid().getAttribute("data-folder-id");
   await grid().getByRole("button", { name: "Development" }).click();
   const development = await folderId();
@@ -71,7 +68,10 @@ test("browser Back/Forward (and the trackpad swipe) move between folders, not aw
   await expect(grid()).toHaveAttribute("data-folder-id", development ?? "");
 });
 
-test("opens bookmarks in place, and in a background tab on Cmd/Ctrl+click or middle click", async () => {
+test("opens bookmarks in place, and in a background tab on Cmd/Ctrl+click or middle click", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId } = mockNewTab);
   const github = grid().getByRole("link", { name: "GitHub" });
   await github.click();
   await github.click({ modifiers: ["ControlOrMeta"] });
@@ -91,7 +91,10 @@ test("opens bookmarks in place, and in a background tab on Cmd/Ctrl+click or mid
   await expect(grid()).toHaveAttribute("data-folder-id", "1");
 });
 
-test("moving the open folder updates breadcrumbs and keeps the history step", async () => {
+test("moving the open folder updates breadcrumbs and keeps the history step", async ({
+  isolatedMockNewTab,
+}) => {
+  ({ context, page, extensionId } = isolatedMockNewTab);
   await page.goto(`chrome-extension://${extensionId}/newtab.html`);
   await waitForTiles(page);
   const { barId, otherId, folderId, archiveId } = await page.evaluate(async () => {
@@ -129,7 +132,10 @@ test("moving the open folder updates breadcrumbs and keeps the history step", as
   await expect(page).toHaveURL(new RegExp(`#folder=${folderId}$`));
 });
 
-test("forward history to a deleted folder lands on its surviving ancestor without a new step", async () => {
+test("forward history to a deleted folder lands on its surviving ancestor without a new step", async ({
+  isolatedMockNewTab,
+}) => {
+  ({ context, page, extensionId } = isolatedMockNewTab);
   await page.goto(`chrome-extension://${extensionId}/newtab.html`);
   await waitForTiles(page);
   const { aId, bId } = await page.evaluate(async () => {
@@ -166,7 +172,8 @@ test("forward history to a deleted folder lands on its surviving ancestor withou
   await expect(page).toHaveURL(new RegExp(`#folder=${aId}$`));
 });
 
-test("double-click on dock background opens the dock folder", async () => {
+test("double-click on dock background opens the dock folder", async ({ mockNewTab }) => {
+  ({ context, page, extensionId } = mockNewTab);
   const box = await dock().boundingBox();
   if (!box) throw new Error("dock not visible");
   await page.mouse.dblclick(box.x + 8, box.y + box.height / 2);
@@ -174,7 +181,10 @@ test("double-click on dock background opens the dock folder", async () => {
   await expect(page.locator(".topbar-root[aria-current]")).toHaveText("Other Bookmarks");
 });
 
-test("tile looks: large icons on their own plate fill the tile, the rest sit on white", async () => {
+test("tile looks: large icons on their own plate fill the tile, the rest sit on white", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId } = mockNewTab);
   const look = (label: string) =>
     grid()
       .getByRole("link", { name: label, exact: true })
@@ -213,7 +223,10 @@ test("tile looks: large icons on their own plate fill the tile, the rest sit on 
   );
 });
 
-test("online favicon fallback fills missing icons for public hosts only", async () => {
+test("online favicon fallback fills missing icons for public hosts only", async ({
+  mockNewTab,
+}) => {
+  ({ context, page, extensionId } = mockNewTab);
   await expect(grid().getByRole("link", { name: "Kick" }).locator(".tile-icon")).toHaveAttribute(
     "data-tone",
     "dark",
@@ -236,7 +249,8 @@ test("online favicon fallback fills missing icons for public hosts only", async 
   expect(await page.evaluate(() => window.__tesseraRemoteFaviconHosts ?? [])).toEqual([]);
 });
 
-test("extension pages load with zero MV3 CSP violations", async () => {
+test("extension pages load with zero MV3 CSP violations", async ({ isolatedMockNewTab }) => {
+  ({ context, page, extensionId } = isolatedMockNewTab);
   type CspViolation = { directive: string; blockedURI: string };
   const checkPage = async (path: string, ready: (p: Page) => Promise<void>) => {
     const p = await context.newPage();
@@ -268,7 +282,10 @@ test("extension pages load with zero MV3 CSP violations", async () => {
   await checkPage("settings.html", (p) => expect(p.getByTestId("settings")).toBeVisible());
 });
 
-test("existing javascript: bookmarklets have no href, activate on Enter, and can be renamed", async () => {
+test("existing javascript: bookmarklets have no href, activate on Enter, and can be renamed", async ({
+  isolatedMockNewTab,
+}) => {
+  ({ context, page, extensionId } = isolatedMockNewTab);
   await page.goto(`chrome-extension://${extensionId}/newtab.html`);
   await waitForTiles(page);
   await page.evaluate(async () => {

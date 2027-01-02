@@ -1,23 +1,18 @@
-import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { contrastRatio } from "../src/shared/color";
 import {
   colorToSrgb,
-  launchMockNewTab,
   seedWallpaper,
   setMockConfig,
+  mockTest as test,
   tileByLabel,
   waitForTiles,
 } from "./helpers";
 
-let context: BrowserContext;
 let page: Page;
 
-test.beforeEach(async () => {
-  ({ context, page } = await launchMockNewTab());
-});
-
-test.afterEach(async () => {
-  await context.close();
+test.beforeEach(async ({ mockNewTab }) => {
+  ({ page } = mockNewTab);
 });
 
 const main = () => page.getByTestId("main");
