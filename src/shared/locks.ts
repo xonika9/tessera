@@ -9,6 +9,9 @@ export const ASSETS_LOCK = "tessera:assets";
  */
 export const CONFIG_LOCK = "tessera:config";
 
+/** Guards read-modify-write of the recent bookmarks list. Independent of `ASSETS_LOCK` and `CONFIG_LOCK`. */
+export const RECENTS_LOCK = "tessera:recents";
+
 /** Last queued task per lock name, used only where Web Locks are unavailable. */
 const queues = new Map<string, Promise<void>>();
 

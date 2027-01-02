@@ -323,20 +323,42 @@ describe("initialGrapheme", () => {
 });
 
 describe("recents sync", () => {
-  async function setup(stored: string[]) {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  async function setup(
+    stored: string[],
+    hooks?: {
+      onGet?: (defaultGet: () => Promise<unknown>) => Promise<unknown>;
+      onSet?: (value: unknown, defaultSet: () => Promise<void>) => Promise<void>;
+    },
+  ) {
     vi.resetModules();
     const state = { stored: stored as unknown, failReads: false, writes: 0 };
     const listeners = new Set<() => void>();
+    const defaultGet = async () => {
+      if (state.failReads) throw new Error("storage read failed");
+      return state.stored;
+    };
+    const defaultSet = async (value: unknown) => {
+      state.writes += 1;
+      state.stored = value;
+    };
     vi.doMock("#app/platform/index", () => ({
       getPlatform: () => ({
         storage: {
           async get() {
-            if (state.failReads) throw new Error("storage read failed");
-            return state.stored;
+            return hooks?.onGet ? hooks.onGet(defaultGet) : defaultGet();
           },
           async set(_key: string, value: unknown) {
-            state.writes += 1;
-            state.stored = value;
+            return hooks?.onSet ? hooks.onSet(value, () => defaultSet(value)) : defaultSet(value);
           },
           subscribe(_key: string, listener: () => void) {
             listeners.add(listener);
@@ -394,6 +416,85 @@ describe("recents sync", () => {
     notify();
     await vi.waitFor(() => expect(console.warn).toHaveBeenCalledOnce());
     expect(useRecentsStore.getState().ids).toEqual(["a", "b"]);
+    stop();
+  });
+
+  it("ignores out-of-order storage reads in startRecentsSync", async () => {
+    const read1 = deferred<string[]>();
+    const read2 = deferred<string[]>();
+    let reads = 0;
+    const { startRecentsSync, useRecentsStore, notify } = await setup(["a"], {
+      onGet() {
+        reads += 1;
+        return reads === 1 ? read1.promise : read2.promise;
+      },
+    });
+    const stop = startRecentsSync();
+    notify();
+    expect(reads).toBe(2);
+
+    read2.resolve(["b", "a"]);
+    await vi.waitFor(() => expect(useRecentsStore.getState().ids).toEqual(["b", "a"]));
+
+    read1.resolve(["a"]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(useRecentsStore.getState().ids).toEqual(["b", "a"]);
+    stop();
+  });
+
+  it("re-reads latest storage under lock instead of losing another page's write", async () => {
+    const { startRecentsSync, recordOpened, useRecentsStore, state } = await setup(["a"]);
+    const stop = startRecentsSync();
+    await vi.waitFor(() => expect(useRecentsStore.getState().loaded).toBe(true));
+    expect(useRecentsStore.getState().ids).toEqual(["a"]);
+
+    // Another New Tab page wrote to storage after this page loaded.
+    state.stored = ["other", "a"];
+
+    recordOpened("mine");
+    await vi.waitFor(() => expect(state.writes).toBe(1));
+    expect(state.stored).toEqual(["mine", "other", "a"]);
+    expect(useRecentsStore.getState().ids).toEqual(["mine", "other", "a"]);
+    stop();
+  });
+
+  it("flushes bookmarks opened while a previous write is still in flight", async () => {
+    const firstWriteStarted = deferred<void>();
+    const releaseFirstWrite = deferred<void>();
+    let setCalls = 0;
+    const { recordOpened, startRecentsSync, useRecentsStore, state, notify } = await setup(
+      ["old"],
+      {
+        async onSet(_value, defaultSet) {
+          setCalls += 1;
+          if (setCalls === 1) {
+            firstWriteStarted.resolve();
+            await releaseFirstWrite.promise;
+          }
+          await defaultSet();
+        },
+      },
+    );
+    const stop = startRecentsSync();
+    await vi.waitFor(() => expect(useRecentsStore.getState().loaded).toBe(true));
+
+    recordOpened("a");
+    await firstWriteStarted.promise;
+
+    // Recorded while the first write is still in flight.
+    recordOpened("b");
+    expect(useRecentsStore.getState().ids).toEqual(["b", "a", "old"]);
+
+    releaseFirstWrite.resolve();
+    await vi.waitFor(() => expect(state.writes).toBe(2));
+    expect(state.stored).toEqual(["b", "a", "old"]);
+    expect(useRecentsStore.getState().ids).toEqual(["b", "a", "old"]);
+
+    // Verify unsaved buffer is fully drained after the second write.
+    state.stored = ["external"];
+    notify();
+    await vi.waitFor(() => expect(useRecentsStore.getState().ids).toEqual(["external"]));
     stop();
   });
 });
