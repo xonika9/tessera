@@ -120,6 +120,7 @@ function forgetResults(): void {
   memory.clear();
   provisional.clear();
   pending.clear();
+  cancelPendingWrites();
 }
 
 /** Re-resolves every tile when "Fetch missing favicons online" changes. */
@@ -385,23 +386,121 @@ function whenCacheReady(): Promise<unknown> {
   return cacheSchemaReady;
 }
 
-/** Caches a host's visual; a failed write only means it is analyzed again next time. */
-async function storeVisual(
+interface PendingVisualWrite {
+  host: string;
+  cacheKey: string;
+  expectedGeneration: string;
+  value: CachedVisual;
+  waiters: (() => void)[];
+}
+
+const pendingWrites = new Map<string, PendingVisualWrite>();
+let writeFlushScheduled = false;
+let writeFlushInFlight = false;
+
+function resolveWriteWaiters(entries: Iterable<PendingVisualWrite>): void {
+  for (const entry of entries) {
+    for (const resolve of entry.waiters) resolve();
+  }
+}
+
+function cancelPendingWrites(cacheKey?: string): void {
+  if (cacheKey !== undefined) {
+    const entry = pendingWrites.get(cacheKey);
+    if (!entry) return;
+    pendingWrites.delete(cacheKey);
+    resolveWriteWaiters([entry]);
+    return;
+  }
+  if (pendingWrites.size === 0) return;
+  const cancelled = [...pendingWrites.values()];
+  pendingWrites.clear();
+  resolveWriteWaiters(cancelled);
+}
+
+function scheduleWriteFlush(): void {
+  if (writeFlushScheduled || writeFlushInFlight || pendingWrites.size === 0) return;
+  writeFlushScheduled = true;
+  queueMicrotask(() => {
+    writeFlushScheduled = false;
+    void flushPendingWrites();
+  });
+}
+
+async function flushPendingWrites(): Promise<void> {
+  if (writeFlushInFlight || pendingWrites.size === 0) return;
+  const batch: PendingVisualWrite[] = [];
+  const stale: PendingVisualWrite[] = [];
+  for (const entry of pendingWrites.values()) {
+    if (generationOf(entry.host) === entry.expectedGeneration) batch.push(entry);
+    else stale.push(entry);
+  }
+  pendingWrites.clear();
+  if (stale.length > 0) resolveWriteWaiters(stale);
+  if (batch.length === 0) return;
+
+  writeFlushInFlight = true;
+  try {
+    const puts: [string, CachedVisual][] = batch.map((entry) => [entry.cacheKey, entry.value]);
+    await getKeyValueStore().replace({ puts });
+  } catch {
+    // A failed write only means these hosts are analyzed again next time.
+  } finally {
+    writeFlushInFlight = false;
+    resolveWriteWaiters(batch);
+    if (pendingWrites.size > 0) scheduleWriteFlush();
+  }
+}
+
+/**
+ * Caches a host's visual, coalescing concurrent writes (same microtask or arriving while a
+ * previous batch transaction is in flight) into one IndexedDB `readwrite` transaction.
+ * Promises resolve only after the transaction settles (or after invalidation cancels the write).
+ */
+function storeVisual(
+  host: string,
+  expectedGeneration: string,
   cacheKey: string,
   visual: FaviconVisual,
   source: Pick<CachedVisual, "remoteFavicon" | "localFavicon" | "onlineTried">,
 ): Promise<void> {
+  if (generationOf(host) !== expectedGeneration) return Promise.resolve();
   storedVisuals.invalidate(cacheKey);
-  await getKeyValueStore()
-    .set<CachedVisual>(cacheKey, {
-      v: CACHE_SCHEMA_VERSION,
-      color: visual.color,
-      tone: visual.tone,
-      hasFavicon: visual.faviconUrl !== null,
-      fullBleed: visual.fullBleed,
-      ...source,
-    })
-    .catch(() => undefined);
+  const value: CachedVisual = {
+    v: CACHE_SCHEMA_VERSION,
+    color: visual.color,
+    tone: visual.tone,
+    hasFavicon: visual.faviconUrl !== null,
+    fullBleed: visual.fullBleed,
+    ...source,
+  };
+  return new Promise<void>((resolve) => {
+    const existing = pendingWrites.get(cacheKey);
+    if (existing) {
+      if (generationOf(existing.host) !== existing.expectedGeneration) {
+        resolveWriteWaiters([existing]);
+        pendingWrites.set(cacheKey, {
+          host,
+          cacheKey,
+          expectedGeneration,
+          value,
+          waiters: [resolve],
+        });
+      } else {
+        existing.value = value;
+        existing.waiters.push(resolve);
+      }
+    } else {
+      pendingWrites.set(cacheKey, {
+        host,
+        cacheKey,
+        expectedGeneration,
+        value,
+        waiters: [resolve],
+      });
+    }
+    scheduleWriteFlush();
+  });
 }
 
 /** Shows `visual` on mounted tiles while the online lookup for `host` is still running. */
@@ -446,7 +545,7 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
       const learned = faviconUrl ? await fromBrowser(faviconUrl) : null;
       if (!learned) return textTile;
       if (generationOf(host) === startedAt) {
-        await storeVisual(cacheKey, learned.visual, {
+        await storeVisual(host, startedAt, cacheKey, learned.visual, {
           localFavicon: learned.localFavicon,
           onlineTried: cached.onlineTried,
         });
@@ -471,7 +570,7 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
     const found = sharp.status === "found" ? sharp : null;
     const visual = found?.visual ?? cachedVisual;
     if (generationOf(host) !== startedAt || !onlineFallbackEnabled()) return visual;
-    await storeVisual(cacheKey, visual, {
+    await storeVisual(host, startedAt, cacheKey, visual, {
       remoteFavicon: found?.url,
       localFavicon: cached.localFavicon,
       onlineTried: true,
@@ -506,7 +605,7 @@ async function analyze(pageUrl: string, host: string): Promise<FaviconVisual> {
 
   if (generationOf(host) !== startedAt) return visual;
   if (!onlineFallbackEnabled() && publicHost !== null) return visual;
-  await storeVisual(cacheKey, visual, {
+  await storeVisual(host, startedAt, cacheKey, visual, {
     remoteFavicon,
     localFavicon,
     onlineTried,
@@ -678,7 +777,9 @@ function invalidateFaviconHost(host: string): void {
   memory.delete(host);
   provisional.delete(host);
   pending.delete(host);
-  storedVisuals.invalidate(`${KV_KEYS.faviconPrefix}${host}`);
+  const cacheKey = `${KV_KEYS.faviconPrefix}${host}`;
+  storedVisuals.invalidate(cacheKey);
+  cancelPendingWrites(cacheKey);
 }
 
 /** Forgets this page's in-memory result for one host and re-resolves its tiles. */

@@ -7,6 +7,7 @@ import {
   fetchRemoteLimited,
   forgetFaviconHost,
   forgetFaviconMemory,
+  refreshFaviconVisual,
   resolveFaviconPreview,
   resolveFaviconVisual,
   startFaviconConfigSync,
@@ -416,6 +417,221 @@ describe("favicon visual host identity", () => {
     const state = { host: oldHost, visual: oldVisual };
     expect(faviconVisualForHost(oldHost, true, state)).toBe(oldVisual);
     expect(faviconVisualForHost(newHost, true, state)).toBeNull();
+  });
+});
+
+describe("coalesced favicon cache writes", () => {
+  const REMOTE_ICON = "data:image/png;base64,cmVtb3Rl";
+  let originalLocal: ReturnType<typeof getPlatform>["favicon"]["getFaviconUrl"];
+
+  function stubImages() {
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      naturalWidth = 128;
+      naturalHeight = 128;
+      set src(value: string) {
+        queueMicrotask(() => (value ? this.onload?.() : this.onerror?.()));
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+    vi.stubGlobal("document", {
+      createElement: () => {
+        const context = {
+          drawImage: () => undefined,
+          getImageData: (_x: number, _y: number, width: number, height: number) => {
+            const data = new Uint8ClampedArray(width * height * 4);
+            for (let i = 0; i < width * height; i++) {
+              data.set(i % 2 ? [200, 30, 30, 255] : [160, 20, 20, 255], i * 4);
+            }
+            return { data };
+          },
+        };
+        return { width: 0, height: 0, getContext: () => context, toDataURL: () => REMOTE_ICON };
+      },
+    });
+  }
+
+  beforeEach(() => {
+    const { favicon } = getPlatform();
+    originalLocal = favicon.getFaviconUrl;
+    favicon.getFaviconUrl = () => "";
+    favicon.fetchRemoteFavicon = async () => REMOTE_ICON;
+    stubImages();
+  });
+
+  afterEach(() => {
+    getPlatform().favicon.getFaviconUrl = originalLocal;
+    vi.restoreAllMocks();
+  });
+
+  it("coalesces concurrent and in-flight writes into batched replace calls and resolves only on commit", async () => {
+    const kv = getKeyValueStore();
+    const originalReplace = kv.replace.bind(kv);
+    const gates: {
+      keys: string[];
+      gate: Deferred<void>;
+      apply: () => Promise<void>;
+    }[] = [];
+
+    vi.spyOn(kv, "replace").mockImplementation(async (change) => {
+      const keys = (change.puts ?? []).map(([key]) => key);
+      const gate = deferred<void>();
+      const apply = () => originalReplace(change);
+      gates.push({ keys, gate, apply });
+      await gate.promise;
+      await apply();
+    });
+
+    const batch1Done: string[] = [];
+    const p1 = resolveFaviconVisual("https://batch-a.example/").then(() => batch1Done.push("a"));
+    const p2 = resolveFaviconVisual("https://batch-b.example/").then(() => batch1Done.push("b"));
+    const p3 = resolveFaviconVisual("https://batch-c.example/").then(() => batch1Done.push("c"));
+
+    await vi.waitFor(() => expect(gates).toHaveLength(1));
+    expect(gates[0]?.keys.sort()).toEqual([
+      `${KV_KEYS.faviconPrefix}batch-a.example`,
+      `${KV_KEYS.faviconPrefix}batch-b.example`,
+      `${KV_KEYS.faviconPrefix}batch-c.example`,
+    ]);
+    // Promises must not resolve before the batch transaction commits.
+    await flush();
+    expect(batch1Done).toEqual([]);
+    expect(await kv.get(`${KV_KEYS.faviconPrefix}batch-a.example`)).toBeUndefined();
+
+    // Queue more writes while the first batch transaction is still in flight.
+    const batch2Done: string[] = [];
+    const p4 = resolveFaviconVisual("https://batch-d.example/").then(() => batch2Done.push("d"));
+    const p5 = resolveFaviconVisual("https://batch-e.example/").then(() => batch2Done.push("e"));
+    await flush();
+    // Second batch waits behind the in-flight first batch instead of opening extra transactions.
+    expect(gates).toHaveLength(1);
+
+    gates[0]?.gate.resolve();
+    await Promise.all([p1, p2, p3]);
+    expect(batch1Done.sort()).toEqual(["a", "b", "c"]);
+    expect(await kv.get(`${KV_KEYS.faviconPrefix}batch-a.example`)).toBeDefined();
+
+    await vi.waitFor(() => expect(gates).toHaveLength(2));
+    expect(gates[1]?.keys.sort()).toEqual([
+      `${KV_KEYS.faviconPrefix}batch-d.example`,
+      `${KV_KEYS.faviconPrefix}batch-e.example`,
+    ]);
+    expect(batch2Done).toEqual([]);
+
+    gates[1]?.gate.resolve();
+    await Promise.all([p4, p5]);
+    expect(batch2Done.sort()).toEqual(["d", "e"]);
+    expect(await kv.get(`${KV_KEYS.faviconPrefix}batch-d.example`)).toBeDefined();
+    expect(await kv.get(`${KV_KEYS.faviconPrefix}batch-e.example`)).toBeDefined();
+  });
+
+  it("cancels stale queued writes on clearFaviconCache, refreshFaviconVisual, and forgetFaviconMemory", async () => {
+    const kv = getKeyValueStore();
+    const originalReplace = kv.replace.bind(kv);
+    const writtenBatches: string[][] = [];
+    const firstGate = deferred<void>();
+    let callCount = 0;
+
+    const replaceSpy = vi.spyOn(kv, "replace").mockImplementation(async (change) => {
+      callCount += 1;
+      const keys = (change.puts ?? []).map(([key]) => key);
+      writtenBatches.push(keys);
+      if (callCount === 1) await firstGate.promise;
+      await originalReplace(change);
+    });
+
+    // Hold batch 1 in flight so subsequent writes stay queued in memory.
+    const holder = resolveFaviconVisual("https://holder.example/");
+    await vi.waitFor(() => expect(callCount).toBe(1));
+
+    // 1. refreshFaviconVisual cancels only the refreshed host while preserving sibling writes.
+    const refreshed = resolveFaviconVisual("https://refresh-stale.example/");
+    const survivor = resolveFaviconVisual("https://survivor.example/");
+    await flush();
+    await refreshFaviconVisual("https://refresh-stale.example/");
+    firstGate.resolve();
+    await Promise.all([holder, refreshed, survivor]);
+
+    await vi.waitFor(() => expect(callCount).toBe(2));
+    expect(writtenBatches[1]).toEqual([`${KV_KEYS.faviconPrefix}survivor.example`]);
+    expect(await kv.get(`${KV_KEYS.faviconPrefix}refresh-stale.example`)).toBeUndefined();
+    expect(await kv.get(`${KV_KEYS.faviconPrefix}survivor.example`)).toBeDefined();
+
+    // 2. clearFaviconCache cancels queued writes before they hit replace.
+    const secondHold = deferred<void>();
+    let secondCall = 0;
+    replaceSpy.mockImplementation(async (change) => {
+      secondCall += 1;
+      const keys = (change.puts ?? []).map(([key]) => key);
+      writtenBatches.push(keys);
+      if (secondCall === 1) await secondHold.promise;
+      await originalReplace(change);
+    });
+    const h2 = resolveFaviconVisual("https://holder2.example/");
+    await vi.waitFor(() => expect(writtenBatches).toHaveLength(3));
+    const cleared = resolveFaviconVisual("https://clear-stale.example/");
+    await flush();
+    await clearFaviconCache();
+    secondHold.resolve();
+    await Promise.all([h2, cleared]);
+    await flush();
+    expect(writtenBatches).toHaveLength(3);
+    expect(await kv.get(`${KV_KEYS.faviconPrefix}clear-stale.example`)).toBeUndefined();
+
+    // 3. forgetFaviconMemory (dropMemory) cancels queued writes before they hit replace.
+    const thirdHold = deferred<void>();
+    let thirdCall = 0;
+    replaceSpy.mockImplementation(async (change) => {
+      thirdCall += 1;
+      const keys = (change.puts ?? []).map(([key]) => key);
+      writtenBatches.push(keys);
+      if (thirdCall === 1) await thirdHold.promise;
+      await originalReplace(change);
+    });
+    const h3 = resolveFaviconVisual("https://holder3.example/");
+    await vi.waitFor(() => expect(writtenBatches).toHaveLength(4));
+    const forgotten = resolveFaviconVisual("https://forget-stale.example/");
+    await flush();
+    forgetFaviconMemory();
+    thirdHold.resolve();
+    await Promise.all([h3, forgotten]);
+    await flush();
+    expect(writtenBatches).toHaveLength(4);
+    expect(await kv.get(`${KV_KEYS.faviconPrefix}forget-stale.example`)).toBeUndefined();
+  });
+
+  it("recovers the write queue after a transient batch failure", async () => {
+    const kv = getKeyValueStore();
+    const originalReplace = kv.replace.bind(kv);
+    const failGate = deferred<void>();
+    const replaceSpy = vi.spyOn(kv, "replace").mockImplementation(async (change) => {
+      await originalReplace(change);
+    });
+    replaceSpy.mockImplementationOnce(async () => {
+      await failGate.promise;
+      throw new Error("transient IDB abort");
+    });
+
+    const first = resolveFaviconVisual("https://fail-first.example.com/");
+    await vi.waitFor(() => expect(replaceSpy).toHaveBeenCalledTimes(1));
+
+    // Queue another write while the failing batch is still in flight.
+    const queuedDuringFailure = resolveFaviconVisual("https://queued-ok.example.com/");
+    await flush();
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+
+    failGate.resolve();
+    await expect(first).resolves.toMatchObject({ faviconUrl: REMOTE_ICON });
+    await expect(queuedDuringFailure).resolves.toMatchObject({ faviconUrl: REMOTE_ICON });
+    expect(replaceSpy).toHaveBeenCalledTimes(2);
+    expect(await kv.get(`${KV_KEYS.faviconPrefix}fail-first.example.com`)).toBeUndefined();
+    expect(await kv.get(`${KV_KEYS.faviconPrefix}queued-ok.example.com`)).toBeDefined();
+
+    // Subsequent writes after recovery also persist cleanly.
+    const afterRecovery = await resolveFaviconVisual("https://after-ok.example.com/");
+    expect(afterRecovery.faviconUrl).toBe(REMOTE_ICON);
+    expect(await kv.get(`${KV_KEYS.faviconPrefix}after-ok.example.com`)).toBeDefined();
   });
 });
 
